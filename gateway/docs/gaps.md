@@ -149,11 +149,13 @@ inventory the household for its employer, and the household's AdGuard logs the
 employer's lookups.
 
 docs/10-work-devices.md plans a network of their own, VLAN 40, routed by the
-ER7206 and closed in both directions, with public resolvers and nothing asked of
-the Pi. Three of its nine decisions are taken: that network, a work SSID on the
-household's Omada EAP723 and the Omada switch, which holds both docks. Six are
-open, and the network is not built. Until the switch's VLANs are set, the docks
-are on VLAN 1 like every other port.
+ER7206 and closed in both directions. It resolves through AdGuard, unlogged and
+with none of the household's lists, refusing SVLive's reports alone, once
+`WORK_SUBNET` names it on the Pi and the standby. Four of its nine decisions
+are taken: that network, a work SSID on the household's Omada EAP723, the Omada
+switch, which holds both docks, and AdGuard for its DNS. Five are open, and the
+network is not built. Until the switch's VLANs are set, the docks are on VLAN 1
+like every other port.
 
 ### 44. Six security findings stay open on the Pi
 
@@ -172,8 +174,6 @@ are on VLAN 1 like every other port.
   declared by `uptime-kuma.sh` behind `chain-admin`. Since 2.5.12 each
   expression runs in a sandbox of its own. The image built here changes only the
   status page's files. Kuma's next release should carry the fixes.
-- **CrowdSec v1.8.2 carries a flaw in `x/net/html`**, a denial of service at
-  worst, which its next release fixes.
 - **Twelve of the Pi's 17 images lack fixes upstream has not built.** Trivy
   found them on 2026-12-06, each pin its tag's newest build of the newest
   release, Uptime Kuma's and CrowdSec's among them. None lies on a path from

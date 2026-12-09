@@ -1,0 +1,86 @@
+# The Omada controller, behind the omada profile. It manages the household's
+# Omada EAP723 and Omada switch, and nothing else: the router stays
+# standalone (the gateway's docs/decisions.md, An Omada controller for the
+# access point and the switch). Its state is CONFIG_ROOT/omada, a MongoDB
+# that backup.sh leaves out for the controller's own automatic backups
+# beside it.
+
+services:
+  omada:
+    restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    pids_limit: 2048
+    image: docker.io/mbentley/omada-controller:6.3.0.112@sha256:09226ee2ed2c4f066e21e69791729c4aca9563a378c7d9a71e479d0b9100ff2a
+    container_name: apps-omada
+    profiles: [omada]
+    # Started as root, its entrypoint makes an account of PUID, chowns its
+    # trees and drops to it with gosu, which needs root's capabilities. With
+    # ROOTLESS it runs as whatever account starts it, checks that its four
+    # trees are writable and executes Java, which starts MongoDB itself
+    # (entrypoint.sh at 6.3.0.112). Tested like this, read-only with no
+    # capability: the wizard served, and the controller stopped cleanly.
+    user: ${PUID:?PUID must be set in .env}:${PGID:?PGID must be set in .env}
+    init: true
+    read_only: true
+    cap_drop:
+      - ALL
+    tmpfs:
+      # Netty would load its native transport from here, and falls back to
+      # Java's own on a noexec mount, which is all a handful of devices need.
+      - /tmp:size=256m,uid=${PUID},gid=${PGID},mode=0700,noexec,nosuid,nodev
+      # The entrypoint copies these from properties.defaults at every start
+      # and writes the ports below into them, so nothing here is state.
+      - /opt/tplink/EAPController/properties:size=1m,uid=${PUID},gid=${PGID},mode=0700,noexec,nosuid,nodev
+    environment:
+      TZ: ${TZ:?TZ must be set in .env}
+      ROOTLESS: "true"
+      # Otherwise the entrypoint leaves tail -F on server.log running beside
+      # Java, which held a stop in a test until it was killed. The log stays
+      # in CONFIG_ROOT/omada/logs.
+      SHOW_SERVER_LOGS: "false"
+    # MongoDB closed within 10 seconds of every stop in the tests, with room
+    # here for a larger database. The controller's own scheduler then held
+    # some stops until they were killed, which the closed database survived.
+    stop_grace_period: 60s
+    volumes:
+      # Its MongoDB under db, live while it runs, and the controller's own
+      # backups under autobackup, which backup.sh archives in its place.
+      - ${CONFIG_ROOT:?CONFIG_ROOT must be set in .env}/omada/data:/opt/tplink/EAPController/data
+      - ${CONFIG_ROOT}/omada/logs:/opt/tplink/EAPController/logs
+    # Each at the same number on both sides: the controller tells a device
+    # the ports it listens on, and the device dials those. 8043 is its
+    # interface, which the Pi reaches, and where a device fetches the
+    # firmware the controller pushes. The rest are the devices' alone, from
+    # OMADA_DEVICES: discovery on 29810/udp, management and adoption on
+    # 29811 to 29817, and an ES switch's firmware on 8044. The app's
+    # discovery on 27001/udp, the portal on 8843 and plain HTTP on 8088 are
+    # not published.
+    ports:
+      - ${VM_APPS_HOST:?VM_APPS_HOST must be set in .env}:8043:8043
+      - ${VM_APPS_HOST}:8044:8044
+      - ${VM_APPS_HOST}:29810:29810/udp
+      - ${VM_APPS_HOST}:29811:29811
+      - ${VM_APPS_HOST}:29812:29812
+      - ${VM_APPS_HOST}:29813:29813
+      - ${VM_APPS_HOST}:29814:29814
+      - ${VM_APPS_HOST}:29815:29815
+      - ${VM_APPS_HOST}:29816:29816
+      - ${VM_APPS_HOST}:29817:29817
+    # It checks TP-Link for its devices' firmware and fetches it from there.
+    # Its devices reach it through their published ports, never by a route.
+    networks:
+      - direct
+    # /api/info answers once the controller is up, with no sign-in, over its
+    # own certificate.
+    healthcheck:
+      test: ["CMD", "wget", "-q", "--no-check-certificate", "-O", "/dev/null", "https://localhost:8043/api/info"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 180s
+
+networks:
+  direct:
+    external: true
+    name: apps_direct

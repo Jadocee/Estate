@@ -3255,7 +3255,7 @@ removing it.
 **Why.** Traefik replaces `X-Forwarded-For` and `X-Real-Ip` with the address it
 was reached from, since no entry point trusts another's, but passes any other
 header as sent. openNutrition, behind `TRUST_PROXY`, reads `CF-Connecting-IP`
-before either (`clientIp` in `src/server/http.ts` at 0.3.1), so a caller naming
+before either (`clientIp` in `src/server/http.ts` at 0.3.2), so a caller naming
 a new address each time passed its throttles on sign-in, sign-up and the
 pairing code. No Cloudflare stands in front of this gateway, so no request
 carries the header honestly. Through Traefik v3.8.1, with the header emptied,
@@ -3592,7 +3592,7 @@ or followed by `/`.
 
 **Why.** openNutrition's AI would send the couple's meal photos and words to a
 model's provider. The VM sets `AI_PROVIDER=none`, but the admin's AI settings
-are kept in its database and outrank it (`loadAiConfig` at 0.3.1), so one save
+are kept in its database and outrank it (`loadAiConfig` at 0.3.2), so one save
 there would undo it. The sign-in by one-time code for another device serves the
 phone apps, none of which passes forward auth, and would mint a session on a
 code typed in a browser that had.
@@ -3699,12 +3699,72 @@ library's qBittorrent tile opens qui already.
 signs every member in to qBittorrent as its administrator. Showing it in the
 library gives two tiles that open the same page.
 
+### Aurral is at `music.${DOMAIN}` on `chain-internal`, with its onboarding refused (2026-12-08)
+
+`aurral`, Aurral's router at `music.${DOMAIN}`, is on `chain-internal` with no
+forward auth and forwards to `${VM_MEDIA_HOST}:3001`. `aurral-refused`, on
+Traefik's `noop@internal` and `chain-internal` at priority 500, answers 418 to
+`/api/onboarding` and everything under it, in any case and with or without a
+trailing slash. `aurral-subsonic` takes `/rest` and everything under it, in any
+case, for the same service and chain, and writes no access log. Uptime Kuma's
+`aurral` monitor asks Aurral's `/api/health/live` while `MEDIA_PROFILES` names
+`aurral`, for both routers.
+
+**Why.** Aurral faces the household, as Jellyfin does. It signs people in
+itself, through Authentik or its one local account, and its apps and Subsonic
+players reach `/rest` with Aurral's credentials, which forward auth would
+refuse. Its onboarding makes an administrator of whoever completes it while
+Aurral has none, and links Aurral to an aurral.org account
+(`backend/routes/onboarding.ts` at v3.3.0). The media VM completes it on
+Aurral's own port before Aurral serves, so no page here needs it, and a database
+reset there never offers it through the gateway. A Subsonic player signs every
+call with its password in the query, as `p=` in the clear or `enc:` and its hex,
+or as `t=`, its MD5 with the salt in `s=`, so an access log would hold it once
+for each song and cover, in the log, its archive and Vector's copies. A wrong
+password answers 200 with the error in the body (`backend/routes/subsonic.ts` at
+v3.3.0), so CrowdSec could not tell a guess from a song in those lines anyway.
+
+**What a naive change would break.** Dropping `aurral-refused`: a reset Aurral
+hands its administration, every source's key with it, to the first visitor. A
+rule without `(?i)` or `(/|$)`: a spelling in another case reaches Aurral, or a
+path of Aurral's own that starts the same is refused. Folding `aurral-subsonic`
+into `aurral`, or giving it an access log: each player's password lands in every
+copy of the log. `make validate` walks refused spellings and Aurral's own pages,
+API, sign-in and Subsonic API against the routers, holds `/rest` in any case to
+`aurral-subsonic` and `/restore` away from it, and fails it with an access log.
+`make smoke` asks two spellings from the Pi.
+
+### Aurral signs in through its own OpenID client (2026-12-08)
+
+`access.yaml` declares the client `aurral`: confidential, the one redirect URI
+`https://music.${DOMAIN}/sso/callback` matched strictly, the `openid` and
+`profile` scopes and `AURRAL_OIDC_CLIENT_SECRET`, derived from `MEDIA_SSO_SEED`.
+Its application, in the Media group, is bound to `jellyfin-users`,
+`jellyfin-admins` and `gateway-admins`.
+
+**Why.** Aurral asks for `openid` and `profile` with PKCE and a nonce, sends its
+secret by HTTP Basic and reads the groups claim again at each sign-in
+(`backend/services/oidcAuth.ts` at v3.3.0). It needs no address, so it gets no
+e-mail scope. It admits the household's media groups, as its own
+`OIDC_ALLOWED_GROUPS` does, and makes `gateway-admins` its administrators, who
+read every source's key in its settings. It keys an account on the issuer and
+the subject, so a member who shares a name with its local account gets one of
+their own. `make validate` compares the client with the media VM's Aurral: the
+ID and secret, the issuer's slug, the return address, the groups it admits, its
+administrators and its default role.
+
+**What a naive change would break.** The application bound to fewer groups than
+Aurral admits: Authentik turns those members away. Bound to more: Aurral turns
+them away after Authentik's sign-in. A second redirect URI: a code could be
+returned elsewhere. An administrator group beyond `gateway-admins`: its members
+read every key Aurral holds.
+
 ### The personal apps sign in through OpenID clients of their own (2026-12-02)
 
 The personal VM's Actual, Ghostfolio, Wallos, linkding, Nametag and openGym sit
 behind forward auth and sign in through OpenID clients of their own: `actual`,
 `ghostfolio`, `wallos`, `linkding`, `nametag` and `opengym`. openNutrition has
-no OpenID sign-in at 0.3.1, so its forward-auth application, `openNutrition`,
+no OpenID sign-in at 0.3.2, so its forward-auth application, `openNutrition`,
 shown in the library, is the gateway's only part in its sign-in, and behind it
 each partner keeps an account of openNutrition's own.
 
@@ -3824,8 +3884,8 @@ access log off globally blinds CrowdSec, and loses the record, for every route.
 ### Actual's, Ghostfolio's and Inbox Zero's routers write no access log (2026-12-01)
 
 The routers `actual`, `ghostfolio` and `inbox-zero` set
-`observability.accessLogs: false`, as `nametag` (2026-12-02) and
-`opennutrition` (2026-12-08) do.
+`observability.accessLogs: false`, as `nametag` (2026-12-02), `opennutrition`
+(2026-12-08) and `aurral-subsonic` (2026-12-08) do.
 
 **Why.** Each sign-in to Actual or Ghostfolio ends at a URL carrying a session:
 Actual's at `/openid-cb?token=<session token>`, a token that by default never
@@ -3985,6 +4045,27 @@ docs/records.md, under Post-quantum WireGuard and TLS.
 **What a naive change would break.** A `curvePreferences` list added for another
 reason, without the hybrid first, rests every session's keys on X25519 alone.
 
+### Traefik compresses with zstd first (2026-12-09)
+
+The `compress` middleware lists its encodings, zstd and then gzip. A browser
+that offers zstd gets zstd, and one that offers gzip and Brotli alone gets gzip.
+Brotli is never chosen.
+
+**Why.** Without a list, Traefik's own order puts gzip first, and it answered
+gzip to a browser offering gzip, deflate, Brotli and zstd. Measured on Traefik
+v3.8.1 at its pin, with two of the Omada controller's assets the gateway serves,
+zstd took three fifths of gzip's CPU on a script of 1 MB for 7 per cent more
+bytes. Brotli took three times gzip's for 11 per cent fewer. On a stylesheet of
+380 kB, zstd took four fifths of gzip's CPU for 11 per cent more bytes, and
+Brotli more than twice gzip's for 20 per cent fewer. Every client is on the LAN
+or WireGuard, where bytes are cheap, and the Pi's four cores serve DNS,
+Authentik and Traefik together. The run was on a test host, not the Pi, so its
+ratios carry and its times do not (docs/records.md, under Compression).
+
+**What a naive change would break.** Removing the list returns every browser to
+gzip. Adding Brotli before gzip spends three times the CPU on each large answer
+for a tenth fewer bytes.
+
 ### `security-headers` deletes `X-Prerender-Revalidate` (2026-10-22)
 
 `security-headers` deletes `X-Prerender-Revalidate` from every request, on every
@@ -4046,7 +4127,7 @@ route.
 ### The CrowdSec plugin is `maxlerebourg`'s (2026-10-03)
 
 Traefik's CrowdSec plugin is
-`github.com/maxlerebourg/crowdsec-bouncer-traefik-plugin`, pinned at v1.8.3.
+`github.com/maxlerebourg/crowdsec-bouncer-traefik-plugin`, pinned at v1.8.4.
 
 **Why.** It is upstream's own module. A similar path once pinned here,
 `maxlanternier/...`, does not exist: it is 404 on the Go module proxy and absent
@@ -4059,8 +4140,11 @@ was dropped, leaving the address unbanned for the new decision's whole term
 Yaegi, the stream poll could wait up to twenty minutes behind the metrics ticker
 (#399). v1.8.3 fixes two more, latent here too: a client's own
 `X-Crowdsec-Appsec-*` headers reached AppSec beside the plugin's (#456), and an
-`allow` decision refused its address. The latest run is in docs/records.md,
-under The CrowdSec plugin v1.8.3.
+`allow` decision refused its address. v1.8.4 sends AppSec the request target in
+origin form. v1.8.3 sent an absolute-form request's whole URL, which CrowdSec
+v1.8.3 refuses as `malformed_uri` and files as a WAF alert against the caller.
+v1.8.4 also marks its ban and captcha pages `no-store, private`. The latest run
+is in docs/records.md, under The CrowdSec plugin v1.8.4.
 
 **What a naive change would break.** "Correcting" the spelling back stops
 Traefik at start (§8, `failed to create plugin builder`). Pinning a fork that
@@ -4331,7 +4415,7 @@ but not apt's gpgv path.
 
 ### CrowdSec's pin (2026-10-30)
 
-CrowdSec is pinned at v1.8.2, by tag and digest.
+CrowdSec is pinned at v1.8.3, by tag and digest.
 
 **Why.** Every option this stack sets is unchanged in name, default and
 mechanism at the tag: the image's configuration, the `_busy_timeout=100000` DSN,
@@ -4349,8 +4433,11 @@ address, and delta pulls on `/v1/decisions/stream` are keyed on a per-bouncer
 cursor. The new settings stay at their defaults, which keep the earlier
 behaviour or bound what had no bound: a decision-stream page of 30000, no limit
 on concurrent streams and a queue of 256 alerts before the postoverflows, past
-which an alert is dropped and counted instead of stalling the pipeline. The
-latest run is in docs/records.md, under CrowdSec v1.8.2.
+which an alert is dropped and counted instead of stalling the pipeline. v1.8.3
+moved Go's profiler off the metrics port, `0.0.0.0:6060`, which Traefik reaches
+on `gw_security`, to loopback alone (`servePprof`, `cmd/crowdsec/pprof.go`), and
+carries `x/net` 0.63.0, past a denial of service in its HTML parser. The latest
+run is in docs/records.md, under CrowdSec v1.8.3.
 
 **What a naive change would break.** Take `make backup` before `make up` for a
 bump that migrates the schema, so a snapshot from before the migration exists
@@ -4371,7 +4458,7 @@ CrowdSec's remediation policy is the image's own `profiles.yaml`, frozen in
 alone, with `rsync --ignore-existing` (`docker_start.sh`). An image bump that
 changes them never reaches an existing install, and an edit inside the volume,
 or `cscli simulation enable`, stands with nothing here to see it.
-`profiles.yaml` and `simulation.yaml` are byte-identical from v1.6.4 to v1.8.2,
+`profiles.yaml` and `simulation.yaml` are byte-identical from v1.6.4 to v1.8.3,
 so no install has missed a change. Community-blocklist decisions carry the
 Central API's durations, and `make ban` defaults to 24 h.
 
@@ -4941,16 +5028,27 @@ Traefik keeps every query parameter in `RequestPath` by default
 (`queryParameters` in `pkg/observability/types/logs.go`, copied in
 `pkg/middlewares/accesslog/logger.go`). Jellyfin's web client opens its
 websocket with `?api_key=` and its access token. Traefik's JSON writes `&` as
-`&`, because logrus escapes HTML by default, so that is a separator too.
+`\u0026`, because logrus escapes HTML by default, so that is a separator too.
 Actual's sign-in ends at `/openid-cb?token=`, which the `token` names cover.
 Ghostfolio's ends at `/<language>/auth/<JWT>`, a token it honours for 180 days,
 in the path, so `remote_redacted` also blanks `/auth/eyJ…`, a JWT opening with
 the encoding of `{"`, and leaves `/api/v1/auth/anonymous` and
 `/en/authors/eyJunk` whole. Both routers write no access log at all (Actual's,
-Ghostfolio's and Inbox Zero's routers write no access log). Wallos signs out
-with `?id_token_hint=` and its ID token, a JWT carrying the user's name, address
-and groups, which is why any name holding `token` is blanked, while
-`q=tokenomics` stays whole.
+Ghostfolio's and Inbox Zero's routers write no access log), nor does
+`aurral-subsonic` (Aurral is at `music.${DOMAIN}` on `chain-internal`, with its
+onboarding refused). Wallos signs out with `?id_token_hint=` and its ID token, a
+JWT carrying the user's name, address and groups, which is why any name holding
+`token` is blanked, while `q=tokenomics` stays whole.
+
+Aurral's Subsonic clients sign every call to `/rest/` in the query string, with
+`p=`, the password in the clear or as `enc:` and its hex, or with `t=`, the MD5
+of the password and the salt in `s=`, against which a guess can be tested
+offline. The names are too short to blank everywhere, where `p=2` is a page and
+`t=week` a period, so `p` and `t` are blanked only on lines holding `/rest/`.
+OpenSubsonic's `apiKey=` is blanked everywhere already. `aurral-subsonic` writes
+no access log, so this is the second line, for the day a router logs them. The
+gateway's `validate.sh` runs the program in Vector's image on a line for each of
+these and on their look-alikes, whenever that image is pulled.
 
 **What a naive change would break.** Adding Loki and an agent for a household's
 log volume trades real memory for a search box. The durability claim is per
@@ -4979,12 +5077,13 @@ Loki, Grafana and Alloy together held about 355 MiB on a test host before any
 retention built up, and their images take 3.1 GB. No host has that to give. The
 Proxmox host's 16 GB is promised past its total already, with ballooning and KSM
 making up the difference (docs/08-proxmox.md §10), and the media VM's memory is
-pinned by its card. The Pi carries Authentik's 2 GB or so beside CrowdSec and
-AdGuard's lists (README.md, Sizing and alternatives). Both would also be a web
-UI with logins of its own to put behind Authentik, and a pipeline that moves:
-Promtail reached its end of life on 2 March 2026, and its users must move to
-Alloy. Grafana Cloud's free tier, fed by Vector's off-box sink, is not taken
-either, since every log line would leave the house to be kept by a third party.
+pinned by its card. The Pi keeps the 2 GB Authentik states as its minimum beside
+CrowdSec and AdGuard's lists (README.md, Sizing and alternatives). Both would
+also be a web UI with logins of its own to put behind Authentik, and a pipeline
+that moves: Promtail reached its end of life on 2 March 2026, and its users must
+move to Alloy. Grafana Cloud's free tier, fed by Vector's off-box sink, is not
+taken either, since every log line would leave the house to be kept by a third
+party.
 
 **What a naive change would break.** Run on today's host, they take memory from
 guests that have none spare, or on the Pi from Authentik. What would change this
@@ -6233,6 +6332,42 @@ both.
 out of `inet netavark` into iptables-nft's tables, and changes what the firewall
 step was proven beside.
 
+### Health checks start fast, then run every two minutes (2026-12-09)
+
+Every service's health check runs every 120 seconds, with a `start_interval` of
+5 seconds. `tools/quadlet.py` writes `start_interval` as Podman's startup check:
+the same command, run every 5 seconds from the start until it first passes,
+which marks the container healthy and hands over to the regular check.
+`validate.sh` fails a check without a `start_interval` from 1 to 10 seconds, or
+with an interval no slower than it.
+
+**Why.** Each run is a `podman healthcheck run`, a process of Podman's and an
+exec into the container, and it took about 100 ms of CPU on a test host
+however small the command, CrowdSec's `cscli` 330 to 370. At the old intervals,
+20 to 60 seconds, the eleven checks came to about 40 ms of CPU a second all
+day, and at 120 seconds to about 12. Podman 5.4.2 also runs a plain check first
+a whole interval after the start, so a service read as starting for 20 to 60
+seconds after it was ready. Authentik's server and worker, which wait for their
+Postgres to be healthy, started 23 seconds in. With the startup check they
+started at 2.6 seconds, and Dozzle, Vector, Homepage and Uptime Kuma read
+healthy in 7 to 9 seconds rather than 32 to 61. The run is in docs/records.md,
+under Health checks at two minutes.
+
+A service that fails later is labelled unhealthy up to two minutes later than
+before, plus its retries. Nothing restarts a container on that label. The
+dashboard shows it and the daily smoke run reads it, while keepalived, the
+heartbeat and Uptime Kuma make checks of their own.
+
+A check that never passes holds its container at starting rather than
+unhealthy, since Podman's startup check ends only at a pass, and it goes on
+every 5 seconds. `make smoke` therefore counts a container still starting 15
+minutes after its start as unhealthy, past every service's start period and
+retries.
+
+**What a naive change would break.** Dropping `start_interval` holds a service
+at starting for two minutes after each start, and Authentik with it. Shortening
+the interval instead buys that back at the CPU above, all day.
+
 ### Images are pinned to current releases (2026-10-03)
 
 Images are pinned to current releases, with nothing held back.
@@ -6507,7 +6642,9 @@ verify.
 
 The router's configuration is exported by hand after each change. `make smoke`
 notes an export never made or more than 90 days old, and fails one kept in the
-clear. The access points and the Omada switch are exported by no one.
+clear. The EAP723's and the Omada switch's settings are in the Omada
+controller's own backups (An Omada controller for the access point and the
+switch), and the IoT network's access point is exported by no one.
 
 **Why.** Only the router's own UI exports its configuration, so no script can.
 The smoke reads `backup.sh`'s own directory, `${BACKUP_DEST}/router`, every day.
@@ -6859,29 +6996,61 @@ Bridging also enlarges the trusted set: every wireless device is then
 individually inside every rendered `${LAN_SUBNET}` enumeration
 (docs/02-networking.md, What LAN membership grants).
 
-### No Omada controller (2026-10-25)
+### An Omada controller for the access point and the switch (2026-12-09)
 
-No Omada controller. The household's Omada EAP723 runs standalone and carries
-the household's SSID untagged and the work network's on VLAN 40. The IoT network
-keeps its own access point, an old TP-Link router in bridge mode.
+An Omada controller manages the household's Omada EAP723 and Omada switch. It
+runs on the apps VM behind its `omada` profile (apps/docs/decisions.md). The
+main Wi-Fi router stays standalone, and the controller holds no network for
+VLAN 20. The IoT network keeps its own access point, an old TP-Link router in
+bridge mode, which no controller adopts.
 
-**Why.** A controller would tag VLAN 20 onto every LAN port of the router, the
-main Wi-Fi router's and the Omada switch's uplink among them (docs/05-router.md
-§4), and would be one more service holding every device's configuration.
-Standalone, each device is set on its own and works with the WAN down
-(docs/06-segments.md §3.7). The old router's firmware, which may no longer be
-maintained, is confined to the segment trusted least, where its compromise
-reaches what the appliances already reach.
+**Why.** The access point and the switch are set in one place, and the
+controller's own nightly backups hold the settings of both, archived by the
+apps VM's `backup.sh`, where before each was exported by no one. An adopted
+device keeps its settings and keeps forwarding with the controller down, so the
+VM's restarts and the WAN's outages do not reach the Wi-Fi or the switch. A
+controller that adopts the router tags VLAN 20 onto every LAN port of it
+(docs/05-router.md §4), so the router stays out. The old router's firmware,
+which may no longer be maintained, is confined to the segment trusted least,
+where its compromise reaches what the appliances already reach.
 
 On the LAN, the old router would hold every grant of docs/06-segments.md §1. The
-EAP723 holds no address in a client VLAN, and with Layer-3 accessibility off its
-UI answers the LAN's subnet alone.
+EAP723 holds no address in a client VLAN. The controller's interface, which
+holds every Wi-Fi passphrase and every switch port's VLANs, is on the gateway's
+`chain-admin-sameorigin`, its application bound to `gateway-admins` (The Omada
+controller is framed by its own origin). The devices reach the controller at its
+own ports alone, admitted by address (the apps VM's `OMADA_DEVICES`).
 
-**What a naive change would break.** Adopting any device into a controller puts
-VLAN 20 on the main Wi-Fi router's port and the Omada switch's uplink until a
-switch beside the router carries them (docs/05-router.md §4, step 1). Giving the
-old router a household SSID, or the EAP723 an IoT one, puts the weaker firmware
-or the segment trusted least beside the household's.
+**What a naive change would break.** Adopting the router puts VLAN 20 on the
+main Wi-Fi router's port and the Omada switch's uplink until a switch beside the
+router carries them (docs/05-router.md §4, step 1). A VLAN 20 network in the
+controller does the same through the switch's port profiles. A port left on the
+default profile, All, takes untagged frames into the LAN, so the IoT access
+point or a work dock on one puts its devices on the LAN. Cloud access hands
+TP-Link's cloud the house's configuration and a second way in. A route on a
+chain without `admin-only` hands every member the passphrases and the VLANs.
+Giving the old router a household SSID, or the EAP723 an IoT one, puts the
+weaker firmware or the segment trusted least beside the household's.
+
+### The Omada controller is framed by its own origin (2026-12-09)
+
+Its router is on `chain-admin-sameorigin`, `chain-admin`'s middlewares with
+`security-headers-sameorigin` in place of `security-headers`, as IT-Tools' is on
+`chain-household`'s (IT-Tools is framed by its own origin).
+
+**Why.** The controller exports a report by loading its own page at
+`#/reportPdf` in a hidden frame and printing it from there (`index-C2d7CARP.js`
+at 6.3.0.112). It sends `X-Frame-Options: SAMEORIGIN` itself, with a policy of
+its own whose `frame-src` is `'self'` and which names no `frame-ancestors`
+(apps/docs/records.md). `security-headers` replaces that header with `DENY`,
+under which the browser refuses the frame. `SAMEORIGIN` lets `omada.${DOMAIN}`
+frame itself and no other origin frame it. The controller's own policy passes
+through, since `security-headers` sets none.
+
+**What a naive change would break.** Back on `chain-admin`, no report can be
+exported. `make validate` fails the controller on any chain but this one, the
+chain unless it is `chain-admin`'s with the variant in its place, and any other
+router on it.
 
 ### No guest access (2026-10-03)
 
@@ -7053,3 +7222,51 @@ the robot whatever AdGuard holds.
 The CNAMEs need no entry of their own. Adding `amazonaws.com` to the list for
 them would let the robot resolve every name on AWS.
 
+
+### The work network resolves through AdGuard, unlogged, and may not reach SVLive (2026-12-09)
+
+The work network resolves through AdGuard while `WORK_SUBNET` names it. A
+persistent client, *Work network*, keyed by the range, keeps it out of the query
+log and the statistics, with safe browsing, parental control, safe search and
+blocked services off. A block of Custom filtering rules, between
+`! BEGIN selfhost-gateway work` and `! END selfhost-gateway work`, excepts the
+range from every list with `@@*$client=<range>`, and refuses it each name of
+`config/static/adguard/work.txt` with `||<name>^$client=<range>,important`.
+
+`adguard-filters.sh` writes the block and the client at the filters step of
+setup and of every reload. It proves the block with `check_host`, asking as an
+address in the range, and the client by reading it back. `make smoke` holds
+AdGuard to both daily. The standby takes the range into its DNS grant from its
+own `.env`, and adguardhome-sync carries the rules and the client to it.
+
+**Why.** SVLive Presence Service, Serraview's occupancy agent on Windows work
+laptops, reports the name, BSSID and signal strength of every Wi-Fi access point
+in range, with the user and the device's addresses, to one endpoint per
+customer under `svlive.serraview.com` (Eptura Knowledge Center, *Data Collected
+by SVLive* and *SVLive Network Access and Ports*). Its server accepts only the
+employer's own addresses, so a report from home places no one and still carries
+the household's access points and the neighbours' out of the house. Public
+resolvers, the earlier plan, cannot refuse a name to one network. AdGuard can,
+and its client keeps the other promise that plan made: no household record of
+an employer's lookups. The exception keeps every household list off the work
+devices, so the one refusal is all the household decides for them.
+
+The refusal is `important`, which urlfilter ranks over an exception without it
+(`rules/network.go`), so the exception never lets a listed name through. The
+block is keyed by the range, as the vacuum's is by its address, so it holds
+whatever AdGuard's clients are called. urlfilter loads `@@*` only with a
+`$client` restriction, which the block always carries. AdGuard lets no two
+persistent clients share an identifier, so the script refuses to take the range
+from a client an operator made, and names it instead. Empty, as `.env.example`
+ships it, `WORK_SUBNET` writes nothing, and emptying it removes the block and
+the client. The latest run is in docs/records.md, under The work network's
+rules.
+
+**What a naive change would break.** Dropping `important` lets the exception
+resolve every listed name. Writing the refusal without `$client` makes the
+household's own devices subject to a list kept for an employer's. Leaving the
+client out puts every work lookup in the query log. Turning the client's
+filtering off takes the refusal away with the lists: AdGuard then matches that
+client against no rule, its user rules included. Naming the standby's
+`WORK_SUBNET` differently from the Pi's leaves the segment without DNS whenever
+the standby holds `${DNS_VIP}`.

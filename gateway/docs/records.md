@@ -89,6 +89,36 @@ box Debian 13 with systemd 257.13 and Podman 5.4.2.
 - Not run: a whole install of any host, or the services that need the internet.
   Nor has a box run on a cgroup2 machine, where every limit applies.
 
+### The sandbox's checks and its copy off the box (2026-12-08)
+
+On the machine of the entry above.
+
+- `build` installed shellcheck-py 0.11.0.1, the pin `.github/workflows/ci.yml`
+  gives, and its ShellCheck 0.11.0 ran in the box. The box also held `chattr`
+  and age-keygen 1.4.0, the latter off `PATH`.
+- `check shellcheck estate` ran `tests/shellcheck.sh` over every script and
+  `tools/estate.py check`. Its first run failed on two semicolons in the
+  Containerfile's new comment, since reworded.
+- `check gateway` passed under `--strict`, 119 OK, with Vector's redaction run
+  on sample lines in the pulled image. Read, not run: without that image the
+  check leaves a note `--strict` fails, so `tests/validate.sh --pull` and
+  `check` now pull Vector as well.
+- `offbox personal` and `offbox gateway` each ran on an isolated box, against a
+  backup made by hand. Each push encrypted to the box's key, uploaded and said
+  it could not delete the probe it wrote. `make backup-verify` read each copy
+  back whole, each decrypted to its archive, and root's own `rm` of the personal
+  copy was refused.
+- Pointed at a directory that can delete, the personal push uploaded and then
+  failed, exit 1, naming its page.
+- After `down` and `up` the copies had gone with the tmpfs, and the key and the
+  remote had stayed. A push before `offbox` ran again failed its probe, and
+  `backup-verify` found no copy. After `offbox`, `--force` pushed again and the
+  copy verified.
+- `offbox --off` put the fixture's values back and took the remote, the key and
+  the mount away.
+- Not run: against B2, or a key scoped by prefix as `../docs/backups.md` §3
+  gives one.
+
 ### A stop, a purge and a reinstall (2026-10-24)
 
 `scripts/gateway-ctl.sh`, behind `make stop`, `make start`, `make purge` and
@@ -255,6 +285,72 @@ of 2026-12-05, on trixie, and bookworm's images only as Legacy.
   `trixie-backports` and its pin as before.
 - Not run: on a Pi, or in Raspberry Pi OS's own images of either release.
 
+### The env step's questions (2026-12-09)
+
+`setup.sh --only env` ran in a copy of the checkout with no `.env`, its Podman
+a stand-in that listed no volumes, on a host routed by `eth0` on a /24.
+
+- Driven prompt by prompt on a pseudo-terminal, the step showed the LAN it read
+  and took the five answers. The Cloudflare token appeared nowhere in what the
+  terminal showed, and was in `.env`, which stayed at mode 600. With every value
+  set, the run went on and ended `Step 'env' done.`
+- Fed all at once, it asked again after `Example.COM`, `not-an-email`, a token
+  of five letters and a `WG_HOST` inside `DOMAIN`, and `SECURITY_CONTACT`
+  defaulted to `mailto:` and `ACME_EMAIL`.
+- With no terminal it asked nothing, wrote the LAN and paused after `env`,
+  naming the five values still to set. Run again on a terminal over that
+  `.env`, it asked for those five alone, and with four left empty it paused
+  again, naming the four.
+- A stand-in `ip` giving a route by `end0` on 192.168.1.0/24 wrote
+  `PI_LAN_IP=192.168.1.57`, `ROUTER_IP=192.168.1.1` and
+  `ADMIN_SUBNET=192.168.1.224/28`. The host's own route, on 192.0.2.0/24, which
+  is not private, left the example's LAN and named its five keys as still to
+  set.
+- `validate.sh` on the `.env` the terminal run wrote passed every check of
+  the five values and of the LAN's addresses. Seven firewall checks failed,
+  each because 192.0.2.0/24 is not a private range, which the step now refuses.
+- Not run: on a Pi, where `timedatectl` gives the zone, or through `make setup`
+  to its end.
+
+### Health checks at two minutes (2026-12-09)
+
+The gateway's stack in an isolated sandbox box with 4 vCPUs on Podman 5.4.2,
+under the units of the stacks before the change and after it.
+
+- Ten runs of each check by `podman healthcheck run` inside the box took 91 to
+  118 ms of CPU each, CrowdSec's 332, where `podman exec` of `true` alone took
+  139. Times the runs a second, the eleven checks came to 43 ms of CPU a second
+  at the old intervals and 12 at two minutes.
+- Measured at rest, the old checks added 36 ms of CPU a second over three
+  minutes. The new ones, Traefik stopped, since it restarts without its plugin
+  there, and Unbound's check stopped, added 4 over six minutes, within what the
+  rest of the stack varies by.
+- Every unit was stopped and `gateway.target` started, and the time from that
+  to each container reading healthy noted:
+
+| Container                              | Old units | New units |
+|----------------------------------------|-----------|-----------|
+| AdGuard Home                           | 1.4 s     | 2.6 s     |
+| AdGuard's theme                        | 1.4 s     | 1.4 s     |
+| security.txt                           | 2.6 s     | 2.6 s     |
+| Postgres                               | 23.2 s    | 1.4 s     |
+| Authentik's server and worker, started | 23.2 s    | 2.6 s     |
+| Dozzle                                 | 32.1 s    | 7.2 s     |
+| Vector                                 | 34.2 s    | 8.3 s     |
+| Homepage                               | 35.4 s    | 9.4 s     |
+| Uptime Kuma                            | 61.4 s    | 7.2 s     |
+| CrowdSec                               | 96.3 s    | 68.9 s    |
+
+- Unbound, which cannot recurse in an isolated box, read unhealthy under the old
+  units and starting under the new, and the stack step's wait named it so after
+  600 seconds. Twenty minutes after its start, `smoke.sh` failed with
+  `containers running but unhealthy: gw-unbound(starting for 20 min)`.
+- At rest, the proportional set sizes were Authentik's server 382 MiB, its
+  worker 154 and its Postgres 75, Uptime Kuma 165, Homepage 153, CrowdSec 106,
+  Vector 90, Dozzle 47, Squid 37, AdGuard Home 27 and Unbound 17. The box used
+  1.6 GiB in all, Traefik stopped.
+- Not run: the Pi.
+
 ## The network and the firewall
 
 ### The rendered firewall, walked in namespaces (2026-12-03)
@@ -420,6 +516,27 @@ with CNAMEs for AWS load balancers.
   `IOT_VACUUM_HOST` emptied, the block went and the operator's rules stayed.
 - Not run: against a Roborock.
 
+### The work network's rules (2026-12-09)
+
+AdGuard Home v1.0.2 on two bridges standing in for the work network,
+`192.168.40.0/24`, and the LAN, one client on each, with `WORK_SUBNET` naming
+the first and `IOT_VACUUM_HOST` set beside it.
+
+- `adguard-filters.sh --rules` wrote the vacuum's block and the work network's,
+  and made the *Work network* client. `check_host`, asked as `192.168.40.3`,
+  found a name under `svlive.serraview.com` refused by the block's rule and
+  every other name excepted. Asked for anyone else, it found the first name
+  untouched. A second run changed nothing, and `--check` passed.
+- On the wire, busybox `nslookup` from `192.168.40.23` got `0.0.0.0` for
+  `acme-svlive.svlive.serraview.com` and an answer for `ads.example`, which a
+  household rule refuses. From `192.168.77.23`, on the LAN bridge, it got the
+  reverse. The query log held the LAN client's lookups alone.
+- Four faults, each failed by `--check` and put right by the next run: the
+  client's settings edited, the block deleted, the range given to another
+  client first, which the run named and left alone, and `WORK_SUBNET` emptied,
+  after which the run removed the block and the client.
+- Not run: against SVLive on a Windows laptop.
+
 ### The Proxmox host's script (2026-12-07)
 
 `tests/proxmox-host.sh` ran `scripts/proxmox-host.sh` in a Debian 13 container
@@ -456,12 +573,12 @@ OpenSSH running and root's `authorized_keys` a link into `/etc/pve`: 78 of 78.
   The files follow Proxmox's own writer (proxmox-section-config), which
   writes each property as a tab, its name and its value, in order of name.
 
-### The LAN VMs' script (2026-12-07)
+### The LAN VMs' script (2026-12-09)
 
 `tests/proxmox-vm.sh` ran `scripts/proxmox-vm.sh` against stand-ins for `qm`,
 `pvesh` and `pvesm` that booted the pinned cloud image,
-debian-13-generic-amd64-20261130-2678, under QEMU on q35 with OVMF and Secure
-Boot's keys enrolled: 100 of 100.
+debian-13-generic-amd64-20261208-2686, under QEMU on q35 with OVMF and Secure
+Boot's keys enrolled: 101 of 101.
 
 - Refused before anything was touched: an unknown VM, root as the operator,
   `--convert` for the media VM, an address past 255, a /31, a default route
@@ -477,7 +594,10 @@ Boot's keys enrolled: 100 of 100.
   and Ed25519 keys, written after the account was made, as cloud-init 25.1 drops
   a key of a type it does not know, ML-DSA-44's among them, without a word.
 - The apps VM was made in 3 minutes as apps/docs/01-proxmox.md sizes it, with
-  every line of its config the script sets. cloud-init was then off, its drive
+  every line of its config the script sets. The script returned once it had
+  started the VM again, and sshd answered 36 seconds later. A first run on
+  this image, which logged in at once, had every login reset by the guest
+  before sshd listened, so the test now waits for sshd's banner. cloud-init was then off, its drive
   and snippets were gone and Start at boot was on. The script printed the
   ML-DSA-44 and Ed25519 host keys.
 - The operator logged in with the ML-DSA-44 key over ML-KEM, the VM signing with
@@ -804,6 +924,27 @@ here, where one set serves every router. Every later run here used v3.8.1.
   template without the line failed it, and the message named the service.
 - Not run: HTTP/3, or the Pi.
 
+### The CrowdSec plugin v1.8.4 (2026-12-09)
+
+Beside v1.8.3, each fetched from Traefik's catalogue by Traefik v3.8.1 with the
+rendered `crowdsec` middleware, against CrowdSec v1.8.3 at its pin with the
+estate's collections, `acquis.yaml` and whitelist. A tap logged what reached
+AppSec, and a stand-in backend what passed.
+
+- Both refused a ban from the LAPI, and `/.env` through AppSec
+  (`crowdsecurity/vpatch-env-access`), with 403, and let a trusted address
+  through uninspected. A `DELETE` over h2 with no `Content-Length` reached
+  AppSec with its headers alone, and a gRPC `POST` with none was refused.
+- An absolute-form request over HTTP/1.1, `GET https://localhost:18443/ok?x=1`,
+  reached AppSec as that whole URL under v1.8.3. CrowdSec logged
+  `protocol error malformed_uri (unexpected scheme "https")`, answered 403 and
+  filed a WAF alert against the caller for a harmless request. Under v1.8.4
+  AppSec was sent `/ok?x=1`, and the request reached the backend. An
+  absolute-form `/.env` was still refused, by `vpatch-env-access`.
+- Every 403 from v1.8.4 carried `Cache-Control: no-store, private`, and none
+  from v1.8.3 did.
+- Not run: HTTP/3, the captcha page or the Pi.
+
 ### The CrowdSec plugin v1.8.3 (2026-12-07)
 
 Beside v1.8.2, each fetched from Traefik's catalogue by Traefik v3.8.0 with the
@@ -823,6 +964,31 @@ estate waits for a release.
   AppSec was sent the first 65536 bytes and the backend all 102400. v1.8.2
   refused both. A gRPC one was refused under both.
 - Not run: HTTP/3, or the Pi.
+
+### Compression (2026-12-09)
+
+Traefik v3.8.1 at its pin, on a test host with 4 vCPUs, compressed two of the
+Omada controller's assets from a stand-in backend: ECharts' script of 1,012,066
+bytes and an Ant Design stylesheet of 379,889. Each encoding answered 100
+requests, twice, and the CPU is Traefik's own.
+
+| Asset      | Encoding | Bytes   | CPU per request | Wall per request |
+|------------|----------|---------|-----------------|------------------|
+| Script     | none     | 1012066 | 2.6 to 2.8 ms   | 8.4 to 11.5 ms   |
+| Script     | zstd     | 364117  | 12.2 ms         | 17.8 to 19.3 ms  |
+| Script     | gzip     | 339712  | 19.4 to 20.1 ms | 26.2 to 26.6 ms  |
+| Script     | Brotli   | 303450  | 56.7 to 58.9 ms | 63.5 to 68.0 ms  |
+| Stylesheet | none     | 379889  | 1.9 to 2.2 ms   | 8.1 to 8.4 ms    |
+| Stylesheet | zstd     | 56678   | 4.1 to 4.5 ms   | 9.6 to 10.0 ms   |
+| Stylesheet | gzip     | 50914   | 5.3 to 5.5 ms   | 10.9 to 11.1 ms  |
+| Stylesheet | Brotli   | 40977   | 12.3 to 12.4 ms | 17.4 to 18.1 ms  |
+
+- With `compress: {}`, `Accept-Encoding: gzip, deflate, br, zstd` was answered
+  with gzip, as were `gzip, deflate, br` and `gzip, deflate`.
+- With the template's list, zstd then gzip, the first was answered with zstd,
+  the other two and `zstd;q=0.5, gzip` with gzip, and `br` alone and `identity`
+  uncompressed.
+- Not run: the Pi, HTTP/3, or an answer under Traefik's 1,024-byte minimum.
 
 ### Capabilities dropped (2026-11-16)
 
@@ -884,12 +1050,47 @@ Traefik v3.8.1 on a file holding `opennutrition-integration` and
 - Not run: the refusals and the preflight through the Pi
   (personal/docs/gaps.md, item 50).
 
-### The outpost's `rd` in the off-box log (2026-11-30)
+### Aurral's routes and client (2026-12-08)
 
-Read at Authentik 2026.8.7: the outpost sends a visitor with no session to
-`start?rd=` with the whole URL asked for, and carries it again in the OAuth
-state. Vector 0.62.0 ran the off-box program over sample lines: `rd`, `code` and
-`state` came out `REDACTED`, while `ard=` and `q=` came out whole.
+`../tests/validate.sh gateway` with the media checkout beside it, clean and with
+faults planted in the files. The clean run passed, the refusal walking fourteen
+requests at `music.${DOMAIN}`.
+
+- `aurral-refused` on Aurral's own service in place of `noop@internal` failed
+  the six onboarding requests by name. The rule without `(/|$)` failed
+  `/api/onboardingx`, a path of Aurral's own, and without `(?i)` failed `POST
+  /API/Onboarding/Complete/`, which then reached Aurral.
+
+- The media VM's Aurral with another issuer, another return address, a group the
+  client does not admit, `jellyfin-admins` among its administrators and every
+  member an administrator by default failed, each named in one line.
+
+- `AURRAL_SSO_CLIENT_SECRET` in the media `.env` that differed from
+  `AURRAL_OIDC_CLIENT_SECRET` failed.
+
+- After review, `aurral-subsonic` with its access log on failed once by name,
+  `PathPrefix(`/rest/`)` in its place failed `/REST/getCoverArt.view` and
+  `/rest` reaching `aurral`, and `(?i)^/rest` without `(/|$)` failed
+  `/restore` reaching `aurral-subsonic`.
+
+Not run: the blueprint's client applied to an Authentik, a sign-in through it
+and the routes on a running Traefik (the media VM's docs/gaps.md, item 56).
+Aurral itself ran on its pin (the media VM's docs/records.md).
+
+### What the off-box log blanks (2026-12-08)
+
+Read at Aurral v3.3.0: a Subsonic client signs each call to `/rest/` with `p=`
+or with `t=` and `s=` in the query string, which Traefik's access log keeps and
+`remote_redacted` shipped whole. `p` and `t` are now blanked on lines holding
+`/rest/`.
+
+- `../tests/validate.sh gateway` ran the program in Vector 0.63.0 over fifteen
+  sample lines, and passed. `p`, `t`, `apiKey`, `api_key`, `itoken`, `code`,
+  `state`, `token`, `id_token_hint`, `rd` and a Ghostfolio `/auth/` JWT came
+  out `REDACTED`. `p=2`, `t=week` and `p=3` off `/rest/`, `q=tokenomics`,
+  `ard=1` and `/api/v1/auth/anonymous` came out whole.
+- With `t` dropped from the `/rest/` rule it failed, naming the `t=` line. With
+  a brace missing from the program it failed, saying Vector refused it.
 
 ## The services
 
@@ -1051,6 +1252,27 @@ selfh.st's, through the same jsDelivr, and no tile here names an icon.
   each drew as the file intends.
 - Renovate's two tiles, on 2026-11-20, drew from a summary of the fixture's.
 - Not run: on the Pi, or in Safari.
+
+### CrowdSec v1.8.3 (2026-12-09)
+
+The image at the pin under Podman 4.9.3, with the estate's environment,
+acquisition, whitelist and `start.sh`:
+
+- Over the configuration and data v1.8.2 had made, holding a ban, on a network
+  with no way out, the LAPI and AppSec answered within 12 seconds. `start.sh`
+  named the version host's failure and the hub branch it chose. The ban was
+  served, both bouncers' keys were taken and a wrong one refused with 403, and
+  AppSec answered a request without a key with 401. No process was left a
+  zombie.
+- v1.8.2 answered `/debug/pprof/` with 200 on its metrics port, `0.0.0.0:6060`,
+  which Traefik reaches on `gw_security`. v1.8.3 answered 404 there, and served
+  the profiler on loopback alone, on port 6092.
+- From empty, with the hub reachable and the Central API off, the LAPI was up
+  in 14 seconds and AppSec loaded 218 in-band rules, as v1.8.2 did. AppSec
+  refused `/.env` with 403 and passed `/` with 200. Fifteen missing paths from
+  a DMZ address in Traefik's JSON log earned a ban of four hours.
+- It took 49 MB of memory, and stopped in 1.2 s with exit 0.
+- Not run: the Central API, a console, `crowdsec-setup.sh` or a Pi.
 
 ### CrowdSec v1.8.2 (2026-12-02)
 

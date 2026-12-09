@@ -21,7 +21,8 @@ re-adoption.
 | Proxmox host | Set the firewall, the resolvers and a VLAN-aware `vmbr0`. | gateway/docs/08-proxmox.md §5 and §8 |
 | Cloudflare | Keep `WG_HOST` DNS-only, never proxied, and give `DOMAIN` no address records. Make a scoped DNS-01 token, and a separate token for DDNS. | gateway/docs/01-install.md, Bring-up |
 | healthchecks.io | Make a project whose integrations alert outside the house. Put a read-write API key of it in each host's `HEALTHCHECKS_API_KEY`, where setup makes that host's check, then revoke the key. Or make both checks by hand. | gateway/docs/01-install.md, "Being told when the Pi goes quiet" |
-| Off-box storage | Make a key that can write but not delete, turn versioning on, and add a lifecycle rule for incomplete uploads. | gateway/docs/01-install.md, "Copying it off the device" |
+| Off-box storage | Make the bucket and its lifecycle rules, and for each host a key that can write but not delete. Keep the age keys and the account's way in out of the house. | [backups.md](backups.md) §3 and §6, and gateway/docs/01-install.md, "Copying it off the device" |
+| A NAS, if there is one | Let it pull the bucket nightly with a key that can only read, so a lost disk is restored from the house. | [backups.md](backups.md) §4 |
 
 ## Values in each host's `.env`
 
@@ -57,8 +58,9 @@ re-adoption.
 ## Drills and spares
 
 - **Decrypt an off-box copy** with the private key, where it is kept, and
-  restore it into a scratch install. No host can, since no host holds the
-  key (gateway/docs/01-install.md, "Copying it off the device").
+  restore it into a scratch install, quarterly. No host can, since no host
+  holds the key (gateway/docs/01-install.md, "Copying it off the device",
+  and [backups.md](backups.md) §5).
 - **Whole-VM backups.** Provide the storage, a NAS share or a USB disk. Add
   the vzdump job, then run the first restore and record its time
   (gateway/docs/08-proxmox.md §12).

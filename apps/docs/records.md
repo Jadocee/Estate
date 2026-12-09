@@ -351,6 +351,50 @@ does not match the password, `convert` on without `CONVERTX_EMAIL`, and
 
 Not run: on this VM, and ConvertX's account through the gateway's route.
 
+### The Omada controller (2026-12-09)
+
+6.3.0.112, the pinned digest, on Podman 4.9.3, as the stack runs it apart
+from its account: 1000:1000, read-only with `init`, no capability,
+`no_new_privs`, both tmpfs mounts and `ROOTLESS` and `SHOW_SERVER_LOGS` as
+set, its data and logs bound from an empty directory:
+
+- `/api/info` answered over its own certificate in 25 to 30 seconds,
+  `configured` false, and the healthcheck as the stack runs it passed. The
+  wizard served at `/`.
+- The wizard finished through the endpoints its page posts to, an account
+  and then the organisation, with no cloud binding, and `configured` read
+  true. Asked under a `Host` with no port, as the gateway's route asks, `/`
+  and `/login` answered 200 with no redirect, and the sign-in answered with
+  a `Secure` and `HttpOnly` session cookie.
+- Every answer, `/api/info` and a 404 included, carried
+  `X-Frame-Options: SAMEORIGIN`, a `Content-Security-Policy` of its own
+  with `frame-src 'self'` and no `frame-ancestors`, and
+  `Strict-Transport-Security` with `max-age=0`. Its interface,
+  `omada-web-6.3.0.112-local.jar`, exports a report by loading its own page
+  at `#/reportPdf` in a hidden frame (`index-C2d7CARP.js`), which the
+  gateway's `DENY` would refuse, so its route is framed by its own origin.
+- Idle: 1.33 to 1.41 GB and 161 to 203 PIDs, `CapEff` 0 for its first
+  process, the account 1000.
+- With `SHOW_SERVER_LOGS` true, a stop ran out the whole grace period while
+  `tail` held the container: 62 seconds. With it false, stops ended in 9 to
+  20 seconds, exit 0, or at the grace period, killed, exit 137: three of
+  four after a minute or more idle. In every stop MongoDB logged its
+  shutdown within 10 seconds of SIGTERM, and the controller's own hook said
+  it had stopped. A dump of the threads while one waited showed Spring closing a
+  task scheduler and waiting for it to end.
+- The same release's rebuild of 2026-12-09, `sha256:09226ee2ed2c`, which
+  moves MongoDB from 8.0.38 to 8.0.40 and takes Ubuntu's updates to glibc,
+  Expat, HarfBuzz and zstd: over the data the earlier build wrote,
+  `/api/info` answered in 34 seconds, `configured` as it was. Both builds'
+  stops ran out the grace period and were killed, exit 137, after MongoDB
+  logged its shutdown at SIGTERM, and neither start found an unclean
+  shutdown.
+
+Not run: on this VM or under its units, Podman 5.4.2's rootless relay, a
+device's adoption, the Backup Schedule writing `autobackup`, a restore, a
+firmware fetch, the firewall's rules with a device behind them, and a
+report's export in a browser through the gateway.
+
 ## Backups and checks
 
 ### Every file's owner held to the account (2026-11-30)

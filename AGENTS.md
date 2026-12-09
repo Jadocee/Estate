@@ -48,6 +48,7 @@ holds for all of them.
 | `tools/progress.sh` | draws each `setup.sh`'s progress bar | every `setup.sh` |
 | `tools/sso-secret.py` | derives each OpenID client's secret from its VM's seed, so the gateway and the VM compute the same value. `gateway` makes the seeds, `vm` fills a VM's secrets | the gateway's `sso` step, and the media and personal VMs' env step |
 | `tools/healthchecks.py` | makes a host's heartbeat check on healthchecks.io from `HEALTHCHECKS_API_KEY`, or finds it by its name, then stores its ping URL as `HEARTBEAT_URL` and empties the key | the gateway's and the standby's `heartbeat` step |
+| `tools/envfile.py` | reads a host's `.env` and writes it back in one step, its owner and mode kept | `tools/sso-secret.py` and `tools/healthchecks.py` |
 | `tools/reinstall.sh` | removes a host's install (`purge`) and makes it again (`reinstall`) | `make purge` and `make reinstall` on the standby and the VMs |
 
 `tools/estate.py check` holds:

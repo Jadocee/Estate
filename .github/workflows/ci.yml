@@ -38,15 +38,7 @@ jobs:
           echo "${RUNNER_TEMP}/bin" >> "${GITHUB_PATH}"
 
       - name: Every script, at warning level, from its own directory
-        run: |
-          status=0
-          for d in gateway standby media apps personal renovate; do
-            echo "== ${d}"
-            (cd "${d}" && git ls-files -z '*.sh' | xargs -0 -P "$(nproc)" -n 1 shellcheck -x -S warning) || status=1
-          done
-          echo "== tests and tools"
-          git ls-files -z 'tests/*.sh' 'tools/*.sh' | xargs -0 -r -P "$(nproc)" -n 1 shellcheck -x -S warning || status=1
-          exit "${status}"
+        run: tests/shellcheck.sh
 
       - name: Facts, citations, links and diagrams
         run: python3 tools/estate.py check
@@ -65,8 +57,9 @@ jobs:
           persist-credentials: false
 
       # Podman for Quadlet, which reads every unit the stacks render, and for
-      # the images the gateway holds its copies to: the socket proxy's template
-      # and CrowdSec's entrypoint.
+      # the images the gateway holds its copies to, the socket proxy's template
+      # and CrowdSec's entrypoint, and Vector's, which runs the off-box log's
+      # redaction on sample lines.
       - name: The tools validate.sh uses where it finds them
         run: |
           sudo apt-get update -q

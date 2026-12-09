@@ -630,9 +630,11 @@ fi
 # no password field and a link to the gateway's authorize endpoint. A
 # password posted without the form proves nothing on its own here, since it
 # is refused for want of an account's password either way. From 5.8.2, and
-# at 5.13.1, the setting that drops the field is the one that refuses a posted
+# at 6.0.1, the setting that drops the field is the one that refuses a posted
 # password (login.php, password_login_disabled), so the field's absence is
-# the proof.
+# the proof. From 6.0.0 the API signs in by password too, and answers that
+# setting with a code of its own before it reads a name, so its refusal is
+# asked for outright.
 if url="$(app_url personal-wallos 80)"; then
   page="$(curl -s -m 15 -D - "${url}/login.php" | tr -d '\r')"
   location="$(sed -n 's/^[Ll]ocation: *//p' <<<"${page}" | head -n1)"
@@ -649,6 +651,12 @@ if url="$(app_url personal-wallos 80)"; then
         pass "Wallos offers Authentik alone: no password field, and from 5.8.2 the setting that drops it refuses a posted password"
       fi ;;
     *) bad "Wallos's sign-in page answered '$(head -n1 <<<"${page}")'" ;;
+  esac
+  answer="$(curl -s -m 15 -H 'Content-Type: application/json' -d '{"username":"smoke","password":"smoke"}' "${url}/api/users/login.php")"
+  case "${answer}" in
+    *'"password_login_disabled"'*) pass "Wallos's API refuses a password, as its sign-in page does (api/users/login.php)" ;;
+    *'"code":'*) bad "Wallos's API sign-in answered '${answer:0:160}' rather than refusing a password: OIDC_DISABLE_PASSWORD_LOGIN did not take" ;;
+    *) bad "Wallos has no API sign-in to ask (api/users/login.php answered '${answer:0:80}'): it runs an image older than 6.0.0, not built from tools/wallos: make build, then make up" ;;
   esac
   # Each partner's sign-in finds the one account by the claim alone
   # (scripts/wallos.sh), so a second account, or none keyed, is a partner

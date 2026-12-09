@@ -3,7 +3,7 @@
 The gaps still open on the media VM. Each keeps its number, so a reference
 such as "section 7, item 17" reads here. A gap that closes is removed, and
 its fix is described where it now lives. A new gap takes the next number,
-56.
+57.
 
 ### 5. No GPU has run here
 
@@ -190,3 +190,28 @@ estate's docs/estate-audit-2026-12-06.md, finding 6). Bookshelf sits behind
 `chain-admin`. Janitorr publishes no port and has no route, so only the
 containers on its networks reach it. Each closes with a release on current
 packages, which Renovate moves in.
+
+### 56. Aurral has met no real sign-in or download
+
+Aurral ran on its pin against each client on its pin, and each test passed
+through Aurral (docs/records.md). No one has signed in to it through
+Authentik's client `aurral`, which the gateway's `make validate` compares
+with this directory but no Authentik has applied with Aurral beside it. No
+album has reached its library through a client, and no Soulseek login has
+been made (item 50). Its discovery has not read the internet's music data.
+Each is first seen on the VM, where `make smoke` runs Aurral's tests daily.
+
+### 57. Aurral's Subsonic API takes thousands of password guesses an hour
+
+Aurral allows ten failed sign-ins a quarter hour at `/api/auth/login`, but
+its Subsonic API at `/rest` falls only under its limit on every request,
+5000 a quarter hour from one address (`backend/app.ts` at v3.3.0). A wrong
+password there answers 200 with the error in the body
+(`backend/routes/subsonic.ts`), so CrowdSec cannot see it either. That is
+20,000 guesses an hour from one address inside `chain-internal`, which
+admits only the LAN and the VPN. `TRUST_PROXY` keeps the address the Pi
+names, so a forged one cannot reset the count, and `aurral-subsonic` writes
+no access log, so no guess or password is kept. A limit at Traefik sized to
+a player's bursts of covers would allow nearly as many. It closes with a
+limit on failures in Aurral, or a long password for each account a player
+signs in with.

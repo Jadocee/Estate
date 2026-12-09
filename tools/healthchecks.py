@@ -28,9 +28,11 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
+sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
+from envfile import load, save
+
 NAMES = {"gateway": "gateway-heartbeat.timer", "standby": "standby-heartbeat.timer"}
 PERIOD, GRACE = 300, 600
-KEY = re.compile(r"([A-Za-z_][A-Za-z0-9_]*)=(.*)$")
 API_KEY = re.compile(r"[A-Za-z0-9_-]{32}")
 PING = re.compile(r'https://[^/?#@\s"\\]+(/[^/?#\s"\\]+)+/?')
 ENDPOINT = re.compile(r"/(fail|start|log|[0-9]+)$")
@@ -54,38 +56,6 @@ def stop(code, text):
     say(text, sys.stderr)
     sys.exit(code)
 
-
-def load(path):
-    with open(path, encoding="utf-8") as fh:
-        text = fh.read()
-    env = {}
-    for line in text.splitlines():
-        match = KEY.match(line)
-        if match:
-            env[match.group(1)] = match.group(2)
-    return text, env
-
-
-def save(path, text, changes):
-    for key, value in changes:
-        line = key + "=" + value
-        text, found = re.subn(r"(?m)^" + re.escape(key) + r"=.*$", lambda _: line, text)
-        if not found:
-            text = text.rstrip("\n") + "\n" + line + "\n"
-    st = os.stat(path)
-    part = "%s.%d.tmp" % (path, os.getpid())
-    fd = os.open(part, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
-    try:
-        with os.fdopen(fd, "w", encoding="utf-8") as fh:
-            fh.write(text)
-        if os.geteuid() == 0:
-            os.chown(part, st.st_uid, st.st_gid)
-        os.chmod(part, st.st_mode & 0o7777)
-        os.replace(part, path)
-    except BaseException:
-        if os.path.exists(part):
-            os.unlink(part)
-        raise
 
 
 def api_base():

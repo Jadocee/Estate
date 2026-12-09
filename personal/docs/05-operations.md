@@ -254,6 +254,10 @@ it off the device", argues permission by permission:
   `--s3-acl bucket-owner-full-control`, the one ACL a bucket with ACLs
   disabled takes.
 
+The estate's docs/backups.md, section 3, makes a B2 bucket, its lifecycle
+rules and a key for each host held to that host's prefix, and counts this
+copy against the 3-2-1 rule.
+
 The probe asks for B2's `deleteFiles` and S3's `DeleteObject` alone. Check
 the rest in the key's own listing once, by hand. A remote with no credential
 that can write without deleting (OneDrive, Google Drive, Dropbox, a plain

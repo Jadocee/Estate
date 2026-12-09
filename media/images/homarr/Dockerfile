@@ -12,7 +12,7 @@
 # upstream names: move the two together.
 FROM ghcr.io/homarr-labs/homarr:v2.16.0@sha256:8f697d0d94c04170708d2ea0aa42420ace43ad741639dcb325e232bc1c8bcabc AS upstream
 
-FROM docker.io/valkey/valkey:9.2.1-trixie@sha256:1b0f8bddc9e92cfb06880738844dcfab84133c7b6a4825f5379cfcd7b8d53c70 AS valkey
+FROM docker.io/valkey/valkey:9.2.2-trixie@sha256:1789cb9924bde095461d6d1f4543deefa5929aaff7808a86f4b8f0f275a60b91 AS valkey
 
 # The site stage rewrites. The image is upstream's with only the files that
 # stage added or changed copied over it.
@@ -42,6 +42,7 @@ ADD --checksum=sha256:163133ab1baef9d6088d8a451bc7fd95ac03bdbb1d0ec2c3b089420cf3
 ADD --checksum=sha256:bff6a76e69fd7bdd528b20c16627c7f4aade8a0bfd4a3d05862785e166e3b7ad https://raw.githubusercontent.com/homarr-labs/dashboard-icons/83f32e08257b66fbd971ac8d7645f5b38d52e85d/svg/profilarr.svg /tmp/icons/dashboard-icons/svg/profilarr.svg
 ADD --checksum=sha256:d088d685964572913496c327b84b9208a972f81b673d2cfde31cbadc244d4f70 https://raw.githubusercontent.com/homarr-labs/dashboard-icons/83f32e08257b66fbd971ac8d7645f5b38d52e85d/svg/dispatcharr.svg /tmp/icons/dashboard-icons/svg/dispatcharr.svg
 ADD --checksum=sha256:6f940e9e8384533b000b04ffbbe66e39978255cdacbdd17a8d5f5db15399d371 https://raw.githubusercontent.com/homarr-labs/dashboard-icons/83f32e08257b66fbd971ac8d7645f5b38d52e85d/svg/jellystat.svg /tmp/icons/dashboard-icons/svg/jellystat.svg
+ADD --checksum=sha256:ac03fec3171199a9868382f279dad27a027c561c4cae03477cf221bc95665350 https://raw.githubusercontent.com/homarr-labs/dashboard-icons/83f32e08257b66fbd971ac8d7645f5b38d52e85d/svg/aurral.svg /tmp/icons/dashboard-icons/svg/aurral.svg
 ADD --checksum=sha256:b96541cd6d3f9ce30f5b4b8f3beb8f01e73d1054bbb015271f0a899394c9e3a0 https://raw.githubusercontent.com/homarr-labs/dashboard-icons/83f32e08257b66fbd971ac8d7645f5b38d52e85d/png/readarr.png /tmp/icons/dashboard-icons/png/readarr.png
 ADD --checksum=sha256:5830b04ccda6e08cf627b1dd9f4c5ba846fc42873a5e6c70717dfa7434903c5c https://raw.githubusercontent.com/homarr-labs/dashboard-icons/83f32e08257b66fbd971ac8d7645f5b38d52e85d/png/tdarr.png /tmp/icons/dashboard-icons/png/tdarr.png
 ADD --checksum=sha256:8de597a0eb1cf186a0bc2f274ea4f15055bd25dadceabb81e0ab1b08cfabc73a https://raw.githubusercontent.com/homarr-labs/dashboard-icons/83f32e08257b66fbd971ac8d7645f5b38d52e85d/svg/homarr.svg /tmp/icons/dashboard-icons/svg/homarr.svg

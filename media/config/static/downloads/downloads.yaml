@@ -23,8 +23,10 @@
 # Usenet uploads nothing.
 seeding: false
 
-# qBittorrent's categories, one for each *arr, and manual, for what is
-# grabbed by hand from Prowlarr's search page. Automatic torrent management,
+# qBittorrent's categories: one for each *arr and two more. manual holds
+# what is grabbed by hand from Prowlarr's search page. aurral holds Aurral's
+# own, whose finished files Aurral copies into its library before it removes
+# the torrent with them (scripts/aurral.sh). Automatic torrent management,
 # which seed.sh turns on by default, files each torrent under its category's
 # path. Categories not named here are left alone, and none takes a share
 # limit of its own (qbittorrent-seeding.sh).
@@ -34,6 +36,7 @@ categories:
   music: /data/torrents/music
   books: /data/torrents/books
   manual: /data/torrents/manual
+  aurral: /data/torrents/aurral
 
 # File names qBittorrent never downloads, in any torrent: programs, scripts
 # and shortcuts, which no *arr imports and which fakes on public indexers

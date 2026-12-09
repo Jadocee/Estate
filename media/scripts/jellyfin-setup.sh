@@ -16,6 +16,11 @@
 #                  /data/media/tv and /data/media/music, added in the run that
 #                  completes the wizard. Afterwards each is only reported, so
 #                  one removed on purpose stays removed.
+#   Aurral's       with the aurral profile on, /data/media/aurral, where
+#   folder         Aurral keeps what it downloads and writes its playlists,
+#                  added to the library that holds /data/media/music in any
+#                  run that finds it missing, so Jellyfin plays Aurral's
+#                  music beside Lidarr's.
 #   the key        JELLYFIN_API_KEY, made as the administrator under the name
 #                  estate where .env holds none, Jellyfin refuses it or the
 #                  wizard ran in this run, which leaves an earlier install's
@@ -58,7 +63,8 @@ jellyfin_wait_healthy
 API="http://${VM_MEDIA_HOST:?VM_MEDIA_HOST must be set in .env}:8096" ENV_FILE="${ROOT}/.env" \
   KEY="${JELLYFIN_API_KEY:-}" ADMIN="${JELLYFIN_ADMIN_USER:-}" PASSWORD="${JELLYFIN_ADMIN_PASSWORD:-}" \
   COUNTRY="${JELLYFIN_METADATA_COUNTRY:-}" LANGUAGE="${JELLYFIN_METADATA_LANGUAGE:-}" \
-  JANITORR="$(profile_on janitorr && echo yes || echo no)" J_USER="${JANITORR_JELLYFIN_USER:-}" \
+  JANITORR="$(profile_on janitorr && echo yes || echo no)" AURRAL="$(profile_on aurral && echo yes || echo no)" \
+  J_USER="${JANITORR_JELLYFIN_USER:-}" \
   J_PASSWORD="${JANITORR_JELLYFIN_PASSWORD:-}" \
   python3 -I - <<'PY'
 import json, os, secrets, string, sys, time, urllib.error, urllib.parse, urllib.request
@@ -184,6 +190,25 @@ def libraries(token, add):
                                             "refreshLibrary": "false"})
             call("POST", "/Library/VirtualFolders?" + query, {"LibraryOptions": {}}, token=token)
             say("SET", "the library %s at %s" % (name, path))
+    if env["AURRAL"] == "yes":
+        aurral(token)
+
+
+def aurral(token):
+    path = "/data/media/aurral"
+    have = call("GET", "/Library/VirtualFolders", token=token) or []
+    held = {f.get("Name"): {p.rstrip("/") for p in (f.get("Locations") or [])} for f in have}
+    if any(path in paths for paths in held.values()):
+        say("OK", "a library holds %s, Aurral's" % path)
+        return
+    music = next((name for name, paths in held.items() if "/data/media/music" in paths), None)
+    if music is None:
+        say("note", "no library holds /data/media/music, so Aurral's %s joined none: add it to one in Dashboard,"
+            " Libraries" % path)
+        return
+    call("POST", "/Library/VirtualFolders/Paths?refreshLibrary=true", {"Name": music, "PathInfo": {"Path": path}},
+         token=token)
+    say("SET", "Aurral's %s in the library %s" % (path, music))
 
 
 def janitorr(token):

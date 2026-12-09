@@ -167,10 +167,12 @@ Its nginx listens on `[::]:80` for both families, or, from 5.10.2, on IPv4
 alone when the VM's kernel has no IPv6. Exchange rates and logo searches
 come from the internet, as does, at each start and every six hours, its
 check for a newer release at api.github.com, which its admin and about pages
-show (`checkforupdates.php` at 5.13.1). Its iCal feed and its API, which
-take a key in the URL, are refused by forward auth. Never switch on
-**Disable Login** in its admin page: it signs every visitor in as the shared
-account.
+show (`checkforupdates.php` at 6.0.1). Its iCal feed and its API, which take
+a key in the URL, are refused by forward auth. From 6.0.0 the API also signs
+in by password, which it refuses as the page does, and signs the phone app
+in through the browser, which forward auth leaves to the couple. Never
+switch on **Disable Login** in its admin page: it signs every visitor in as
+the shared account.
 
 **linkding.** The bookmarks: `CONFIG_ROOT/linkding` holds its SQLite
 databases (in WAL mode), its favicons, previews and secret key. Its
@@ -303,7 +305,7 @@ in `CONFIG_ROOT/nametag-db`, dumped nightly and never archived as files.
 
 **openNutrition.** Each partner's diary of what they eat: meals by barcode,
 search or a saved recipe, daily targets, supplements and body weight.
-Upstream's 0.3.1 image, a Next.js server run as the stack's account on a
+Upstream's 0.3.2 image, a Next.js server run as the stack's account on a
 read-only root with no capability, which applies its migrations at each
 start (`AUTO_MIGRATE`), after which `/api/v1/health` answers 200 only while
 its database does. It has no OpenID sign-in, so the gateway's forward auth

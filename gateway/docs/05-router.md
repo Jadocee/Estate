@@ -341,14 +341,15 @@ it.
   standby's uplinks included. A network of purpose *Interface* gives the router
   an address and DHCP in `${DMZ_SUBNET}`. Neither holds the VLAN to two ports.
 
-This house has the first shape (the cabling above), and no Omada controller
-(docs/decisions.md, No Omada controller). Under one, the router would tag VLAN
-`${DMZ_VLAN_ID}` on every LAN port, the main Wi-Fi router's and the Omada
-switch's uplink included. It would then reach every device behind them. A change
-of mind therefore waits for the second shape: a managed switch beside the router
-that holds the Pi, the Proxmox host, the main Wi-Fi router, the Omada switch's
-uplink and the router's own uplink. The Omada switch sits beyond the router, not
-beside it, so it is not that switch.
+This house has the first shape (the cabling above), and its Omada controller
+manages the EAP723 and the Omada switch alone, never the router
+(docs/decisions.md, An Omada controller for the access point and the switch).
+Adopted, the router would tag VLAN `${DMZ_VLAN_ID}` on every LAN port, the main
+Wi-Fi router's and the Omada switch's uplink included. It would then reach every
+device behind them. A change of mind therefore waits for the second shape: a
+managed switch beside the router that holds the Pi, the Proxmox host, the main
+Wi-Fi router, the Omada switch's uplink and the router's own uplink. The Omada
+switch sits beyond the router, not beside it, so it is not that switch.
 
 Adopting the router into a controller replaces its standalone configuration,
 so settle the mode first.
@@ -535,9 +536,9 @@ the Pi and leave the router's VPN section empty.
 
 ## 8. Omada controller mode
 
-Not used: no controller manages the router, its switch or its access points
-(docs/decisions.md, No Omada controller). This section stays for a change of
-mind.
+Not used: the household's Omada controller manages the EAP723 and the Omada
+switch, never the router (docs/decisions.md, An Omada controller for the access
+point and the switch). This section stays for a change of mind.
 
 Everything above holds if the ER7206 is adopted by an Omada controller. Only
 the location changes. The settings worth re-checking after adoption, because

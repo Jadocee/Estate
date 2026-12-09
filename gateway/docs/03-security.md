@@ -31,12 +31,17 @@ logged too (`addInternals`): the 418s of `homarr-refused` and
 Some traffic writes no line at all, by `observability.accessLogs: false`. One is
 the `ping` entry point, which Traefik's own health check, Homepage's status and
 Uptime Kuma's monitor ask. The others are the routers `searxng`, `actual`,
-`ghostfolio` and `inbox-zero`. A search is in its URL, each sign-in to Actual or
-Ghostfolio ends at a URL that carries a session and Inbox Zero's paths name the
-couple's correspondents (docs/decisions.md, Actual's, Ghostfolio's and Inbox
-Zero's routers write no access log). CrowdSec loses little by that: every caller
-those routes admit is inside `lan-only`, which CrowdSec's whitelist holds, and a
-DMZ host refused there is still logged on every other route it tries.
+`ghostfolio`, `inbox-zero`, `nametag`, `opennutrition` and `aurral-subsonic`. A
+search is in its URL, each sign-in to Actual or Ghostfolio ends at a URL that
+carries a session, Inbox Zero's paths name the couple's correspondents,
+Nametag's searches the people they know and openNutrition's paths what they eat
+(docs/decisions.md, Actual's, Ghostfolio's and Inbox Zero's routers write no
+access log). Every call to Aurral's Subsonic API carries its player's password
+or a hash of it (docs/decisions.md, Aurral is at `music.${DOMAIN}` on
+`chain-internal`, with its onboarding refused). CrowdSec loses little by that:
+every caller those routes admit is inside `lan-only`, which CrowdSec's whitelist
+holds, and a DMZ host refused there is still logged on every other route it
+tries.
 
 The bouncer is `github.com/maxlerebourg/crowdsec-bouncer-traefik-plugin`,
 loaded via `experimental.plugins` and mounted into `chain-authenticated`,
@@ -56,7 +61,7 @@ protects no backend here: it yields alerts and decisions.
 ```mermaid
 flowchart TB
   REQ(["an HTTP request reaches Traefik"]) --> CH{"what chain does this router carry?"}
-  CH -->|"chain-internal,<br/>chain-internal-sameorigin,<br/>chain-recovery, chain-admin,<br/>chain-status, chain-household,<br/>chain-household-sameorigin<br/>or chain-personal:<br/>no crowdsec middleware at all"| ALLOW(["lan-only, home-only or<br/>admin-only decides, then<br/>authentik on each of them<br/>but chain-internal, its<br/>variant and chain-recovery"])
+  CH -->|"chain-internal,<br/>chain-internal-sameorigin,<br/>chain-recovery, chain-admin,<br/>chain-admin-sameorigin,<br/>chain-status, chain-household,<br/>chain-household-sameorigin<br/>or chain-personal:<br/>no crowdsec middleware at all"| ALLOW(["lan-only, home-only or<br/>admin-only decides, then<br/>authentik on each of them<br/>but chain-internal, its<br/>variant and chain-recovery"])
   CH -->|"chain-authenticated,<br/>chain-identity or<br/>chain-identity-admin"| TRUST
 
   TRUST{"is the source in clientTrustedIPs?<br/>${LAN_SUBNET}, ${WG_SUBNET}"}
@@ -580,9 +585,9 @@ device, and are added from each user's own settings.
 
 It reaches everything that signs in through Authentik. That is forward auth on
 `chain-admin`, `chain-authenticated`, `chain-household` and `chain-personal`,
-then the OpenID clients (Jellyfin's SSO plugin, Homarr, qui and the personal
-VM's four). It also reaches the invitation flow, which runs the same stage
-before a new account's first session begins.
+then the OpenID clients (Jellyfin's SSO plugin, Homarr, qui, Aurral and the
+personal VM's four). It also reaches the invitation flow, which runs the same
+stage before a new account's first session begins.
 
 The stage only asks where it runs, so the check reads that too: the brand
 answering for `auth.${DOMAIN}` must sign people in through

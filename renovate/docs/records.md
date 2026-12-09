@@ -71,21 +71,22 @@ it).
 
 Not run: on Proxmox. Against GitHub with a real token.
 
-### Renovate at its pin, 45.20.6 (2026-12-08)
+### Renovate at its pin, 45.24.5 (2026-12-09)
 
-Its 10 commits since 45.20.1 were read: five newer base images and updates
-to its tests' and build's own tools, with no change to what it does. The
-three files cited here are byte for byte 45.20.1's. It was taken before the
-three days the estate waits for a release. Under Podman 4.9.3 it validated
+Its npm package beside 45.23.2's: three built files differ, the sidecar
+image's default (`ghcr.io/renovatebot/base-image` 14.8.14 to 14.9.5), the
+generated defaults that carry it and a bundler's shim for `punycode`, with
+newer `@renovatebot/pgp` and `tar` among its dependencies. The estate runs
+no sidecar. The files cited here are, as built, byte for byte 45.23.2's.
+It was taken before the three days the estate waits for a release. Under Podman 4.9.3 it validated
 `renovate.json5` strictly, as a global and as a repository configuration.
-The lookup of this tree ran on 45.20.5, the day's release before it, whose
-image took 1.30 GB: it exited 0 after 58 seconds, at most 607 MiB and 13
-processes, sampled each second. It read 119 dependencies in 62 files,
-looked 105 of them up and returned no branch. It proposed two moves, itself
-to 45.20.6, taken here, and the gateway's Postgres 19 major, which the
-estate holds back. Lookups since 2026-11-19 peaked between 563 and 732 MiB.
+Its image took 1.32 GB. The lookup of this tree on 45.24.5 itself, with the
+local platform, exited 0 after 64 seconds, at most 696 MB and 14 processes,
+sampled each second. It read 121 dependencies in 64 files and looked 107 of
+them up. It proposed one move, the gateway's Postgres 19 major, which the
+estate holds back.
 
-Not run: on this VM. Against GitHub. A lookup on 45.20.6 itself.
+Not run: on this VM. Against GitHub.
 
 ### The firewall, walked (2026-11-30)
 

@@ -33,7 +33,8 @@ services:
         ipv4_address: 172.28.2.10
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U authentik -d authentik"]
-      interval: 20s
+      interval: 120s
+      start_interval: 5s
       timeout: 5s
       retries: 5
       start_period: 30s
@@ -186,6 +187,7 @@ services:
       JELLYFIN_OIDC_CLIENT_SECRET: ${JELLYFIN_OIDC_CLIENT_SECRET:?JELLYFIN_OIDC_CLIENT_SECRET must be set in .env}
       HOMARR_OIDC_CLIENT_SECRET: ${HOMARR_OIDC_CLIENT_SECRET:?HOMARR_OIDC_CLIENT_SECRET must be set in .env}
       QUI_OIDC_CLIENT_SECRET: ${QUI_OIDC_CLIENT_SECRET:?QUI_OIDC_CLIENT_SECRET must be set in .env}
+      AURRAL_OIDC_CLIENT_SECRET: ${AURRAL_OIDC_CLIENT_SECRET:?AURRAL_OIDC_CLIENT_SECRET must be set in .env}
       ACTUAL_OIDC_CLIENT_SECRET: ${ACTUAL_OIDC_CLIENT_SECRET:?ACTUAL_OIDC_CLIENT_SECRET must be set in .env}
       GHOSTFOLIO_OIDC_CLIENT_SECRET: ${GHOSTFOLIO_OIDC_CLIENT_SECRET:?GHOSTFOLIO_OIDC_CLIENT_SECRET must be set in .env}
       WALLOS_OIDC_CLIENT_SECRET: ${WALLOS_OIDC_CLIENT_SECRET:?WALLOS_OIDC_CLIENT_SECRET must be set in .env}

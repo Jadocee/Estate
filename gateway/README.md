@@ -202,7 +202,7 @@ would refuse them anyway, since a `dst` ACL matches the resolved address.
    every device on the same filtering, and moves the failover decision onto
    hardware this repository configures.
 
-4. **Eleven middleware chains, one per router, none open to the internet.**
+4. **Twelve middleware chains, one per router, none open to the internet.**
    - `chain-internal`: the LAN and VPN.
    - `chain-internal-sameorigin`: `chain-internal` with the frame Jellyfin's
      sign-in needs.
@@ -221,6 +221,8 @@ would refuse them anyway, since a `dst` ACL matches the resolved address.
    - `chain-identity-admin`: the same, for the admin interface's page, without
      Apple's script, which only the sign-in loads.
    - `chain-admin`: a narrower admin range, with forward auth.
+   - `chain-admin-sameorigin`: `chain-admin` with the frame the Omada
+     controller's report export needs.
    - `chain-status`: the same, for Uptime Kuma, its fonts from Kuma alone.
 
    A television on the LAN is not in the admin range, so `pve.${DOMAIN}`, Dozzle
@@ -357,7 +359,7 @@ would refuse them anyway, since a `dst` ACL matches the resolved address.
 │   ├── check-tags.sh         registry drift for every pinned image, with --min-age DAYS and --json
 │   ├── cache-report.sh       who uses Squid, and what the cache saves
 │   ├── adguard-setup.sh      AdGuard's wizard completed from the host, its settings and look held
-│   ├── adguard-filters.sh    apply the default blocklists and the vacuum's rules, idempotently
+│   ├── adguard-filters.sh    apply the default blocklists and the vacuum's and work network's rules, idempotently
 │   ├── backup.sh             volumes, Postgres dump, SQLite snapshots and manifest
 │   ├── backup-push.sh        encrypted off-box copy of the newest backup
 │   └── restore.sh            restore, and --drill to prove one works
@@ -382,7 +384,7 @@ here, each from a file of its own under `config/templates/traefik/dynamic/`:
 | VM | Directory | Routes here | Compared with |
 |---|---|---|---|
 | media, `${VM_MEDIA_HOST}` | [media/](../media): Jellyfin, Seerr, Homarr, the \*arr apps and their helpers | `media.yaml.tmpl` | `../media`, or `MEDIA_REPO` |
-| apps, `${VM_APPS_HOST}` | [apps/](../apps): the household's utilities SearXNG, BentoPDF, IT-Tools and CyberChef, with PrivateBin, ConvertX and changedetection.io optional | `apps.yaml.tmpl`, on `chain-household` | `../apps`, or `APPS_REPO` |
+| apps, `${VM_APPS_HOST}` | [apps/](../apps): the household's utilities SearXNG, BentoPDF, IT-Tools and CyberChef, with PrivateBin, ConvertX and changedetection.io optional, and the Omada controller | `apps.yaml.tmpl`, on `chain-household`, the controller on `chain-admin` | `../apps`, or `APPS_REPO` |
 | personal, `${VM_PERSONAL_HOST}` | [personal/](../personal): the couple's Actual Budget, Ghostfolio, Wallos, linkding and, optionally, openGym, Inbox Zero and Nametag | `personal.yaml.tmpl`, on `chain-personal`, for the group `personal` alone | `../personal`, or `PERSONAL_REPO` |
 
 For each of the three, `make validate` compares:
@@ -501,10 +503,13 @@ has an install order of its own, in its own directory, and
 
 ## Sizing and alternatives
 
-Authentik's server, worker and Postgres want about 2 GB of RAM. CrowdSec wants a
-further 100 to 400 MB with AppSec enabled: about 100 MB idle on amd64 and more
-under load, not yet measured on the Pi. Vector wants under 100 MB. An 8 GB Pi 4
-is comfortable, 4 GB is tight and 2 GB is not viable.
+Authentik's server, worker and Postgres held about 600 MiB at rest on a test
+host, and the whole box 1.6 GiB, Traefik stopped (docs/records.md, under Health
+checks at two minutes). Authentik states 2 GB as its own minimum, and the budget
+here keeps to it. CrowdSec wants a further 100 to 400 MB with AppSec enabled:
+about 100 MB idle on amd64 and more under load, not yet measured on the Pi.
+Vector wants under 100 MB. An 8 GB Pi 4 is comfortable, 4 GB is tight and 2 GB
+is not viable.
 
 **Authentik stays on the Pi.** Moving it to a Proxmox VM would save memory but
 would make authentication depend on Proxmox being up, including the route used

@@ -436,9 +436,9 @@ changes which parts of §2.5 matter.
 
 ## 3. The downstream Wi-Fi router
 
-An Omada EAP723 replaces it. Run standalone, it bridges the household's SSID
-onto VLAN 1 and the work network's onto VLAN 40, and it meets §3.7's list
-(10-work-devices.md §5). The downstream router retires once the EAP723 is shown
+An Omada EAP723 replaces it. Adopted by the Omada controller on the apps VM, it
+bridges the household's SSID onto VLAN 1 and the work network's onto VLAN 40,
+and it meets §3.7's list (10-work-devices.md §5). The downstream router retires once the EAP723 is shown
 to cover the house. Until then this section applies to it, and §3.6's checks and
 §4 apply to the EAP723's household SSID as well.
 

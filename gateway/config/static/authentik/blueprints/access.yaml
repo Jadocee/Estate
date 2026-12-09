@@ -1,9 +1,9 @@
 # Who reaches what, declared here rather than clicked together in Authentik's
 # UI: the four groups, a forward-auth provider and application for every
 # route that carries forward auth, the embedded outpost that answers for them,
-# and the OpenID clients Jellyfin's SSO plugin, Homarr, qui and the personal
-# VM's Actual, Ghostfolio, Wallos, linkding, Nametag and openGym sign in
-# through. openNutrition there has forward auth alone.
+# and the OpenID clients Jellyfin's SSO plugin, Homarr, qui, Aurral and the
+# personal VM's Actual, Ghostfolio, Wallos, linkding, Nametag and openGym sign
+# in through. openNutrition there has forward auth alone.
 #
 # Every chain-admin router has an application here bound to gateway-admins,
 # and every chain-personal router one bound to personal. An application with
@@ -555,6 +555,48 @@ entries:
       identifiers: {target: !KeyOf app-qui, group: !KeyOf gateway-admins}
       attrs: {order: 0}
 
+  aurral:
+    # The client the media repository's Aurral signs in through, at
+    # music.DOMAIN with no forward auth, as Jellyfin's: its
+    # AURRAL_SSO_CLIENT_ID is this client_id, and its secret this secret.
+    # Aurral asks for openid and profile with PKCE (S256) and a nonce, sends
+    # its secret by HTTP Basic, and reads the groups claim again at each
+    # sign-in (backend/services/oidcAuth.ts at v3.3.0). It admits the
+    # household's media groups and gateway-admins, as its own
+    # OIDC_ALLOWED_GROUPS does, and makes gateway-admins its administrators.
+    # It keys an account on the issuer and sub, so a household member who
+    # shares a name with its local account gets a name of their own. No
+    # e-mail scope: it needs no address.
+    - model: authentik_providers_oauth2.oauth2provider
+      id: provider-aurral
+      identifiers: {name: Aurral}
+      attrs:
+        <<: *provider-flows
+        client_type: confidential
+        client_id: aurral
+        client_secret: !Env AURRAL_OIDC_CLIENT_SECRET
+        grant_types: [authorization_code]
+        redirect_uris:
+          - matching_mode: strict
+            url: !Format [https://music.%s/sso/callback, !Context domain]
+        signing_key: !Find [authentik_crypto.certificatekeypair, [name, authentik Self-signed Certificate]]
+        property_mappings:
+          - !Find [authentik_providers_oauth2.scopemapping, [managed, goauthentik.io/providers/oauth2/scope-openid]]
+          - !Find [authentik_providers_oauth2.scopemapping, [managed, goauthentik.io/providers/oauth2/scope-profile]]
+    - model: authentik_core.application
+      id: app-aurral
+      identifiers: {slug: aurral}
+      attrs: {name: Aurral, group: Media, provider: !KeyOf provider-aurral, meta_icon: fa://fa-music}
+    - model: authentik_policies.policybinding
+      identifiers: {target: !KeyOf app-aurral, group: !KeyOf jellyfin-users}
+      attrs: {order: 0}
+    - model: authentik_policies.policybinding
+      identifiers: {target: !KeyOf app-aurral, group: !KeyOf jellyfin-admins}
+      attrs: {order: 1}
+    - model: authentik_policies.policybinding
+      identifiers: {target: !KeyOf app-aurral, group: !KeyOf gateway-admins}
+      attrs: {order: 2}
+
   apps:
     # Until 2026-10-09 apps.DOMAIN was the apps VM's placeholder route, on
     # chain-admin, and this was its application. Gone, it takes its binding
@@ -646,6 +688,21 @@ entries:
       id: app-watch
       identifiers: {slug: watch}
       attrs: {name: changedetection.io, group: Apps, provider: !KeyOf provider-watch, meta_icon: fa://fa-eye}
+    # The Omada controller, the gateway's admins' alone, as Proxmox's
+    # interface is: it holds every Wi-Fi passphrase and switch port.
+    - model: authentik_providers_proxy.proxyprovider
+      id: provider-omada
+      identifiers: {name: Omada controller}
+      attrs:
+        <<: *forward-auth
+        external_host: !Format [https://omada.%s, !Context domain]
+    - model: authentik_core.application
+      id: app-omada
+      identifiers: {slug: omada}
+      attrs: {name: Omada controller, group: Apps, provider: !KeyOf provider-omada, meta_icon: fa://fa-wifi}
+    - model: authentik_policies.policybinding
+      identifiers: {target: !KeyOf app-omada, group: !KeyOf gateway-admins}
+      attrs: {order: 0}
 
   personal:
     # The e-mail scope the personal VM's clients share, in place of
@@ -1000,7 +1057,7 @@ entries:
       identifiers: {target: !KeyOf app-nametag, group: !KeyOf personal}
       attrs: {order: 0}
 
-    # openNutrition has accounts of its own and no OpenID sign-in (0.3.1):
+    # openNutrition has accounts of its own and no OpenID sign-in (0.3.2):
     # forward auth, bound to personal alone, stands in front of them. The
     # two routes openGym's web app calls cross-origin are on chain-internal,
     # never here (personal.yaml.tmpl).
@@ -1058,6 +1115,7 @@ entries:
           - !KeyOf provider-paste
           - !KeyOf provider-convert
           - !KeyOf provider-watch
+          - !KeyOf provider-omada
           - !KeyOf provider-budget
           - !KeyOf provider-wealth
           - !KeyOf provider-subs

@@ -31,7 +31,7 @@ command -v networkctl >/dev/null ||
   { echo "networkctl is missing. systemd-networkd is needed for the static address." >&2; exit 1; }
 ip link show dev "${LAN_IF}" >/dev/null 2>&1 ||
   { echo "There is no interface ${LAN_IF}: set LAN_IF in .env (ip -br link)." >&2; exit 1; }
-dns_clients || { echo "Correct IOT_SUBNET ('make validate' checks it) and retry." >&2; exit 1; }
+dns_clients || { echo "Correct IOT_SUBNET or WORK_SUBNET ('make validate' checks them) and retry." >&2; exit 1; }
 
 echo "Current addressing on ${LAN_IF}:"
 ip -4 addr show "${LAN_IF}" | sed 's/^/  /'

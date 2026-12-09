@@ -30,6 +30,7 @@ covers what the two hosts share, such as packages and SSH.
 | Lookups are slow for the first minute after a takeover | Expected: this Unbound's cache is cold | None |
 | Nothing resolves after a long power cut, and the clock probe fails | No real-time clock: DNSSEC fails against the stale time until NTP catches up | Wait for NTP, by address. `timedatectl` says when it has |
 | An appliance on the IoT network stops resolving while this host holds `DNS_VIP` | `IOT_SUBNET` is empty here, or not the gateway's value | Set it as the gateway's `.env` has it, then `make validate` and `make firewall` |
+| A work device stops resolving while this host holds `DNS_VIP` | `WORK_SUBNET` is empty here, or not the gateway's value | Set it as the gateway's `.env` has it, then `make validate` and `make firewall` |
 | Every published port stops answering after a firewall change | Something flushed the whole ruleset, netavark's table with it | `sudo podman network reload --all`. Never `nft flush ruleset` |
 
 ## The sync from the Pi

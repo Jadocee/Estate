@@ -25,7 +25,7 @@ docs/08-proxmox.md, section 10). The web UI shows them under the VM's
 |---|---|---|
 | Machine | `q35`, BIOS `OVMF (UEFI)`, with an EFI disk on `local-lvm` holding Secure Boot's keys | nothing is passed through here, so either would run it. These are the media VM's, so the host has one kind of guest and one procedure |
 | CPU | type `host`, 2 cores | the default `x86-64-v2-AES` model hides AVX and AVX2, which ConvertX's converters choose at run time where the CPU has them (its log at start lists `djxl v0.11.2 [AVX2,SSE4,SSE2]` on a CPU that does). Two cores: ConvertX converts one file at a time, which ffmpeg spreads over both (about 200% CPU for a video in a test, docs/records.md), and nothing else here is busy for long |
-| Memory | 2 GiB (2048 MiB), *Ballooning Device* ticked, *Minimum memory* 1 GiB (1024 MiB). With the `convert` profile 3 GiB, minimum 2 GiB | the seven services idle in about 225 MiB together, and ConvertX's converters and its 512 MiB `/tmp` are the one large consumer (section 2). The host is a 16 GB desktop that holds every guest and Proxmox itself, with the media VM's 6 GiB pinned by its card, so this VM takes no more than it uses: no device is passed through, and the balloon hands back what it is not using when the host runs short (the gateway's docs/08-proxmox.md, section 10, has the whole budget) |
+| Memory | 2 GiB (2048 MiB), *Ballooning Device* ticked, *Minimum memory* 1 GiB (1024 MiB). With the `convert` profile 3 GiB, minimum 2 GiB, and with the `omada` profile 2 GiB more of each | the seven services idle in about 225 MiB together. ConvertX's converters and its 512 MiB `/tmp`, and the Omada controller's Java and MongoDB, are the large consumers (section 2). The host is a 16 GB desktop that holds every guest and Proxmox itself, with the media VM's 6 GiB pinned by its card, so this VM takes no more than it uses: no device is passed through, and the balloon hands back what it is not using when the host runs short (the gateway's docs/08-proxmox.md, section 10, has the whole budget) |
 | OS disk | Debian 13's cloud image, grown to 32 GiB, SCSI controller VirtIO SCSI single, Discard, IO thread and SSD emulation on, on `local-lvm` | the images, from 2.5 GB for the core to 9.9 GB with every profile, `CONFIG_ROOT`, and the nightly archives, which share this disk (section 4) |
 | Network | VirtIO on `vmbr0`, the LAN bridge, VLAN Tag `1`, *Firewall* ticked | Proxmox filters the VM from outside it once section 6 gives it rules. Until then the tick passes everything. With no tag the VM's port joins every VLAN the bridge carries, the DMZ's included, and Proxmox's firewall checks a tagged frame's source MAC alone (the gateway's docs/08-proxmox.md, section 5) |
 | Options | Qemu Agent on. **Start at boot** yes, which the script sets once the first boot has passed its checks | clean shutdowns from the host, and the VM's address shown in the web UI |
@@ -38,7 +38,8 @@ From the admin machine's checkout, in `gateway/`:
 ssh root@<the Proxmox host> bash -s -- apps 192.168.0.21 <you> --dns 192.168.0.2 < scripts/proxmox-vm.sh
 ```
 
-Add `--convert` before `<` for the `convert` profile's memory (section 2).
+Add `--convert` before `<` for the `convert` profile's memory, and `--omada`
+for the `omada` profile's (section 2).
 
 `<you>` is your own account, the operator. The script gives it your SSH keys
 and a password for sudo, and gives root a password that opens the VM's
@@ -74,6 +75,7 @@ Measured on the stack with every profile on, after a minute's idle
 | PrivateBin | 29 MiB | - |
 | ConvertX | 27 MiB | 113 MiB for six documents through LibreOffice, one at a time (182 MiB two at a time). 518 MiB for a one-minute 1080p clip to WebM, which took over nine minutes. Each with its page cache and `/tmp` |
 | CyberChef, IT-Tools, BentoPDF | 5, 5 and 3 MiB | each serves files. The work is in the browser |
+| the Omada controller | 1.4 to 1.5 GiB, alone in a test with no device | its Java takes up to 1 GiB, and MongoDB sizes its cache from the VM's memory, filling it only as the database grows |
 
 So the core needs little: 2 GiB leaves Debian, Podman and the page cache
 their share. ConvertX is the exception. Its converters run in the container,
@@ -85,14 +87,19 @@ it down and start it from Proxmox. The floor matters as much as the ceiling:
 the balloon may take a guest down to its minimum when the host runs short,
 and a tmpfs and a running LibreOffice are memory it cannot hand back.
 
+The Omada controller is the other exception: Java and MongoDB idle at about
+1.5 GiB before a device is adopted. Give the VM 2 GiB more, and 2 GiB more
+minimum, before adding `omada` to `COMPOSE_PROFILES`, the same way. Its
+MongoDB needs AVX, which the CPU type `host` passes through (section 1).
+
 The images take the disk, unpacked. For the core, SearXNG takes 387 MB,
 BentoPDF 1.39 GB (upstream's is 736 MB, with the engines and fonts it serves
 itself), IT-Tools 565 MB with My IP's data, and CyberChef about 185 MB.
-PrivateBin takes 215 MB, changedetection.io 1.66 GB and ConvertX 5.59 GB on
-its own. Building BentoPDF's keeps some 0.6 GB of npm's packages, its fonts
-and its working copy in the build's cached layers, which
-`../tools/stack.sh . podman image prune -a` frees with the stack up, and the
-next build takes back. An image a pin moved away from stays on the disk
+PrivateBin takes 215 MB, changedetection.io 1.66 GB, the Omada controller
+947 MB and ConvertX 5.59 GB on its own. Building BentoPDF's keeps some
+0.6 GB of npm's packages, its fonts and its working copy in the build's
+cached layers, which `../tools/stack.sh . podman image prune -a` frees with
+the stack up, and the next build takes back. An image a pin moved away from stays on the disk
 until removed the same way (docs/05-operations.md). ConvertX also keeps each
 upload and its result in `CONFIG_ROOT/convertx` for a day, so a few large
 videos converted at once take gigabytes there. `df -h /` shows what is left.
@@ -173,7 +180,9 @@ rebuild, with the newest archive over it for the nights since the dump.
    `.apps-delete-probe-<time>`, then tries to delete it and fails if it can.
    The read-back twice a month needs the reads.
 4. **Retention is the provider's**: set the bucket's lifecycle rules to
-   expire old versions and the probes, as the push only ever adds.
+   expire old versions and the probes, as the push only ever adds. The
+   estate's docs/backups.md, section 3, gives B2's rules, and a key for
+   each host held to that host's prefix.
 5. `make reload`. Its `schedule` step installs the timer, and
    `make backup-push` sends the newest archive now. Each run after it sends
    every archive made since the last one it sent (docs/05-operations.md).
@@ -239,7 +248,9 @@ firewall at the VM's network device, outside the VM, where nothing the VM
 runs reaches. `make proxmox-firewall` prints it from `.env`:
 
 - **In**: `ADMIN_SUBNET`'s SSH and ping, and the Pi, which carries Traefik,
-  Uptime Kuma and its SSH. No other LAN host reaches the VM at all.
+  Uptime Kuma and its SSH. With the `omada` profile, `OMADA_DEVICES` too,
+  to the controller's own ports alone (docs/03-services.md). No other LAN
+  host reaches the VM at all.
 - **Out**: `DNS_SERVERS` on 53, the Pi's 443 and its 3128 for Squid, which
   refuses every destination at home, and the public IPv4 internet, listed
   range by range. Every other address in the house, broadcast, multicast and

@@ -19,6 +19,7 @@
 | Dispatcharr | `media-dispatcharr` | 9191 | tunnel | `recordings/`, at `/data/recordings` |
 | Jellyfin | `media-jellyfin` | 8096 | internet only, and Authentik on the Pi's 443 | `media/`, read-only |
 | Seerr | `media-seerr` | 5055 | internet only | none |
+| Aurral | `media-aurral` | 3001 | internet only, and Authentik on the Pi's 443 | `media/aurral/`, `media/music/` read-only, `torrents/aurral/`, `usenet/complete/aurral/` and `soulseek/downloads/` |
 | Profilarr | `media-profilarr` | 6868 | internet only | none |
 | Tdarr | `media-tdarr` | 8265 | internet only | `media/` and `transcode/` |
 | Jellystat | `media-jellystat` | 3000 | none | none |
@@ -57,6 +58,8 @@ the app round the gateway's forward authentication (docs/04-security.md).
 | Prowlarr | qBittorrent, for its search page's grabs | `localhost:8080`, in the category `manual`: set by `make downloads` |
 | any \*arr, and Prowlarr | SABnzbd, for a Usenet release | `localhost:8085`, in the \*arr's category, Prowlarr's in `manual`: set by `make downloads` |
 | soularr | Lidarr, slskd | `http://lidarr:8686`, `http://slskd:5030`, from its fixed `172.30.3.20`, the one address slskd takes its key from |
+| Aurral | qBittorrent, Prowlarr, SABnzbd, slskd | `http://qbittorrent:8080`, `http://prowlarr:9696`, `http://sabnzbd:8085`, `http://slskd:5030`, slskd's key from Aurral's fixed `172.30.3.21` alone: set by `make aurral` |
+| Aurral's Lidarr plugin | Lidarr | `http://lidarr:8686`, by `LIDARR_API_KEY`, its root folder `/data/media/music`: set by `make aurral` |
 | Decluttarr | SABnzbd, with `usenet` on | `http://sabnzbd:8085`, rendered from `config/templates/decluttarr` |
 | any \*arr | Jellyfin | `jellyfin:8096` |
 | Prowlarr | an \*arr | `http://sonarr:8989`, and Prowlarr itself as `http://prowlarr:9696` |
@@ -67,6 +70,7 @@ the app round the gateway's forward authentication (docs/04-security.md).
 | Seerr | Jellyfin, Sonarr, Radarr | `jellyfin:8096`, `sonarr:8989`, `radarr:7878` |
 | Jellystat | Jellyfin | `http://jellyfin:8096` |
 | Jellyfin | Authentik, for sign-in | `https://auth.${DOMAIN}/application/o/jellyfin/`, through the Pi |
+| Aurral | Authentik, for sign-in | `https://auth.${DOMAIN}/application/o/aurral/`, through the Pi, as Jellyfin does |
 | Jellyfin | Dispatcharr's tuner and guide | `http://dispatcharr:9191` |
 | Homarr | Sonarr, Radarr, Lidarr, Bookshelf, Prowlarr, qBittorrent, Bazarr, autobrr, Jellyfin, Seerr, Jellystat | `http://sonarr:8989`, `http://jellyfin:8096` and so on, each with its key from `.env`: set by `make dashboard` |
 | Homarr | each app it shows, for its status dot | the path the app's own healthcheck asks, by name |
@@ -310,6 +314,66 @@ template `flac` together, which `make validate` holds together. Its web
 interface, which would hand anyone its configuration and both keys, is off.
 An album it could not import waits in
 `/data/soulseek/downloads/failed_imports`.
+
+**Aurral**, with the `aurral` profile, is the household's music app at
+`music.${DOMAIN}`: discovery that gives a reason for each artist it
+suggests, requests, playlists that fetch their own tracks, a player and a
+Subsonic API at `/rest` for phone and desktop players. Its library is
+`/data/media/aurral`, where it keeps what it downloads, and it plays
+Lidarr's root, `/data/media/music`, in place, never writing it. The
+`jellyfin` step adds Aurral's folder to the Jellyfin library that holds
+Lidarr's, so Jellyfin plays both.
+
+- **Its account.** Until its onboarding is done, Aurral makes an
+  administrator of whoever completes it first, and its folder browser
+  answers anyone. So `scripts/aurral.sh --onboard` completes it before
+  Aurral first serves anyone, on a one-off that publishes no port: the
+  account `AURRAL_ADMIN_USER` with `AURRAL_ADMIN_PASSWORD`, the library,
+  Lidarr's root read-only and no sign-in skipped for the local network.
+  `make up`, `make restart`, `make update` and the `stack` step run it. A
+  database whose onboarding is done is left alone, its account and password
+  with it. The gateway refuses `/api/onboarding` to everyone at
+  `music.${DOMAIN}`, and `make smoke` fails while Aurral offers it.
+- **Where it downloads from.** `make aurral`, and the `aurral` step, give it
+  its sources through its API, by `AURRAL_API_KEY`: qBittorrent with
+  `QBITTORRENT_USER`'s login in the category `aurral`, Prowlarr to search,
+  SABnzbd in the category `aurral` with the `usenet` profile and slskd with
+  the `soulseek` profile. With the `music` profile, its Lidarr plugin hands
+  Lidarr an artist or album to grab and file, and Aurral plays it from
+  Lidarr's root. Each source is tested through Aurral, as its own Test
+  buttons do, and `make smoke` compares all of it daily. Aurral moves each
+  finished download into its library, a copy and a delete across its mounts,
+  and removes from a client only what it grabbed itself. Its yt-dlp source
+  is off, so nothing comes from YouTube.
+- **slskd's key for it**, `AURRAL_SLSKD_API_KEY`, is an administrator's,
+  taken from Aurral's fixed address alone: slskd names its download folder
+  to that role alone, and without it Aurral cannot find an album it fetched
+  (docs/decisions.md). slskd not yet logged in to Soulseek, as at its first
+  start, is a note in `make aurral` and `make smoke`, not a failure:
+  Aurral's Soulseek downloads wait for it.
+- **Sign-in** is through Authentik's client `aurral`, once
+  `AURRAL_SSO_CLIENT_SECRET` holds the gateway's
+  `AURRAL_OIDC_CLIENT_SECRET`, which the `env` step derives from `SSO_SEED`.
+  The client admits `jellyfin-users`, `jellyfin-admins` and
+  `gateway-admins`, and Aurral makes `gateway-admins` its administrators,
+  reading the groups again at each sign-in. Its password form stays, for
+  `AURRAL_ADMIN_USER`, who can still sign in while Authentik is down. The
+  route has no forward auth, as Jellyfin's has none, so Aurral's own apps
+  and Subsonic players reach it with Aurral's credentials.
+- **What it reaches.** The internet, from `media_direct`, for the artist and
+  album data its discovery reads. Authentik on the Pi's 443, from its fixed
+  `172.30.1.97`. The stack's services by name on `media_apps`. Not
+  aurral.org's accounts, whose relay would reach Aurral past the gateway:
+  `make aurral` turns them off. Its API answers a page from
+  `music.${DOMAIN}` alone (`AURRAL_APP_ORIGIN`), not the hosted player at
+  music.aurral.org. Its image is upstream's without cloudflared
+  (images/aurral), so a share link opens no tunnel around the gateway, and
+  `make smoke` fails while the program is there. Its folder browser opens
+  nothing outside `/data`.
+- **Jellyfin's play history** is not imported. Aurral reads it through
+  Jellyfin's Playback Reporting plugin, and Jellyfin here runs no plugin but
+  its two pinned ones (below), so Aurral learns the household's taste from
+  its own plays.
 
 **Bookshelf** is the maintained fork of Readarr, which upstream retired. It
 still reports itself as Readarr, which is what Decluttarr and Unpackerr

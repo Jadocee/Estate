@@ -61,6 +61,7 @@ unmonitored:
   adguard-theme: AdGuard's two stylesheets, which fall back to AdGuard itself whenever the theme does not answer, so its outage costs only the look. make smoke checks the theme is current
   # block requires: VM_MEDIA_HOST
   homarr-refused: Traefik answers it itself, 418 from noop@internal, with nothing behind it to watch
+  aurral-refused: Traefik answers it itself, 418 from noop@internal, with nothing behind it to watch
   dispatcharr-refused: Traefik answers it itself, 418 from noop@internal, with nothing behind it to watch
   qbittorrent-refused: Traefik answers it itself, 418 from noop@internal, with nothing behind it to watch
   # end block
@@ -210,6 +211,12 @@ monitors:
     profile: homarr
     url: http://${VM_MEDIA_HOST}:7575/api/health/live
     routers: [homarr]
+  aurral:
+    name: Aurral
+    group: media
+    profile: aurral
+    url: http://${VM_MEDIA_HOST}:3001/api/health/live
+    routers: [aurral, aurral-subsonic]
   bazarr:
     name: Bazarr
     group: media
@@ -326,6 +333,15 @@ monitors:
     profile: watch
     url: http://${VM_APPS_HOST}:8086/
     routers: [changedetection]
+  omada:
+    name: Omada controller
+    group: apps
+    profile: omada
+    url: https://${VM_APPS_HOST}:8043/api/info
+    # The controller serves a certificate it makes for itself, as Traefik's
+    # insecure transport to it accepts.
+    ignore_tls: true
+    routers: [omada]
 
   # end block
   # block requires: VM_PERSONAL_HOST

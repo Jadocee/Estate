@@ -3,8 +3,9 @@
 The household's utilities, for the Proxmox VM behind
 [gateway/](../gateway): SearXNG for
 search, BentoPDF, IT-Tools and CyberChef, and, each behind a profile of its
-own, PrivateBin, ConvertX and changedetection.io. Nothing is reachable except
-through the gateway on the Pi. The gateway publishes nothing to the internet:
+own, PrivateBin, ConvertX, changedetection.io and the Omada controller for
+the access point and the switch. Nothing is reachable except through the
+gateway on the Pi, but the controller's own ports, which its devices dial. The gateway publishes nothing to the internet:
 from outside the house, the stack is reached over WireGuard, under the
 private `${DOMAIN}`. Every route asks for an Authentik session first, with
 its second factor, and behind it most of these apps ask for nothing more.
@@ -12,7 +13,7 @@ its second factor, and behind it most of these apps ask for nothing more.
 The gateway authenticates, terminates TLS and routes. This directory runs
 what it routes to, and enforces on the VM what the gateway's design assumes
 but cannot enforce from the Pi: that the VM answers the Pi alone, that no
-container here reaches another, and that only the two services that fetch
+container here reaches another, and that only the three services that fetch
 from the web reach anything beyond the VM, and then the web alone.
 
 ## What runs
@@ -26,6 +27,7 @@ from the web reach anything beyond the VM, and then the web alone.
 | PrivateBin | `paste` | none | `paste.${DOMAIN}`, chain-household |
 | ConvertX | `convert` | none | `convert.${DOMAIN}`, chain-household |
 | changedetection.io | `watch` | direct: the web, and DNS through `DNS_SERVERS` | `watch.${DOMAIN}`, chain-household |
+| the Omada controller | `omada` | direct: the web, and DNS through `DNS_SERVERS` | `omada.${DOMAIN}`, chain-admin-sameorigin |
 
 "The web" is TCP 80 and 443 and UDP 443 to public addresses, nothing else.
 `COMPOSE_PROFILES` in `.env` chooses the optional ones. `make up` renders a
@@ -38,13 +40,14 @@ watches the optional services that run here and no others.
 
 ```mermaid
 flowchart LR
-  PI(["Traefik on the Pi<br/>PI_LAN_IP"]) -->|"published ports 8080-8086<br/>on VM_APPS_HOST"| FW
+  PI(["Traefik on the Pi<br/>PI_LAN_IP"]) -->|"published ports 8080-8086<br/>and 8043 on VM_APPS_HOST"| FW
+  OMADA(["the access point and the switch<br/>OMADA_DEVICES"]) -->|"the controller's ports<br/>8043-8044, 29810-29817"| FW
   LAN(["any other LAN host"]) -.->|"dropped"| FW
 
   subgraph VM["the apps VM"]
     direction LR
-    FW["table inet apps<br/>input chain:<br/>from @pi to a published port,<br/>or dropped, then the account's relay"]
-    DIRECT["apps_direct, bridge apps-direct<br/>searxng, changedetection"]
+    FW["table inet apps<br/>input chain:<br/>from @pi to a published port,<br/>from @omada to the controller's,<br/>or dropped, then the account's relay"]
+    DIRECT["apps_direct, bridge apps-direct<br/>searxng, changedetection, omada"]
     INGRESS["apps_ingress, bridge apps-ingress<br/>bentopdf, it-tools, cyberchef,<br/>privatebin, convertx"]
     FW --> DIRECT
     FW --> INGRESS
@@ -95,14 +98,17 @@ where it keeps the LAN out:
 
 Three more carry what the household meets:
 
-- **One sign-in, the gateway's.** Every route is on `chain-household`,
-  IT-Tools' on its variant that lets a page of its own frame it, each with a
-  forward-auth application of its own bound to no group, so anyone who can
-  sign in to Authentik reaches every utility from any LAN device or over
-  WireGuard, and nothing else on the LAN reaches any of them. ConvertX keeps
-  one local account behind it, made from `.env` the moment it first serves,
-  and refuses every account after that one, and changedetection.io asks for
-  `.env`'s password (docs/02-install.md).
+- **One sign-in, the gateway's.** Every route but the controller's is on
+  `chain-household`, IT-Tools' on its variant that lets a page of its own
+  frame it, each with a forward-auth application of its own bound to no
+  group, so anyone who can sign in to Authentik reaches every utility from
+  any LAN device or over WireGuard, and nothing else on the LAN reaches any
+  of them. The controller holds every Wi-Fi passphrase, so its route is on
+  `chain-admin-sameorigin`, `chain-admin` framed by its own origin for its
+  report export, and its application is the administrators' alone. ConvertX
+  keeps one local account behind it, made from `.env` the moment it first
+  serves, and refuses every account after that one, and changedetection.io
+  asks for `.env`'s password (docs/02-install.md).
 - **Search that keeps the household's devices out of it.** SearXNG asks the
   search engines itself, without cookies, and fetches every thumbnail itself
   through its image proxy, so no member's browser shows an image host its
@@ -116,9 +122,10 @@ Three more carry what the household meets:
   section 5).
 - **Nothing to lose but what the optional services keep.** SearXNG and the
   three static tools hold no state at all. PrivateBin's pastes, ConvertX's
-  accounts and changedetection.io's watches are archived nightly, the
-  archive is drilled weekly, and with `BACKUP_OFFBOX_REMOTE` set each night's
-  is encrypted and copied off the VM's one disk.
+  accounts, changedetection.io's watches and the controller's own backups
+  are archived nightly, the archive is drilled weekly, and with
+  `BACKUP_OFFBOX_REMOTE` set each night's is encrypted and copied off the
+  VM's one disk.
 
 docs/04-security.md tabulates every layer, what it stops and how to prove it.
 
@@ -169,6 +176,7 @@ stacks/
   search.yaml             SearXNG
   tools.yaml              BentoPDF, IT-Tools and CyberChef
   extras.yaml             PrivateBin, ConvertX and changedetection.io, each behind a profile
+  omada.yaml              the Omada controller, behind the omada profile
 config/
   static/searxng/         settings.yml, mounted read-only over SearXNG's own
   static/privatebin/      conf.php, mounted read-only

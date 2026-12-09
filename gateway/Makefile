@@ -85,7 +85,7 @@ ps: ## Each unit's state and its container's, health included
 adguard: ## Complete AdGuard's wizard if open, and hold its upstream, rate limit, cache, rewrite and look (CHECK=1 compares only)
 	@sudo ./scripts/adguard-setup.sh $(if $(filter 1,$(CHECK)),--check)
 
-adguard-filters: ## Apply the default blocklists to AdGuard Home (idempotent), and the vacuum's rules
+adguard-filters: ## Apply the default blocklists to AdGuard Home (idempotent), and the rules for the vacuum and the work network
 	@./scripts/adguard-filters.sh
 
 vacuum-report: ## What the robot vacuum asked AdGuard, name by name, against vacuum.txt: make vacuum-report [DAYS=7]

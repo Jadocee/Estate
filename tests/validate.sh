@@ -9,7 +9,8 @@
 #   tests/validate.sh --strict gateway   and fail a check skipped for want of a
 #                                        tool or a sibling, as CI runs it
 #   tests/validate.sh --pull gateway     first pull the images the gateway's
-#                                        validate.sh compares its copies with
+#                                        validate.sh compares its copies with,
+#                                        and Vector's, which it runs
 #   tests/validate.sh --env FILE media   FILE's KEY=value lines set over each
 #                                        run's own .env, again if given again
 #   tests/validate.sh --patch FILE apps  FILE, a diff from the tree's root,
@@ -106,11 +107,12 @@ failover_env() {
 }
 
 # The gateway checks its socket proxy's template against the image's own copy,
-# and CrowdSec's start.sh against the image's entrypoint, where each image is at
-# hand, and notes it otherwise.
+# CrowdSec's start.sh against the image's entrypoint and the off-box log's
+# redaction in Vector itself, where each image is at hand, and notes it
+# otherwise, a note --strict fails. tests/sandbox.sh check pulls the same three.
 if [[ ${pull} -eq 1 ]] && printf '%s\n' "${runs[@]}" | grep -q '^gateway'; then
   python3 -I "${work}/tools/quadlet.py" config "${work}/gateway" --profile '*' --images |
-    grep -E '/(docker-socket-proxy|crowdsec):' | sort -u | while IFS= read -r image; do
+    grep -E '/(docker-socket-proxy|crowdsec|vector):' | sort -u | while IFS= read -r image; do
       podman pull -q "${image}" >/dev/null
     done
 fi

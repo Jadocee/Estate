@@ -1653,7 +1653,7 @@ here.
 
 ### Homarr's cache is Valkey's (2026-11-30)
 
-`images/homarr` copies Valkey 9.2.1's server and client over the Redis 8.8.4
+`images/homarr` copies Valkey 9.2.2's server and client over the Redis 8.8.4
 upstream copies in. `run.sh` starts `valkey-server` with `/app/valkey.conf`,
 and its dump is `valkey.rdb`.
 
@@ -1666,7 +1666,7 @@ what Valkey serves: strings, lists, publish and subscribe, transactions and
 scripts through `redis.call` (`packages/redis/src/lib/channel.ts`).
 
 The dump has a name of its own because Redis 8.8.4 writes RDB format 14,
-which Valkey 9.2.1 refuses and exits on (section 8), so the cache an older
+which Valkey 9.2.2 refuses and exits on (section 8), so the cache an older
 image left is never read and Homarr fills it again. The build fails if
 `run.sh` stops starting the server as it did, or Valkey lacks a library.
 
@@ -2323,7 +2323,7 @@ back a release needs this one to reverse its migrations first, or
 ### Dispatcharr 0.34.1, rebuilt here with Valkey in Redis's place (2026-11-30)
 
 `media-dispatcharr:0.34.1`, from `images/dispatcharr` over the pin above and
-`docker.io/valkey/valkey:9.2.1-trixie`. Its only mount of `DATA_ROOT` is the
+`docker.io/valkey/valkey:9.2.2-trixie`. Its only mount of `DATA_ROOT` is the
 recordings'.
 
 **Why.** The estate runs Valkey in Redis's place (its docs/decisions.md).
@@ -3471,12 +3471,14 @@ namespace on 5030. Its web interface may change neither its settings nor
 files, needs `ARR_USER`'s login, serves plain HTTP to the gateway's Traefik
 and listens on IPv4. It shares nothing, by the household's rule.
 
-It has one API key, soularr's, readwrite, taken from soularr's fixed address
-alone. It has no release check, no log on disk and no part in Soulseek's
-distributed search, having nothing to answer with. Its Soulseek listener,
-50300, is refused on `media_apps` by gluetun's post-rules, and no peer
-reaches it through the tunnel. The env step generates its Soulseek account,
-`SLSKD_SOULSEEK_USERNAME` with `SLSKD_SOULSEEK_PASSWORD`.
+It has two API keys, each taken from its holder's fixed address alone:
+soularr's, readwrite, and with the `aurral` profile Aurral's, an
+administrator's (the section on Aurral's key). It has no release check, no
+log on disk and no part in Soulseek's distributed search, having nothing to
+answer with. Its Soulseek listener, 50300, is refused on `media_apps` by
+gluetun's post-rules, and no peer reaches it through the tunnel. The env
+step generates its Soulseek account, `SLSKD_SOULSEEK_USERNAME` with
+`SLSKD_SOULSEEK_PASSWORD`.
 
 **Why.** slskd's defaults are a login of slskd and slskd, an HTTPS listener
 with a certificate of its own, a release check and both address families,
@@ -3494,8 +3496,8 @@ generated and used nowhere else.
 **What a naive change would break.** Mounting the file and not the
 directory: a render that replaces it would not reach slskd. Sharing a
 folder: that is seeding. Widening the key's address: any container that
-reached slskd could use it. An administrator's key anywhere: it could change
-slskd itself.
+reached slskd could use it. An administrator's key for soularr: it could
+restart slskd or log it out of Soulseek, which soularr never needs.
 
 ### soularr fetches what Lidarr wants from Soulseek every five minutes, with its web interface off (2026-12-01)
 
@@ -3725,3 +3727,186 @@ from the gateway to start.
 secret, or the secret without the client ID: qui offers a sign-in that
 fails. Giving qui a dynamic address on `media_ingress`: the exception would
 fall to whichever container took it.
+
+## Aurral
+
+### Aurral, the household's music app, with the `aurral` profile (2026-12-08)
+
+Aurral 3.3.0 serves `music.${DOMAIN}` on `chain-internal`, built here from
+upstream's image pinned by tag and digest. It runs as `PUID` with no
+capability on a read-only root, `/tmp` a tmpfs, on `media_direct` at
+`172.30.1.97` and `media_apps` at `172.30.3.21`. Of `DATA_ROOT` it sees its
+library, `media/aurral/`, Lidarr's root read-only and each download client's
+folder for it at the client's own path, and nothing else. Its folder browser
+opens `/data` alone, and its Lidarr plugin is the repository's, read-only.
+`TRUST_PROXY` names the Pi, so only the Pi may name the client in
+`X-Forwarded-For`, and no `AUTH_PROXY_*` setting is given. `validate.sh`
+holds each of these.
+
+**Why.** It serves the household's music: discovery, requests and a player,
+beside Lidarr, which files what it is asked for. Jellyfin's route is the
+model. It faces the household, signs people in itself through Authentik, and
+its own apps and Subsonic players arrive with Aurral's credentials, which
+forward auth would refuse. `media_direct` gives it the internet its
+discovery reads and, from a fixed address, the Pi's 443 for Authentik. What
+Lidarr files, Aurral plays and never rewrites. `/config` holds every
+integration's key, so the folder browser stays out of it. Unset,
+`TRUST_PROXY` trusts every private address
+(`backend/middleware/clientAddress.ts` at v3.3.0), and the address it
+settles on is the one Aurral's limits count, on sign-in and on every
+request, the Subsonic API's included, and its sessions record. Every request
+from the Pi, Traefik's and its containers' alike, arrives from `PI_LAN_IP`,
+as for Dispatcharr. Proxy sign-in takes the user from a header, and the
+gateway sends none Aurral could trust.
+
+**What a naive change would break.** Forward auth on its route: Aurral's
+apps and Subsonic players stop. Lidarr's root writable: Aurral's tagging and
+cleanup reach Lidarr's files. The folder browser rooted at `/`: it lists
+`/config` to whoever may browse. The plugin writable: Aurral could rewrite
+the code it runs. `TRUST_PROXY` dropped: a container beside Aurral sends a
+new `X-Forwarded-For` with each guess at a password, and the limit never
+counts it. `AUTH_PROXY_HEADER` set: whoever sends that header is signed in
+as the name in it.
+
+### Aurral's image has no cloudflared (2026-12-08)
+
+images/aurral removes `/usr/local/bin/cloudflared` from upstream's image,
+and its build fails if upstream no longer puts it there or another copy is
+on `PATH`. `make smoke` fails a running Aurral that holds it.
+
+**Why.** For a listen link with files, a friend's grant or a lounge, Aurral
+starts a Cloudflare quick tunnel to its own port
+(`backend/services/shareLinks/tunnel.ts` at v3.3.0). That reaches Aurral
+from the internet past the gateway, its sign-in and its LAN rule, and no
+setting turns it off. Without the program, Aurral marks the tunnel
+unavailable and runs on (section 8). The estate's docs/upstream.md holds the
+request for a setting.
+
+**What a naive change would break.** Upstream's image: a share link
+publishes Aurral to the internet.
+
+### Aurral's onboarding is completed before it serves anyone (2026-12-08)
+
+`scripts/aurral.sh --onboard`, which `make up`, `make restart`, `make
+update` and the `stack` step run before any unit starts, reads where
+onboarding stands in Aurral's database with the image's own node, in a
+container with no network. Where none is done, it starts a one-off Aurral
+that publishes no port and completes the onboarding from inside it: the
+account `AURRAL_ADMIN_USER`, its password on the one-off's standard input,
+the library, Lidarr's root read-only and no sign-in skipped for the local
+network. A database whose onboarding is done is left alone. The gateway
+refuses `/api/onboarding` at `music.${DOMAIN}` in any case, and its `make
+validate` holds the refusal.
+
+**Why.** Until it is done, Aurral's onboarding makes an administrator of
+whoever completes it first and links Aurral to an aurral.org account, and
+its folder browser answers anyone (`backend/routes/onboarding.ts`,
+`backend/middleware/guards.ts` and `backend/routes/filesystem.ts` at
+v3.3.0). Done first, it is offered to no one. A password in the one-off's
+arguments or environment would show in inspect, and on its standard input it
+does not. The gateway's refusal covers a database reset and started outside
+these commands.
+
+**What a naive change would break.** Aurral's unit started before the
+one-off: the first visitor on the LAN or over WireGuard becomes its
+administrator, with every source's key.
+
+### Aurral's sources are the stack's own clients, given by its administrator key (2026-12-08)
+
+`make aurral`, the `aurral` step after `downloads`, and `make smoke` through
+`--check` read Aurral's settings by `AURRAL_API_KEY`. They give it
+qBittorrent, Prowlarr, SABnzbd with `usenet` on and slskd with `soulseek`
+on, each by name on `media_apps`, and its Lidarr plugin with `music` on,
+each tested through Aurral. Its downloads go to qBittorrent's and SABnzbd's
+category `aurral`, under `/data/torrents/aurral` and
+`/data/usenet/complete/aurral`. yt-dlp's source, aurral.org's accounts and
+the local network bypass are off.
+
+**Why.** Aurral itself is outside the tunnel, so every download goes through
+a client inside it, each already declared here. Its own category keeps its
+downloads apart from the \*arrs', which import from theirs. Aurral answers
+its administrator with each secret as stored, so the comparison is exact and
+a converge with nothing to change changes nothing. yt-dlp would fetch from
+YouTube from the house's own address. aurral.org's accounts relay to Aurral
+past the gateway. Every request reaches Aurral from the Pi, a local address,
+so the bypass would skip the sign-in for everyone.
+
+**What a naive change would break.** yt-dlp on: downloads from the home
+address, outside the tunnel. The bypass on: Aurral open to the LAN and every
+WireGuard peer without a sign-in.
+
+### Aurral's key for slskd is an administrator's (2026-12-08)
+
+`AURRAL_SLSKD_API_KEY`, in slskd's rendered file with the `aurral` profile,
+has the role `administrator` and the CIDR `172.30.3.21/32`. `validate.sh`
+holds the holder, the role and the address, and that the key differs from
+soularr's.
+
+**Why.** Aurral finds an album slskd fetched under slskd's download folder,
+which slskd names in `/api/v0/options` to an administrator alone. Run on
+slskd 0.26.2, a readwrite key was refused 403 there, and Aurral's test
+reported the folder denied (section 8). The role adds a restart, a Soulseek
+login or logout, the shares, telemetry and a listing of the download
+folders. slskd's settings stay out of its reach: with `remote_configuration`
+and `remote_file_management` off, its YAML and debug views answered 401, and
+slskd masks every secret it answers. slskd shares nothing, so its shares
+hold nothing.
+
+**What a naive change would break.** readwrite: Aurral fetches albums it
+cannot find, and `make aurral` fails. The address widened: any container on
+`media_apps` holds an administrator's key. One key for both: neither can be
+revoked alone.
+
+### Aurral's API answers its own origin alone (2026-12-08)
+
+`AURRAL_APP_ORIGIN` is `https://music.${DOMAIN}`, which `validate.sh` holds.
+
+**Why.** Aurral lets one origin besides its own call its API from a browser
+with credentials, music.aurral.org, its hosted player, unless told otherwise
+(`backend/middleware/security.ts` at v3.3.0). A page there, or anything
+served as it, would act with a household member's session. Run, a preflight
+from music.aurral.org was refused and one from `music.${DOMAIN}` allowed
+(section 8).
+
+**What a naive change would break.** The variable unset: aurral.org's player
+can act as anyone signed in to Aurral.
+
+### Aurral signs in through Authentik (2026-12-08)
+
+`OIDC_ENABLED` follows `AURRAL_SSO_CLIENT_SECRET`, which the `env` step
+derives from `SSO_SEED` as the gateway's `AURRAL_OIDC_CLIENT_SECRET`. The
+issuer is `https://auth.${DOMAIN}/application/o/aurral/` and the return
+`https://music.${DOMAIN}/sso/callback`, with the scopes `openid profile`.
+The groups `jellyfin-users`, `jellyfin-admins` and `gateway-admins` may sign
+in, `gateway-admins` administer, and the rest are users. The password form
+stays. The firewall lets Aurral's fixed `172.30.1.97` on `media_direct`
+reach the Pi's 443, as Jellyfin's `172.30.1.96`.
+
+**Why.** One Authentik session, second factor and all, opens Aurral, and the
+groups, read again at each sign-in, decide who listens and who administers
+(`backend/services/oidcAuth.ts` at v3.3.0). Aurral names an account by
+`preferred_username` and needs no address, so no e-mail scope. The password
+form keeps `AURRAL_ADMIN_USER` able to sign in while Authentik is down.
+Without the secret Aurral keeps that account alone, so the VM needs nothing
+from the gateway to start.
+
+**What a naive change would break.** `OIDC_ADMIN_GROUPS` widened: whoever
+joins those groups reads every source's key in Aurral's settings. A dynamic
+address on `media_direct`: the firewall's exception falls to whichever
+container takes it.
+
+### Aurral's library joins Jellyfin's Music library (2026-12-08)
+
+With the `aurral` profile on, the `jellyfin` step adds `/data/media/aurral`
+to the library that holds `/data/media/music`, in any run that finds it in
+none, and notes when no library holds Lidarr's root.
+
+**Why.** Jellyfin then plays what Aurral fetched beside what Lidarr filed,
+in the household's Jellyfin apps. Jellyfin's play history stays in Jellyfin:
+Aurral reads it through the Playback Reporting plugin, and Jellyfin runs no
+plugin but its pinned two.
+
+**What a naive change would break.** A separate library for Aurral's folder:
+the household browses two music libraries, and an artist both hold appears
+in each. Removing the folder from the library by hand: the next
+`make reload` adds it back, so turn the `aurral` profile off instead.

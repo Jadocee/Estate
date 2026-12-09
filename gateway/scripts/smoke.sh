@@ -234,6 +234,11 @@ for entry in "${enabled[@]}"; do
         reported+="${name}(${count}) "
       fi
       [[ "${health}" == "unhealthy" ]] && unhealthy+="${name} "
+      # A startup check holds a container at starting until it first passes,
+      # so one that never passes reads starting, never unhealthy. Fifteen
+      # minutes is past every service's start period and retries.
+      [[ "${health}" == "starting" && $((listed_now - started)) -gt 900 ]] &&
+        unhealthy+="${name}(starting for $(( (listed_now - started) / 60 )) min) "
       ;;
     # Each unit removes its container as it stops, so one stopped, failed or
     # never started has none: removed by hand, or never started by an 'up'
@@ -738,9 +743,11 @@ AGHPY
           esac
         done <<<"${verdict}"
       fi
-      # The robot vacuum's rules, which make reload writes from IOT_VACUUM_HOST
-      # and vacuum.txt: held as those give them, and applied (docs/09-iot.md
-      # §8.3). A check that says nothing while the vacuum is named failed.
+      # The robot vacuum's rules and the work network's rules and client, which
+      # make reload writes from IOT_VACUUM_HOST, WORK_SUBNET, vacuum.txt and
+      # work.txt: held as those give them, and applied (docs/09-iot.md §8.3,
+      # docs/10-work-devices.md §7). A check that says nothing while either is
+      # named failed.
       said=0
       while IFS= read -r line; do
         case "${line}" in
@@ -749,8 +756,8 @@ AGHPY
           note*) note "AdGuard: ${line#note  }"; said=1 ;;
         esac
       done < <(ADGUARD_URL="http://${agh_ip}:3000" ./scripts/adguard-filters.sh --check 2>/dev/null)
-      if [[ ${said} -eq 0 && -n "${IOT_VACUUM_HOST:-}" ]]; then
-        bad "AdGuard: the vacuum's rules were not checked: ./scripts/adguard-filters.sh --check says why"
+      if [[ ${said} -eq 0 && -n "${IOT_VACUUM_HOST:-}${WORK_SUBNET:-}" ]]; then
+        bad "AdGuard: the rules for the vacuum and the work network were not checked: ./scripts/adguard-filters.sh --check says why"
       fi
       # Its look, under the names of the release it runs, which make adguard
       # writes again after an update (scripts/adguard-setup.sh). The settings
@@ -856,6 +863,28 @@ elif need curl; then
       *)   hr_why="not Traefik's 418: homarr-refused is not loaded, or not ahead of Homarr's route" ;;
     esac
     bad "mediahub.${DOMAIN} answered ${hr_wrong[*]}: ${hr_why}"
+  fi
+fi
+
+# Aurral's onboarding, which makes an administrator for whoever finishes it
+# while Aurral has none, is Traefik's to answer, 418 from aurral-refused,
+# whatever its case and whether or not Aurral runs: the media VM onboards it
+# on its own port before it serves anyone.
+if [[ -z "${VM_MEDIA_HOST:-}" ]]; then
+  skip "Aurral's refused onboarding: VM_MEDIA_HOST is empty, so no media route is rendered"
+elif need curl; then
+  au_wrong=()
+  for au_probe in "POST /api/onboarding/complete" "GET /API/Onboarding/"; do
+    read -r au_method au_path <<<"${au_probe}"
+    au_args=(-X "${au_method}")
+    [[ "${au_method}" == POST ]] && au_args+=(-H 'Content-Type: application/json' -d '{}')
+    code="$(http 8 -k --resolve "music.${DOMAIN}:443:${PI_LAN_IP}" "${au_args[@]}" "https://music.${DOMAIN}${au_path}")"
+    [[ "${code}" == 418 ]] || au_wrong+=("${au_method} ${au_path} -> ${code}")
+  done
+  if (( ${#au_wrong[@]} == 0 )); then
+    pass "Traefik refuses Aurral's onboarding at music.${DOMAIN} in any case (418, asked from ${PI_LAN_IP})"
+  else
+    bad "music.${DOMAIN} answered ${au_wrong[*]}, not Traefik's 418: aurral-refused is not loaded, or not ahead of Aurral's route"
   fi
 fi
 
@@ -1653,7 +1682,7 @@ fi
 # context, whose requests carry their query strings and the tokens in them,
 # nor bans by hand, the one below among them, and an allowlist holding the
 # engine whitelist's ranges and CROWDSEC_ALLOWLIST's. An enrolment turns both
-# options on unless told not to (cliconsole/console.go at v1.8.2). Its --check
+# options on unless told not to (cliconsole/console.go at v1.8.3). Its --check
 # says what differs, so the comparison is written once.
 cscheck="$("${ROOT}/scripts/crowdsec-setup.sh" --check 2>&1)"
 case $? in
@@ -1737,7 +1766,7 @@ print("NOHOST" if not host else "OK " + host if host in got else "BAD %s %s" % (
   esac
 
   # The README switches AppSec off with crowdsecAppsecEnabled "false", the
-  # plugin's default when unset (configuration.go:156 at v1.8.3). The plugin
+  # plugin's default when unset (configuration.go:159 at v1.8.4). The plugin
   # then asks nothing on 7422, and silence there is no fault. Traefik matches
   # the key in any case and reads the value with strconv.ParseBool, so the key
   # spelt any way with a value ParseBool takes for true means it asks.
@@ -1816,7 +1845,7 @@ fi
 # works. The plugin polls every 15 s and the host bouncer every 10 s. The LAPI
 # files pulls from a new address under name@address, so the newest counts.
 # The plugin starts its decision stream once per process, with the key it read
-# then (bouncer.go at v1.8.3). A route rebuild hands AppSec a new key, never the
+# then (bouncer.go at v1.8.4). A route rebuild hands AppSec a new key, never the
 # stream. So when the LAPI accepts the key in .env and Traefik still is not
 # pulling, it is pulling with an older one, and only recreating it helps.
 stale_stream_hint() {

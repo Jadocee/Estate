@@ -19,7 +19,7 @@ as Podman inside one needs.
 
 | Command | What it does |
 |---|---|
-| `tests/sandbox.sh build [--ca FILE]` | Builds the box image, `localhost/estate-sandbox:trixie`, with every Debian package `tools/host-packages.txt` names, OpenSSH from the backports through the source and pin `tools/host-packages.sh --sources` writes, and age built at its pin by `tools/go/Containerfile` in `/usr/local/bin`. A box starts where a host stands after its packages step. The image it replaces goes, unless a box or a snapshot still runs it. `--ca` trusts FILE's certificate in the build, where a proxy on the way to Go's module proxy signs its own |
+| `tests/sandbox.sh build [--ca FILE]` | Builds the box image, `localhost/estate-sandbox:trixie`, with every Debian package `tools/host-packages.txt` names, OpenSSH from the backports through the source and pin `tools/host-packages.sh --sources` writes, and age built at its pin by `tools/go/Containerfile` in `/usr/local/bin`. A box starts where a host stands after its packages step. Beside that it holds what testing needs and no host does: ShellCheck at the pin CI's workflow installs, e2fsprogs' `chattr`, and age-keygen at age's pin, off `PATH` in `/usr/local/libexec/estate-sandbox`. The image it replaces goes, unless a box or a snapshot still runs it. `--ca` trusts FILE's certificate in the build, where a proxy on the way to Go's module proxy or PyPI signs its own |
 | `tests/sandbox.sh up HOST [--isolated] [--images] [--env FILE]...` | Makes HOST's box and starts it, or starts it again. The account `estate` has sudo with no password. Each `--env` file's values are set over the box's `.env`, in order |
 | `tests/sandbox.sh sync HOST` | Copies the working tree in again. A file gone from the tree is removed. The `.env`, and what the host's runs wrote, stay |
 | `tests/sandbox.sh run HOST [--root] CMD...` | Runs CMD in the box's checkout, as `estate` or as root |
@@ -31,10 +31,11 @@ as Podman inside one needs.
 | `tests/sandbox.sh ls` | Lists the image, whether its files have changed since it was built, the boxes and the snapshots |
 | `tests/sandbox.sh down HOST` | Stops the box, keeping everything |
 | `tests/sandbox.sh rm HOST` | Removes the box and its volumes, keeping its snapshots |
-| `tests/sandbox.sh check [--env FILE]... [--patch FILE]... [RUN...]` | Runs `tests/validate.sh --strict`, or the runs named, in a box of its own with every tool CI has. `--env` and `--patch` plant a fault, as [below](#planting-a-fault) |
+| `tests/sandbox.sh check [--env FILE]... [--patch FILE]... [RUN...]` | Runs what CI runs, in a box of its own with CI's tools: `tests/shellcheck.sh`, `tools/estate.py check` and `tests/validate.sh --strict`. RUN names a run of `tests/validate.sh`, or `shellcheck` or `estate`, and only those run. `--env` and `--patch` plant a fault in the validate runs, as [below](#planting-a-fault) |
 | `tests/sandbox.sh fresh HOST... [OPTION...]` | Installs each HOST from nothing in a new box, a line for each step, as [below](#installing-from-nothing) |
 | `tests/sandbox.sh link HOST HOST` | Joins two boxes with a cable of their own, so that isolated boxes reach each other, until either stops |
 | `tests/sandbox.sh serve HOST URL FILE` | Answers the box's `curl` for URL with FILE. `serve HOST --off` puts `curl` back |
+| `tests/sandbox.sh offbox HOST` | Gives the box a remote that takes copies and refuses to delete them, and a key pair, and names both in its `.env`, until the box stops, as [below](#the-copy-off-the-box). `offbox HOST --off` puts the fixture's values back |
 
 ## A round of testing
 
@@ -100,6 +101,39 @@ look into. Otherwise the box goes, or stays with `--keep`. Each step's output
 is in the directory `fresh` names, or the one `--logs` gives. It exits 1 if
 any step failed. `--images` and `--env` make the box as `up` does.
 
+## The copy off the box
+
+`offbox` lets the push off the box and its read-back run end to end without
+a provider. In the box, it mounts a tmpfs at `/srv/estate-sandbox-offbox` and
+makes the host's directory there append-only with `chattr +a`, so files can be
+written and read but not removed or renamed, by root included. It names that
+directory in root's `rclone.conf` as the remote `offbox`. rclone writes and
+reads there as through a key scoped as [backups.md](backups.md) §3 gives one,
+and its delete is refused as that key's would be, so the push's probe passes.
+It also makes a key pair with the box's age-keygen. The private half stays at
+`/root/estate-sandbox-offbox.key` in the box, standing in for the operator's
+machine. Then it sets `BACKUP_OFFBOX_REMOTE` and `BACKUP_AGE_RECIPIENT` in the
+box's `.env`:
+
+```sh
+sudo tests/sandbox.sh offbox personal
+sudo tests/sandbox.sh run personal make backup          # or a generation made by hand
+sudo tests/sandbox.sh run personal make backup-push     # encrypted, copied, probed
+sudo tests/sandbox.sh run personal make backup-verify   # every byte read back
+sudo tests/sandbox.sh run personal --root sh -c \
+  'rclone cat offbox:/srv/estate-sandbox-offbox/personal/<archive>.age |
+   age -d -i /root/estate-sandbox-offbox.key | tar -tz | head'
+```
+
+A remote whose delete works fails the push, as it should. To see it fail, point
+`BACKUP_OFFBOX_REMOTE` at a directory under `/srv` that is not append-only. The
+tmpfs and its copies go when the box stops. The key pair and the remote stay,
+unless a `restore` goes back to before them, so run `offbox` again after `up` or
+`restore`. It mounts a fresh tmpfs and keeps a key pair it finds. Until then the
+remote's directory is the box's own disk, which can delete, so a push in between
+fails its probe. `offbox HOST --off` puts the fixture's values back, takes the
+remote out of `rclone.conf` and removes the key.
+
 ## Planting a fault
 
 A check is proved by making it fail on what it guards against.
@@ -140,17 +174,20 @@ every other call to `curl`. A step that checks the download's checksum checks
 the file too, so serve the file at the pin.
 
 **Images.** With `--images`, a box also reads this machine's image store,
-read-only. Images pulled once here serve every box, and an isolated box needs
-no registry. This works for the hosts whose stacks run under root's Podman.
-The apps, personal and Renovate VMs' boxes pull their own. `pull` also pulls
-the base of each image the host builds, so the setup step that runs
-`tools/images.sh` can build it in the box. An isolated VM's box can pull
-nothing, so the units its account enabled, which start at each boot as on the
-VM, wait on images it does not hold. Load each image a test needs into the
-account's store first, and stop the units it does not need. An image a test
-puts in place of a pulled one is named with a registry, such as `sb.test/`,
-since `tools/quadlet.py` renders no unit for a name without one, `localhost/`
-among them.
+read-only. Images pulled once here serve every box, and an isolated box needs no
+registry. This works for the hosts whose stacks run under root's Podman. The
+apps, personal and Renovate VMs' boxes pull their own. `pull` also pulls the
+base of each image the host builds, so the setup step that runs
+`tools/images.sh` can build it in the box. The gateway's stack step builds
+Uptime Kuma's image for linux/arm64, the Pi's, and an amd64 box needs one for
+amd64. Build it here first, under the name that `tools/images.sh gateway --list`
+gives, and the box takes it from the store it reads. An isolated VM's box can
+pull nothing, so the units its account enabled, which start at each boot as on
+the VM, wait on images it does not hold. Load each image a test needs into the
+account's store first, and stop the units it does not need. An image a test puts
+in place of a pulled one is named with a registry, such as `sb.test/`, since
+`tools/quadlet.py` renders no unit for a name without one, `localhost/` among
+them.
 
 **Devices and modules.** A box's `/dev` is its own. Its set-up opens
 `/dev/net/tun` to every account, as udev does on a host, since a rootless
@@ -202,7 +239,30 @@ there it notes what it did not read rather than failing.
 `tests/sandbox.sh check` runs the whole of `tests/validate.sh --strict` in a
 box, on Debian 13's Podman, with what CI adds. Like CI's runner, the box holds
 none of the hosts' addresses, so the checks a host makes of its own kernel do
-not run.
+not run. The images the gateway's runs compare with, or run, are the socket
+proxy's, CrowdSec's and Vector's, pulled into this machine's store before the
+box starts, as `tests/validate.sh --pull` pulls them on CI's runner. A check
+that finds its image missing notes it, and `--strict` fails the note.
+
+## From a change to a host
+
+The same commands carry a change from the tree to a host, each one wider than
+the last:
+
+1. **The files.** `sudo tests/sandbox.sh check shellcheck estate` and the
+   runs the change touches, such as `media`, in a minute or two. Plant the
+   fault the change guards against with `--env` or `--patch`, and see it
+   fail.
+2. **One host's install.** `sync`, then `run HOST make reload` in a box made
+   with `up` and kept between rounds, with a `snapshot` to go back to.
+3. **From nothing.** `sudo tests/sandbox.sh fresh HOST` for each host the
+   change touches.
+4. **Everything CI runs.** `sudo tests/sandbox.sh check`, with no RUN, then a
+   pull request. CI runs the same checks on a pull request into `main`.
+5. **The host.** Once merged, the host's checkout takes the tree, then
+   `make validate`, `make reload` and `make smoke` there. Each host's install
+   page gives its own order, and its `docs/gaps.md` what the sandbox could
+   not run.
 
 ## What it has not run
 
@@ -210,5 +270,7 @@ A whole install of any host and the services that need the internet from a box
 on the LAN. The apps VM's host step on a kernel without IPv6. Of the VMs'
 rootless stacks, only some of the personal VM's services, under its account's
 systemd: its [records](../personal/docs/records.md) give which. Nor has it run
-on a cgroup2 machine, where every limit applies. Each host's `docs/records.md`,
-such as the [gateway's](../gateway/docs/records.md), gives what else it has run.
+on a cgroup2 machine, where every limit applies. The copy off the box has gone
+to `offbox`'s stand-in alone, never to a provider. Each host's
+`docs/records.md`, such as the [gateway's](../gateway/docs/records.md), gives
+what else it has run.

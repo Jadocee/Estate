@@ -1,0 +1,20 @@
+# The names a device on WORK_SUBNET, the work network, may not resolve while
+# .env sets it: each name here and every name under it. AdGuard refuses them
+# to that network alone, by rules make reload writes, and lets it resolve
+# everything else, the household's blocklists included, so no work tool
+# breaks on a list the household chose (docs/10-work-devices.md §7).
+#
+# One name a line, lower case, with no wildcard: each covers the names under
+# it, so a name under another adds nothing. A name goes here, then make
+# reload, which rewrites the rules.
+
+# Serraview's SVLive Presence Service (SPS), Eptura's occupancy agent on
+# Windows. It reports the signed-in user, the device's addresses, and the
+# name, BSSID and signal strength of every Wi-Fi access point in range, from
+# which a floor plan places the user. Every customer's endpoint is
+# {customerid}-svlive.svlive.serraview.com, on TCP 443: /presenceserviceconfig
+# for its settings and /presenceservice for its reports (Eptura Knowledge
+# Center, SVLive Network Access and Ports, and Data Collected by SVLive).
+# Serraview's web application and booking sites lie elsewhere under
+# serraview.com, and resolve as before.
+svlive.serraview.com
