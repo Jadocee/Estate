@@ -318,7 +318,8 @@ which another apt held. Raspberry Pi's 2025.1+rpt1 binds the same key,
   `dpkg --unpack` and not configured, `--check` failed it by name and the step
   refused, printing `dpkg --configure -a` and `apt full-upgrade`, and wrote no
   source. `--sources` still ran. After `dpkg --configure -a`, `--check` no
-  longer named it.
+  longer named it. In `tests/sandbox.sh fresh`, every host's packages step
+  passed the check on a clean box.
 - Not run: on a Pi.
 
 ### The env step's questions (2026-12-09)
@@ -1427,3 +1428,33 @@ The audit is `../docs/estate-audit-2026-12-06.md`. What ran for it:
   (docs/gaps.md, item 44).
 - On 2026-12-03, `tools/estate.py workflows` refused each of 13 plants.
 - Not run: on any host.
+
+### The estate rechecked (2026-12-09)
+
+- `tests/sandbox.sh check`: all eight runs passed with no FAIL, the gateway's
+  three among them.
+- `tests/sandbox.sh fresh` over all six hosts: 71 steps passed and none
+  failed, as on 2026-12-07 (each directory's records). It skipped the gateway's
+  firewall step, which asks a question a box cannot answer, and the apps VM's
+  host step, which needs IPv6.
+- Trivy 0.77.0 over the four images on the Pi's boundary, each its tag's
+  newest digest of its newest release, as `check-tags.sh` read them that day:
+  - Traefik and CrowdSec, 7 HIGH each in Alpine's OpenSSL and BusyBox. Their
+    binaries, `traefik`, `crowdsec` and `cscli`, are static and load neither.
+  - Authentik, 64 HIGH and 1 CRITICAL in Debian's packages. The CRITICAL is
+    libxml2's, with no fix, and no SAML source or provider here hands it XML
+    from outside.
+  - wg-easy, 60 HIGH in its Node libraries and `amneziawg-go`, as the audit
+    found them.
+
+  None lies on a path from outside (docs/gaps.md, item 44). The Omada
+  controller's are the apps VM's (its gaps, item 33).
+- No credential in the tree or its history. A search for private keys and for
+  GitHub, AWS, GitLab and Slack tokens found only the templates that build
+  Apple's key from `.env` and the patterns that check a token's form. No
+  `.env` or key file is tracked.
+- GitHub's rulesets read as on 2026-12-06 (docs/gaps.md, item 52).
+- `actions/checkout` at its newest tag, v7.0.1, by the same commit. Debian's
+  41 floors at the archive's newest builds (`tools/estate.py floors`).
+- Not run: on any host, or Trivy over the other images, which Renovate's VM
+  scans weekly.

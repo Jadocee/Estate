@@ -389,6 +389,8 @@ set, its data and logs bound from an empty directory:
   stops ran out the grace period and were killed, exit 137, after MongoDB
   logged its shutdown at SIGTERM, and neither start found an unclean
   shutdown.
+- Trivy 0.77.0 over that build: 11 CRITICAL and 50 HIGH findings with a
+  fix, every one in the controller's Java libraries (section 7, item 33).
 
 Not run: on this VM or under its units, Podman 5.4.2's rootless relay, a
 device's adoption, the Backup Schedule writing `autobackup`, a restore, a
