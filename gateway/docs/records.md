@@ -308,6 +308,11 @@ which another apt held. Raspberry Pi's 2025.1+rpt1 binds the same key,
   leaves in `/etc/apt/trusted.gpg.d`.
 - apt's own `DPkg::Lock::Timeout` waits for dpkg's lock but prints its waiting
   line once a second, so the step waits itself and keeps apt's at 60 seconds.
+- On the Pi, the process holding the lock was `apt full-upgrade -y`, started
+  the day before with no terminal. The step now refuses at once a holder older
+  than an hour, naming its command and what to look at. In the container, with
+  the limit lowered to 5 seconds, a holder of 1 second was waited for and one
+  of 8 seconds was refused at once.
 - Not run: on a Pi.
 
 ### The env step's questions (2026-12-09)

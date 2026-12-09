@@ -296,11 +296,31 @@ apt_holder() {
   return 0
 }
 # Waits up to LOCK_WAIT seconds for another apt, as the daily update just
-# after a boot runs, saying once what it waits on.
+# after a boot runs, saying once what it waits on. One that has held the lock
+# for over an hour, longer than the daily update takes, is not waited for.
 wait_for_apt() {
-  local who waited=0
+  local who pid age cmd hours waited=0
   who="$(apt_holder)"
   [[ -n "${who}" ]] || return 0
+  pid="${who%% *}"
+  age="$(ps -o etimes= -p "${pid}" 2>/dev/null | tr -d ' ')"
+  cmd="$(ps -o args= -p "${pid}" 2>/dev/null)"
+  [[ -n "${cmd}" ]] && who="${pid} (${cmd})"
+  if (( ${age:-0} > 3600 )); then
+    hours=$((age / 3600))
+    (( hours == 1 )) && hours="1 hour" || hours="${hours} hours"
+    cat >&2 <<STUCK
+Process ${who} has held apt's lock for ${hours}. The daily update
+takes minutes, so this is an upgrade run by hand or one that is stuck, often
+on a question with no terminal to answer it. Nothing was installed. See what
+it is doing with:
+  ps -o pid,stat,etime,args --ppid ${pid}
+  sudo tail -n 30 /var/log/apt/term.log
+Let it finish, or stop it with sudo kill ${pid} and finish what dpkg began
+with sudo dpkg --configure -a. Then run this again.
+STUCK
+    return 1
+  fi
   echo "Process ${who} holds apt's lock, as the daily update does just after a boot. Waiting for it to finish, for up to $((LOCK_WAIT / 60)) minutes."
   while [[ -n "${who}" ]]; do
     if (( waited >= LOCK_WAIT )); then
