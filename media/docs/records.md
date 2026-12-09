@@ -350,6 +350,17 @@ without systemd, its health checks run by hand.
   answers anyone before its wizard completes, and completed the wizard holding
   no key `.env` named. It now makes another in that case, and did, and a
   second run changed nothing.
+- On 2026-12-09, against the pinned `12.4ubu2604` build on the test host's
+  Podman, from an empty `/config` each time. A run that stopped after the
+  account step had left a wizard the next run refused as begun by hand, as
+  Jellyfin answered that step 403. It now signs that account in with
+  `.env`'s password, signs the session out and carries on, and did: it set
+  the metadata from `.env`, added the libraries, completed the wizard and
+  made the key. A wizard begun by hand with another password was refused,
+  the step exiting 1 with `.env` unchanged, and that wizard kept its own
+  country and language where `.env` named others: the account step now
+  comes before the metadata. A run from empty set both, and a second run
+  changed nothing.
 
 Not run: this VM.
 

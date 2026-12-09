@@ -1334,7 +1334,11 @@ at `/data/media/movies`, `/data/media/tv` and `/data/media/music`. Then it
 makes `JELLYFIN_API_KEY` as the administrator, named `estate`, where `.env`
 holds none, Jellyfin refuses it or the run has just completed the wizard, and
 revokes every older key of that name. A Jellyfin whose wizard is complete
-keeps its account, its settings and its libraries.
+keeps its account, its settings and its libraries. A run that stopped after
+the account step leaves a wizard the next run carries on: Jellyfin refuses
+that step a second time, but signs the account in with `.env`'s password.
+The account step comes before the metadata, so a wizard begun by hand with
+another password is refused before its settings change (docs/records.md).
 
 **Why.** Until the wizard is complete, Jellyfin's startup API answers anyone
 (`StartupController.cs`, `Policies.FirstTimeSetupOrElevated`, at v12.4), so
@@ -1361,7 +1365,10 @@ administrator keys nothing uses. Trusting an earlier install's key because
 Jellyfin answered it leaves `.env` naming a key Jellyfin does not hold once
 the wizard is done, so every step after it is refused. Taking over a wizard
 begun by hand would mean guessing its account's password, so the step fails
-instead, naming the remedy.
+instead, naming the remedy. Failing every refused account step leaves a run
+that stopped there unable to finish its own wizard. Setting the metadata
+first changes a hand-begun wizard's country and language before refusing
+it.
 
 ### One local Jellyfin administrator, `JELLYFIN_ADMIN_USER`, and no other person's account (2026-12-04)
 
