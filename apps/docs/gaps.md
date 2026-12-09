@@ -3,7 +3,7 @@
 The gaps still open on the apps VM. Each keeps its number, so a reference
 such as "section 7, item 17" reads here. A gap that closes is removed, and
 its fix is described where it now lives. A new gap takes the next number,
-32.
+33.
 
 ### 2. BentoPDF's Office conversions likely fail in Safari
 
@@ -62,3 +62,17 @@ and its drill passed, and so did `make smoke` (docs/records.md). BentoPDF,
 IT-Tools and PrivateBin did not run there, since their nginx stops at start
 without IPv6 (item 8), and `smoke.sh`'s egress probes want the internet the
 test host lacked. `make setup` then `make smoke` on the VM is the proof.
+
+### 32. The Omada controller has managed no device
+
+It ran alone in a test, from empty to its wizard and through its stops
+(docs/records.md). Still not run:
+
+- a device adopted through its Inform URL, and the port profiles and SSIDs
+  pushed to it
+- the Backup Schedule writing `autobackup`, `backup.sh` archiving it and a
+  restore from it
+- a firmware fetch from TP-Link and an upgrade pushed to a device
+- the input chain and Proxmox's firewall with a device behind them
+- a stop through its unit, where the kill at the grace period may leave the
+  unit failed

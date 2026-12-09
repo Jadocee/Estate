@@ -11,13 +11,16 @@
 | PrivateBin | `apps-privatebin` | 8084:8080 | none | `privatebin/`: the pastes, encrypted |
 | ConvertX | `apps-convertx` | 8085:3000 | none | `convertx/`: its accounts and jobs, and a day's uploads and results |
 | changedetection.io | `apps-changedetection` | 8086:5000 | the web, DNS through `DNS_SERVERS` | `changedetection/`: the watches and each one's history |
+| the Omada controller | `apps-omada` | 8043, 8044, 29810/udp and 29811 to 29817, each to itself | the web, DNS through `DNS_SERVERS` | `omada/data`: its MongoDB and its own backups. `omada/logs`: its logs |
 
-Every port is published on `VM_APPS_HOST` alone, and answers the Pi alone.
+Every port is published on `VM_APPS_HOST` alone, and answers the Pi alone,
+but the Omada controller's: each of those answers `OMADA_DEVICES` as well,
+and 8043 the Pi too.
 "The web" means `apps_direct`: TCP 80 and 443 and UDP 443 to any public
 address, DNS to `DNS_SERVERS`, and nothing at home. "None" means
 `apps_ingress`, from which nothing leaves the VM. Each service runs
 read-only, with every capability dropped, as `977:977` (SearXNG), `101:101`
-(the three static tools) or `PUID:PGID` (the three with state), so
+(the three static tools) or `PUID:PGID` (the four with state), so
 `CONFIG_ROOT` has one owner.
 
 ## Reaching one service from another
@@ -217,3 +220,66 @@ access token check there is ticked, as it is on a new datastore.
 `make smoke` fails it unticked. A stop or restart during a check ends five
 seconds after the signal, and the check runs again when next due
 (docs/decisions.md).
+
+**The Omada controller** (`omada`) manages the household's Omada EAP723 and
+Omada switch from one place: their SSIDs, VLANs, port profiles and
+firmware, with their settings in its own backups. The router stays
+standalone (the gateway's docs/decisions.md, An Omada controller for the
+access point and the switch). Its interface is `omada.${DOMAIN}`, on
+`chain-admin`: the administrators alone, through the gateway's sign-in and
+then the controller's own. Its devices reach it on their own ports, from
+`OMADA_DEVICES` alone, and it reaches the web for their firmware.
+
+Turning it on, once, in this order:
+
+1. Give the VM 2 GiB more memory and 2 GiB more minimum
+   (docs/01-proxmox.md, section 2).
+2. Have the router reserve the EAP723's and the switch's addresses, and
+   set them in `.env` as `OMADA_DEVICES`. Add `omada` to
+   `COMPOSE_PROFILES`, and the same to the gateway's `APPS_PROFILES`. Run
+   `make reload` here and on the Pi, then write Proxmox's firewall afresh
+   (docs/01-proxmox.md, section 6).
+3. Open `https://omada.${DOMAIN}/` and finish its wizard: a name, the
+   country and time zone, and an administrator with a long random password
+   kept in the password manager. Leave its cloud access off, with no
+   TP-Link ID. TP-Link documents no interface for the wizard, so it is not
+   automated, and `make smoke` fails until it is finished.
+4. In its settings:
+   - **Controller Hostname/IP**: `VM_APPS_HOST`. In its container it sees
+     its bridge's address alone, which no device reaches, and it tells each
+     device it adopts which address to call back.
+   - **Backup Schedule**: on, daily, keeping at least a week. It writes to
+     `CONFIG_ROOT/omada/data/autobackup`, which `backup.sh` archives in
+     place of the live database. Both `backup.sh` and `make smoke` fail
+     while it has written nothing.
+   - **Cloud Access**: off. TP-Link's cloud would be a second way in,
+     secured by someone else.
+   - The site's **Device Account**: a long random name and password of its
+     own, kept in the password manager. The controller sets it on each
+     device it adopts, in place of the device's own.
+5. Set the site's networks, port profiles and SSIDs before adopting
+   anything: the gateway's docs/09-iot.md, section 6, and
+   docs/10-work-devices.md, section 5. Never create a network for the
+   DMZ's VLAN.
+6. Adopt each device. Its ports are the account's relay on `VM_APPS_HOST`,
+   which takes unicast alone, so a device's discovery broadcast never
+   reaches the controller. On each device's own interface, while it is
+   still standalone, set the controller's address (TP-Link's Inform URL)
+   to `VM_APPS_HOST`. It then shows as pending under the controller's
+   devices: adopt it there. Unplug the IoT access point and the work docks
+   from the switch first, and plug them back in once their ports hold
+   their profiles: adoption puts every port on the profile `All`, which
+   carries the LAN untagged.
+
+Adopted devices keep their settings and carry traffic while the controller
+is down. It is needed to change them, and to see them. Its logs are in
+`CONFIG_ROOT/omada/logs`, `server.log` the controller's and `mongod.log`
+its database's.
+
+To restore it, from a backup of this VM or its own: with the stack down,
+move `CONFIG_ROOT/omada/data` aside, keeping its `autobackup`. Start it,
+finish its wizard, and restore the newest file from `autobackup` at
+**Settings > Maintenance > Backup & Restore**. Restore into the release
+that wrote the file, before moving the pin, so the database is never asked
+to step back. Its live database is left out of `backup.sh`'s archives: it
+is written while the controller runs, and a copy taken then may not open.

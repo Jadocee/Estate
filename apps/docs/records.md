@@ -351,6 +351,35 @@ does not match the password, `convert` on without `CONVERTX_EMAIL`, and
 
 Not run: on this VM, and ConvertX's account through the gateway's route.
 
+### The Omada controller (2026-12-09)
+
+6.3.0.112, the pinned digest, on Podman 4.9.3, as the stack runs it apart
+from its account: 1000:1000, read-only with `init`, no capability,
+`no_new_privs`, both tmpfs mounts and `ROOTLESS` and `SHOW_SERVER_LOGS` as
+set, its data and logs bound from an empty directory:
+
+- `/api/info` answered over its own certificate in 25 to 30 seconds,
+  `configured` false, and the healthcheck as the stack runs it passed. The
+  wizard served at `/`.
+- The wizard finished through the endpoints its page posts to, an account
+  and then the organisation, with no cloud binding, and `configured` read
+  true. Asked under a `Host` with no port, as the gateway's route asks, `/`
+  and `/login` answered 200 with no redirect, and the sign-in answered with
+  a `Secure` and `HttpOnly` session cookie.
+- Idle: 1.33 to 1.41 GB and 161 to 203 PIDs, `CapEff` 0 for its first
+  process, the account 1000.
+- With `SHOW_SERVER_LOGS` true, a stop ran out the whole grace period while
+  `tail` held the container: 62 seconds. With it false, stops ended in 9 to
+  20 seconds, exit 0, or at the grace period, killed, exit 137: three of
+  four after a minute or more idle. In every stop MongoDB logged its
+  shutdown within 10 seconds of SIGTERM, and the controller's own hook said
+  it had stopped. A dump of the threads while one waited showed Spring closing a
+  task scheduler and waiting for it to end.
+
+Not run: on this VM or under its units, Podman 5.4.2's rootless relay, a
+device's adoption, the Backup Schedule writing `autobackup`, a restore, a
+firmware fetch, and the firewall's rules with a device behind them.
+
 ## Backups and checks
 
 ### Every file's owner held to the account (2026-11-30)

@@ -9832,10 +9832,11 @@ def load(path):
 
 
 # The ports, read as the routes and the stacks write them: a route here is a
-# single-quoted http://${VAR}:<port>, a publish there a short-syntax list item,
-# quoted or not, whose variable has at most a :? modifier.
+# single-quoted http(s)://${VAR}:<port>, a publish there a short-syntax list
+# item, quoted or not, whose variable has at most a :? modifier, and whose
+# protocol, if named, follows the container's port.
 routes = template.read_text() if template.is_file() else ""
-routed = {int(p) for p in re.findall(r"url:\s*'http://\$\{%s\}:(\d+)'" % var, routes)}
+routed = {int(p) for p in re.findall(r"url:\s*'https?://\$\{%s\}:(\d+)'" % var, routes)}
 published = {}
 for stack in sorted(repo.glob("stacks/*.yaml")):
     for host, inner in re.findall(r"(?m)^\s*-\s*[\"']?\$\{%s(?::\?[^}]*)?\}:(\d+):(\d+)" % var, stack.read_text()):
@@ -9866,7 +9867,8 @@ for stack in sorted(repo.glob("stacks/*.yaml")) if yaml else []:
         # service: a publish this cannot read is one the route check above
         # cannot see either.
         for entry in svc.get("ports") or []:
-            m = re.fullmatch(r"\$\{%s(?::\?[^}]*)?\}:(\d+):(\d+)" % var, str(entry)) if isinstance(entry, str) else None
+            m = re.fullmatch(r"\$\{%s(?::\?[^}]*)?\}:(\d+):(\d+)(?:/(?:tcp|udp))?" % var, str(entry)) \
+                if isinstance(entry, str) else None
             if m:
                 owner[int(m.group(1))] = svc_name
             else:
@@ -9888,6 +9890,13 @@ if yaml is None:
         print("NOTE %s's port%s %s NOT compared with the routes: PyYAML is missing, so a Dozzle agent's publish "
               "cannot be told from a service's" % (name, "s" if len(agent_ports) > 1 else "",
                                                      ", ".join(map(str, sorted(agent_ports)))))
+# Nor is a port the Omada controller publishes for its devices: they dial it
+# from the LAN, and the VM's own firewall admits them alone to it. Its
+# interface is a route like any other, and the one port of it compared here.
+device_ports = {p for p, who in owner.items()
+                if re.sub(r"^docker\.io/", "", str(theirs[who].get("image") or "")).split(":")[0]
+                == "mbentley/omada-controller"} - routed
+agent_ports |= device_ports
 if not routed:
     print("FAIL %s routes no http://${%s}:<port>: the pattern this check reads has changed" % (template.name, hostvar))
 elif not published:
@@ -9900,9 +9909,10 @@ else:
     if dangling:
         print("FAIL %s routes %s, which %s does not publish" % (template.name, ", ".join(map(str, dangling)), name))
     if not unrouted and not dangling:
-        print("OK   the %d routed ports are the %d %s publishes%s" % (
+        print("OK   the %d routed ports are the %d %s publishes%s%s" % (
             len(routed), len(published) - len(agent_ports), name,
-            ", beside its Dozzle agent's" if agent_ports else ""))
+            ", beside its Dozzle agent's" if agent_ports - device_ports else "",
+            ", beside the Omada devices' own" if device_ports else ""))
 
 # A monitor of this VM is keyed by its service's name there. It waits for the
 # profile that service runs under, asks a port that service publishes, or the
@@ -9940,18 +9950,21 @@ elif yaml:
         if url.port in owner and owner[url.port] not in shares:
             wrong.append("monitor %s asks :%s, which %s publishes for %s" % (key, url.port, name, owner[url.port]))
         test = " ".join(str(t) for t in ((svc.get("healthcheck") or {}).get("test") or []))
-        health = re.search(r"http://(?:localhost|127\.0\.0\.1):(\d+)(/[^\s'\"|]*)", test)
+        health = re.search(r"(https?)://(?:localhost|127\.0\.0\.1):(\d+)(/[^\s'\"|]*)", test)
         inner = published.get(url.port, (url.port, None))[0]
         if not health:
             unchecked.append(key)
             continue
-        asks[key] = (int(health.group(1)), health.group(2))
+        asks[key] = (int(health.group(2)), health.group(3))
         # With its query, which some health routes need: SABnzbd's version
         # is mode=version on its API.
         path = (url.path or "/") + ("?" + url.query if url.query else "")
         if asks[key] != (inner, path):
             wrong.append("monitor %s asks :%s%s (the container's :%s), and %s's healthcheck for %s asks :%s%s"
-                         % (key, url.port, path, inner, name, key, health.group(1), health.group(2)))
+                         % (key, url.port, path, inner, name, key, health.group(2), health.group(3)))
+        if url.scheme != health.group(1):
+            wrong.append("monitor %s asks over %s, and %s's healthcheck for %s asks over %s"
+                         % (key, url.scheme, name, key, health.group(1)))
     unknown = sorted(mine - used)
     if unknown:
         wrong.append("%s names %s, which no %s service runs under" % (profvar, ", ".join(unknown), name))
@@ -9962,8 +9975,8 @@ elif yaml:
               "service publishes, and the %d whose healthchecks name a URL ask what those ask"
               % (len(watched), label, len(watched) - len(unchecked)))
     if unchecked:
-        print("NOTE the paths of %s NOT compared: %s's healthcheck for each names no http://127.0.0.1 or localhost "
-              "URL" % (", ".join(unchecked), name))
+        print("NOTE the paths of %s NOT compared: %s's healthcheck for each names no http(s)://127.0.0.1 or "
+              "localhost URL" % (", ".join(unchecked), name))
 
 # The names each routed service goes by here, from Traefik's routers. An app
 # builds its links, redirects, CSRF origins and OpenID return address from the

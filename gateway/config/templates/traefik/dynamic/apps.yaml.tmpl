@@ -3,20 +3,24 @@
 # Rendered only while the apps VM's address is set: without it, none of
 # these routes exists (docs/08-proxmox.md §13).
 #
-# The apps VM runs apps/: the household's browser utilities. Its
-# optional services are Compose profiles there (paste, convert and watch), and
+# The apps VM runs apps/: the household's browser utilities, and the Omada
+# controller. Its optional services are Compose profiles there (paste,
+# convert, watch and omada), and
 # this file cannot see which are on, so every route is here: one whose service
 # is off answers 502, then 503 once its health check has failed. validate.sh
 # compares these ports with the ones apps/ publishes, beside this directory in
 # the same repository. Each router is named for its Compose service there,
 # which is its Uptime Kuma monitor's key too.
 #
-# Every route is on chain-household, and its application in access.yaml is
-# bound to no group: these are the whole household's, and most have no
-# sign-in of their own (ConvertX's local account and changedetection.io's
-# optional password aside), so forward auth is what keeps them from every
-# appliance on the LAN. Not chain-authenticated, whose rate limit answers
-# part of a single-page app's first load 429.
+# Every route but the controller's is on chain-household, and its
+# application in access.yaml is bound to no group: these are the whole
+# household's, and most have no sign-in of their own (ConvertX's local
+# account and changedetection.io's optional password aside), so forward auth
+# is what keeps them from every appliance on the LAN. Not
+# chain-authenticated, whose rate limit answers part of a single-page app's
+# first load 429. The Omada controller holds every Wi-Fi passphrase and
+# every switch port's VLAN, so its route is on chain-admin, and its
+# application is bound to the gateway's admins.
 #
 # Each health check asks what the service's own healthcheck asks, at the port
 # the VM publishes, as its Kuma monitor does: SearXNG's /healthz, which
@@ -135,6 +139,24 @@ http:
             sans:
               - '*.${DOMAIN}'
 
+    # The controller's interface. Its own sign-in stands behind forward auth,
+    # and its wizard makes that sign-in's first account, so until someone
+    # finishes the wizard only an admin can reach it. It sets its own
+    # Content-Security-Policy, which security-headers leaves alone.
+    omada:
+      rule: 'Host(`omada.${DOMAIN}`)'
+      entryPoints:
+        - websecure
+      service: omada
+      middlewares:
+        - chain-admin
+      tls:
+        certResolver: letsencrypt
+        domains:
+          - main: '${DOMAIN}'
+            sans:
+              - '*.${DOMAIN}'
+
   services:
     searxng:
       loadBalancer:
@@ -203,5 +225,18 @@ http:
           - url: 'http://${VM_APPS_HOST}:8086'
         healthCheck:
           path: /
+          interval: 30s
+          timeout: 5s
+
+    # HTTPS alone, over the certificate the controller makes for itself, as
+    # Proxmox's interface is reached.
+    omada:
+      loadBalancer:
+        serversTransport: insecure
+        passHostHeader: true
+        servers:
+          - url: 'https://${VM_APPS_HOST}:8043'
+        healthCheck:
+          path: /api/info
           interval: 30s
           timeout: 5s

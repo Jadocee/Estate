@@ -15,17 +15,17 @@ does, and this directory declares it.
 
 | Layer | Stops | Proven by |
 |---|---|---|
-| Proxmox's firewall around the VM, from `make proxmox-firewall` (docs/01-proxmox.md, section 6) | root on the VM, which can rewrite every layer below: anything sent into the LAN but `DNS_SERVERS`' 53 and the Pi's 443 and 3128, anything over IPv6, broadcast or multicast, a packet sent as another address or MAC, and every LAN host but the Pi, and `ADMIN_SUBNET`'s SSH and ping, reaching the VM at all | `validate.sh` walks the file over some 2,000 flows, at every port and protocol a rule names as well as a fixed set that includes every published port. Smoke test: the Pi's 80, which it answers every LAN host, does not answer the VM while its 443 does, and no IPv6 neighbour answers `ff02::1`, a check never run before release, which docs/01-proxmox.md, section 6, step 5 has the install see fail once |
+| Proxmox's firewall around the VM, from `make proxmox-firewall` (docs/01-proxmox.md, section 6) | root on the VM, which can rewrite every layer below: anything sent into the LAN but `DNS_SERVERS`' 53 and the Pi's 443 and 3128, anything over IPv6, broadcast or multicast, a packet sent as another address or MAC, and every LAN host but the Pi, `ADMIN_SUBNET`'s SSH and ping, and `OMADA_DEVICES` at the controller's ports, reaching the VM at all | `validate.sh` walks the file over some 2,000 flows, at every port and protocol a rule names as well as a fixed set that includes every published port. Smoke test: the Pi's 80, which it answers every LAN host, does not answer the VM while its 443 does, and no IPv6 neighbour answers `ff02::1`, a check never run before release, which docs/01-proxmox.md, section 6, step 5 has the install see fail once |
 | Ports bind to `VM_APPS_HOST` | publishing on an address the firewall does not guard | `validate.sh` fails any other binding, and a port with no single number |
-| Input chain: the published ports from `@pi` only, where the account's relay listens | every LAN host but the Pi, at every published port, including ports added later | the check below, from a LAN client. `validate.sh` walks both tables, as the kernel evaluates them, and fails any other source reaching a published port |
+| Input chain: the published ports from `@pi` only, where the account's relay listens, and the Omada controller's from `@omada` | every LAN host but the Pi, at every published port, including ports added later, and every host but the Omada devices at the controller's | the check below, from a LAN client. `validate.sh` walks both tables, as the kernel evaluates them, and fails any other source reaching a published port |
 | Forward chain: nothing forwarded at all | a LAN host routing to container addresses, which are the account's namespace's alone, or through the VM to another LAN host | the same walk |
 | Input chain: drop by default, SSH from `@ssh_from` on `LAN_IF` alone | every LAN host but the Pi and `ADMIN_SUBNET` reaching a service on the VM itself, sshd included | `validate.sh` fails the chain's policy anything but drop, and walks every flow to the VM (TCP, UDP, ICMP of a type the chain does not list, and other protocols) from the LAN over IPv4 and IPv6. The check below tests it too |
 | Table inet apps_netns, inside the account's network namespace: drops within each bridge and both ways between the two, ahead of netavark's own chain | one container reaching another, on its network or the other, which Podman has no option against on one network | `validate.sh` requires each drop with no rule ahead of it that could take the traffic first, and its walk fails any flow from one container to another. Each unit with a network applies the table as its container starts, since the namespace, its rules with it, goes with the last container. Smoke test: a probe on each network opens no container's address |
 | A published port is no way between containers | a container reaching another through a port at `VM_APPS_HOST`, which pasta answers inside the namespace with its own copy of that address, where nothing listens, and which the VM's output chain refuses the account besides | Smoke test: a probe on each network opens no published port, each first opened from the VM itself |
 | `br_netfilter`, with `net.bridge.bridge-nf-call-iptables` at 1 | traffic within a bridge passing the namespace's drops unseen | `host-prep.sh` loads and persists both, and the namespace inherits them. Smoke test reads it in the namespace |
-| `apps_direct`: the web alone, in the namespace's table, and again in the VM's output chain by the account's UID | SearXNG's image proxy or changedetection.io reaching the router at its LAN address, the NAS, Proxmox or the Pi, whatever a result, a redirect or a DNS answer names. Mail, SSH or a tunnel on any other port. DNS to any resolver but `DNS_SERVERS` | `validate.sh` walks both tables against `smoke.sh`'s classes, with the home ranges fixed whatever `@private` says. Smoke test: 1.1.1.1 answers on 443 and not on 53, no answer comes from it directly, names resolve through `DNS_SERVERS` and the Pi's 443 and 80 refuse it. Each refusal is held to the VM itself opening the same target |
+| `apps_direct`: the web alone, in the namespace's table, and again in the VM's output chain by the account's UID | SearXNG's image proxy, changedetection.io or the Omada controller reaching the router at its LAN address, the NAS, Proxmox or the Pi, whatever a result, a redirect or a DNS answer names. Mail, SSH or a tunnel on any other port. DNS to any resolver but `DNS_SERVERS` | `validate.sh` walks both tables against `smoke.sh`'s classes, with the home ranges fixed whatever `@private` says. Smoke test: 1.1.1.1 answers on 443 and not on 53, no answer comes from it directly, names resolve through `DNS_SERVERS` and the Pi's 443 and 80 refuse it. Each refusal is held to the VM itself opening the same target |
 | `apps_ingress`: no egress | the static tools, PrivateBin and ConvertX reaching anything at all | the same walk. Smoke test: no internet, no Pi, no resolver, no name |
-| Only SearXNG and changedetection.io on `apps_direct` | a service gaining a way out by joining it | `validate.sh` (`EGRESS`) |
+| Only SearXNG, changedetection.io and the Omada controller on `apps_direct` | a service gaining a way out by joining it | `validate.sh` (`EGRESS`) |
 | Undeclared bridges dropped, Podman's own `podman0` among them | a container on a network nobody declared | `validate.sh` compares the stacks, `APPS_NETWORKS` and the template, and its walk fails a stand-in bridge that sends or receives anything |
 | The account's own sockets, for an ad hoc `podman run` as the account or a build's steps, which leave through pasta: DNS to `DNS_SERVERS` and the web, nothing at home | a troubleshooting container, or a build step running a package's install script, reaching the router, the NAS, Proxmox, the Pi or a published port here around forward authentication | `validate.sh`'s walk of the output chain, by the account's UID. Root's Podman runs nothing here, and the forward chain gives its `podman0` no way out |
 | Read-only, a numeric account other than root's, every capability dropped, `no-new-privileges` | a compromised process rewriting the programs it runs, raw sockets on a bridge, privilege gained after start | `validate.sh`, on both resolved models. The stack, run, showed `CapEff` zero and `touch /` refused in every container |
@@ -95,10 +95,11 @@ LAN from the VM, then, not from a container on it:
   container on the Pi reaches every port here around forward auth, and most
   of these apps then ask nothing. What stands there is the gateway's own
   hardening of its containers.
-- **Direct egress is the web.** A compromised SearXNG or changedetection.io
-  cannot reach the LAN or leave on another port, and can still reach any
-  public address on 80 and 443. With root on the VM it would meet Proxmox's
-  firewall, which grants the public internet on any port.
+- **Direct egress is the web.** A compromised SearXNG, changedetection.io
+  or Omada controller cannot reach the LAN or leave on another port, and
+  can still reach any public address on 80 and 443. With root on the VM it
+  would meet Proxmox's firewall, which grants the public internet on any
+  port.
 - **An ad hoc container reaches the web.** What the account starts outside
   the declared networks, a container run by hand or a build's steps, is
   held to the resolvers and the web, never home, as `apps_direct` is, so a
@@ -135,6 +136,14 @@ LAN from the VM, then, not from a container on it:
   carry a credential of wherever they notify. A member signed in to the
   gateway without it can do neither, and `make smoke` fails a
   changedetection.io that answers without it.
+- **The Omada controller holds the network's keys.** Its database and its
+  backups hold every SSID's passphrase and the devices' own account, so
+  whoever takes it can reconfigure the access point and the switch. Its
+  interface is on `chain-admin`, behind its own sign-in, and its device
+  ports answer `OMADA_DEVICES` alone. That is an address, which any LAN
+  host could take while a device is off, so a stranger posing as a device
+  reaches those ports and nothing else: they speak TP-Link's own protocol,
+  which adopts nothing the controller was not asked to.
 - **Through the Pi's 443 the VM itself is one more LAN client**, Proxmox's
   firewall or not. No container here reaches it. Traefik admits the VM to
   every route a LAN device reaches, each behind Authentik. The gateway's

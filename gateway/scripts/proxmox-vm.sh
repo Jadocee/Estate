@@ -19,6 +19,8 @@
 #   --vmid <n>       the next free one by default
 #   --storage <id>   for its disks, local-lvm by default
 #   --convert        the apps VM's memory for its convert profile
+#   --omada          the apps VM's memory for its omada profile, with
+#                    --convert or alone
 #   --render <dir>   write the cloud-init files to <dir> and stop, with no
 #                    Proxmox needed. tests/proxmox-vm.sh boots them
 #
@@ -48,15 +50,16 @@ RSA_MIN=3072
 
 usage() {
   echo "usage: proxmox-vm.sh <media|apps|personal|renovate> <address>[/<prefix>] <user> [--gateway <ip>] [--dns <ip>]" >&2
-  echo "       [--key '<public key>']... [--vmid <n>] [--storage <id>] [--convert] [--render <dir>]" >&2
+  echo "       [--key '<public key>']... [--vmid <n>] [--storage <id>] [--convert] [--omada] [--render <dir>]" >&2
   exit 2
 }
 die() { printf '%s\n' "$*" >&2; exit 1; }
 
-gateway="" dns="" vmid="" storage=local-lvm convert=0 render="" mac="" keys=() args=()
+gateway="" dns="" vmid="" storage=local-lvm convert=0 omada=0 render="" mac="" keys=() args=()
 while (( $# )); do
   case "$1" in
     --convert) convert=1; shift; continue ;;
+    --omada) omada=1; shift; continue ;;
     --gateway | --dns | --key | --vmid | --storage | --render | --mac) [[ $# -ge 2 && -n "$2" ]] || usage ;;
     -*) usage ;;
     *) args+=("$1"); shift; continue ;;
@@ -85,6 +88,10 @@ esac
 if (( convert )); then
   [[ "${vm}" == apps ]] || die "--convert is the apps VM's alone."
   memory=3072 balloon=2048
+fi
+if (( omada )); then
+  [[ "${vm}" == apps ]] || die "--omada is the apps VM's alone."
+  memory=$(( memory + 2048 )) balloon=$(( balloon + 2048 ))
 fi
 [[ "${user}" =~ ^[a-z_][a-z0-9_-]{0,31}$ && "${user}" != root && "${user}" != debian ]] ||
   die "'${user}' is no name for the operator: lower case letters, digits, _ and -, starting with a letter, and not root."

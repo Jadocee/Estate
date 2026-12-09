@@ -5,8 +5,9 @@
 #   the settings the apps read from config/static,
 #   and .env, encrypted, or else the names of its variables.
 #
-# The state is small: PrivateBin's pastes, ConvertX's accounts and jobs, and
-# changedetection.io's watches and their history, each with its profile.
+# The state is small: PrivateBin's pastes, ConvertX's accounts and jobs,
+# changedetection.io's watches and their history, and the Omada controller's
+# own backups of its configuration, each with its profile.
 # SearXNG and the static tools keep none. With no optional profile on, an
 # archive holds the empty trees, the settings and .env, and is still one the
 # drill passes.
@@ -77,6 +78,13 @@ mkdir -p "${stage}/sqlite"
 # at v0.20.0), so a restore without them works, and lists the jobs of the
 # last day with nothing left to download.
 EXCLUDES=(convertx/uploads convertx/output)
+
+# The Omada controller's MongoDB, live while it runs, which no tar of its files
+# can copy whole, and its logs. What stands for it is the controller's own
+# backups beside it in omada/data/autobackup, each written whole, which its
+# wizard restores from (docs/03-services.md). None there while the profile is
+# on is a failed backup, below, not a quiet one.
+EXCLUDES+=(omada/data/db omada/logs)
 
 python3 - "${CONFIG_ROOT}" "${stage}/sqlite" "${stage}/live.list" "${EXCLUDES[@]}" <<'SNAP'
 import os, sqlite3, stat, sys, urllib.parse
@@ -187,6 +195,12 @@ for row in "${APPS_DATABASES[@]}"; do
     exit 1
   fi
 done
+
+if profile_on omada && ! compgen -G "${CONFIG_ROOT}/omada/data/autobackup/*" >/dev/null; then
+  echo "FAIL the omada profile is on, and ${CONFIG_ROOT}/omada/data/autobackup holds no backup of the controller." >&2
+  echo "     Turn on its Backup Schedule (docs/03-services.md), then run this again." >&2
+  exit 1
+fi
 
 tar_excludes=()
 for e in "${EXCLUDES[@]}"; do

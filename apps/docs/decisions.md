@@ -64,7 +64,7 @@ The media VM's and the gateway's docs/decisions.md have the derivation.
 **What a naive change would break.** Clearing the tag hands a compromised VM
 the DMZ's VLAN, and nothing on the VM sees it.
 
-### 2 GiB of memory ballooning to 1 GiB, or 3 GiB to 2 GiB with `convert` (2026-10-11)
+### 2 GiB of memory ballooning to 1 GiB, or 3 GiB to 2 GiB with `convert`, and 2 GiB more of each with `omada` (2026-12-09)
 
 The sizes fit the host as it is: a desktop with a Ryzen 5 2600 and 16 GB of
 memory, holding every guest and Proxmox itself.
@@ -75,8 +75,10 @@ holds. The media VM's 6 GiB is pinned by its card, so the guests that can
 give memory back do. This VM idles in about 225 MiB, so a 1 GiB floor costs
 it nothing. With `convert` the floor rises to 2 GiB, because ConvertX's 512
 MiB `/tmp` is a tmpfs and a running LibreOffice is memory the balloon cannot
-take back. The gateway's docs/08-proxmox.md, section 10, has the whole
-budget.
+take back. The Omada controller's Java and MongoDB idle at about 1.5 GiB
+on their own (docs/records.md), and MongoDB's cache grows with its
+database, so `omada` adds 2 GiB to both the size and the floor. The
+gateway's docs/08-proxmox.md, section 10, has the whole budget.
 
 **What a naive change would break.** A 1 GiB floor with `convert` on lets
 the balloon squeeze a conversion into the OOM killer when the host is
@@ -87,7 +89,8 @@ run.
 
 ### Every route on the gateway's `chain-household`, each with a forward-auth application of its own (2026-10-09)
 
-No application is bound to a group.
+No application is bound to a group. The Omada controller's route is the
+exception, on `chain-admin` (below).
 
 **Why.** The utilities are the whole household's, and most have no sign-in
 of their own, so forward authentication is the lock between them and every
@@ -108,7 +111,8 @@ publish, and nothing else reaches them. The ports are `APPS_PORTS`, which
 `lib.sh`'s `published_ports` reads from the stack model, so a port published
 later is admitted at the next `make reload` and refused until then. The Pi
 also stands for every WireGuard peer, which wg-easy masquerades to
-`PI_LAN_IP`.
+`PI_LAN_IP`. The Omada controller's ports are the one exception: its
+devices, `OMADA_DEVICES`, reach them as well (below).
 
 **Why.** Rootless, each published port is the account's own listener on
 `VM_APPS_HOST`, which relays it into the container, so the VM's input chain
@@ -126,11 +130,12 @@ service has gone.
 ### Two networks, two egress classes, no internal network (2026-10-09)
 
 **Why.** Each container gets the least that works. SearXNG and
-changedetection.io fetch from the web, and nothing else here starts a
-connection: the static tools run in the browser, and PrivateBin and ConvertX
-are handed what they work on. No service calls another, so no network gives
-one a name to call. `validate.sh` keeps `apps_direct` to its two (`EGRESS`),
-and a third would be a decision of its own.
+changedetection.io fetch from the web, and the Omada controller its
+devices' firmware. Nothing else here starts a connection: the static tools
+run in the browser, and PrivateBin and ConvertX are handed what they work
+on. No service calls another, so no network gives one a name to call.
+`validate.sh` keeps `apps_direct` to its three (`EGRESS`), the controller a
+decision of its own (below), and a fourth would be another.
 
 **What a naive change would break.** One network gives every container the
 egress of the most demanding. An internal network hands every service a
@@ -336,10 +341,11 @@ an accept of ICMP or GRE.
 
 ## The containers
 
-### All seven services read-only, with no capability, as a numeric account (2026-10-09)
+### Every service read-only, with no capability, as a numeric account (2026-10-09)
 
 SearXNG runs as `977:977` and the three static tools as `101:101`.
-PrivateBin, ConvertX and changedetection.io run as `PUID:PGID`.
+PrivateBin, ConvertX, changedetection.io and the Omada controller run as
+`PUID:PGID`.
 
 **Why.** SearXNG's image runs as root with the engine's default
 capabilities, and its entrypoint drops neither. The static tools are already
@@ -1041,6 +1047,44 @@ every stop during a check wait for Podman's kill, exit 137. A longer
 `stop_grace_period` only waits longer, as a fetch with its retries can run
 for minutes. A timer of ten seconds or more is never reached before the
 kill.
+
+### The Omada controller behind a profile, on `chain-admin`, its devices admitted to its own ports (2026-12-09)
+
+The Omada controller (`omada`) runs mbentley's image of TP-Link's
+controller, the only maintained one, rootless (`ROOTLESS`), read-only, with
+no capability and its `/tmp` mounted `noexec`. It is on `apps_direct`, for
+its devices' firmware from TP-Link, and publishes 8043, 8044, 29810/udp and
+29811 to 29817 at the same numbers inside and out. The input chain and
+Proxmox's firewall admit `OMADA_DEVICES` to those ports alone, and the Pi to
+8043. Its route is on the gateway's `chain-admin`, its application bound to
+`gateway-admins`. `backup.sh` leaves its live MongoDB out and archives the
+controller's own backups, and refuses while there are none.
+
+**Why.** The gateway decided the controller (its docs/decisions.md, An
+Omada controller for the access point and the switch). This VM holds the
+household's utilities, and the controller is one more, with no data of the
+household's. Its devices are told the ports it listens on and dial those, so
+each is published at its own number. A broadcast never reaches the
+account's relay, so devices find it by address, which keeps discovery out of
+the firewall. Its interface configures every SSID and VLAN in the house, so
+it is the administrators' alone, like the gateway's other admin tools.
+Rootless, its entrypoint execs Java as the starting account with no `gosu`
+(entrypoint.sh at 6.3.0.112), so no capability is needed. Netty falls back
+from its native transport on a `noexec` `/tmp`. With `SHOW_SERVER_LOGS`
+false no `tail` runs beside Java to hold a stop. MongoDB closed within 10
+seconds of every stop in the tests, and the controller's own scheduler then
+held some until Podman killed it at the grace period, which the closed
+database survived (docs/records.md). MongoDB's files are written while it
+runs, and a copy taken then may not open, so the controller's own backups,
+made by MongoDB itself, are what is archived.
+
+**What a naive change would break.** `chain-household` would hand every
+member the house's Wi-Fi and VLANs. A device port open to the LAN lets any
+host speak TP-Link's adoption protocol to it. Host networking would put the
+controller's every port, its database's included, on the LAN. Its database
+in the archive gives a restore that may not open. Without
+`SHOW_SERVER_LOGS` false a `tail` holds each stop until it is killed. A
+grace period of seconds could kill MongoDB before a larger database closes.
 
 ## The install and backups
 

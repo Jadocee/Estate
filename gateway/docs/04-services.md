@@ -238,15 +238,19 @@ Consequences, accepted deliberately:
 ## The apps VM
 
 The apps VM runs [apps/](../../apps):
-the household's browser utilities. Its README and docs are the reference for
-what runs there and why. This is the gateway's half of the contract.
+the household's browser utilities, and the Omada controller for the access point
+and the switch. Its README and docs are the reference for what runs there and
+why. This is the gateway's half of the contract.
 
-Every route is on `chain-household`, IT-Tools' on its variant that lets a page
-of its own frame it (AGENTS.md §4). Each application in `access.yaml` is bound
-to no group. The utilities are the whole household's, so anyone who can sign in
+Every route but the controller's is on `chain-household`, IT-Tools' on its
+variant that lets a page of its own frame it (AGENTS.md §4). Each of their
+applications in `access.yaml` is bound to no group. The utilities are the whole household's, so anyone who can sign in
 passes, and `make invite` names them among the routes an invitation opens. Most
 have no sign-in of their own, so forward auth is what keeps them from every
-appliance on the LAN (AGENTS.md §4).
+appliance on the LAN (AGENTS.md §4). The controller holds every Wi-Fi
+passphrase and every switch port's VLANs, so its route is on `chain-admin` and
+its application is bound to `gateway-admins` (docs/decisions.md, An Omada
+controller for the access point and the switch).
 
 | Router, monitor and service | Host | Published (host:container) | Health path | Profile |
 |---|---|---|---|---|
@@ -257,14 +261,15 @@ appliance on the LAN (AGENTS.md §4).
 | `privatebin` | `paste.${DOMAIN}` | `8084:8080` | `/` | `paste` |
 | `convertx` | `convert.${DOMAIN}` | `8085:3000` | `/healthcheck` | `convert` |
 | `changedetection` | `watch.${DOMAIN}` | `8086:5000` | `/` | `watch` |
+| `omada` | `omada.${DOMAIN}` | `8043:8043`, over HTTPS | `/api/info` | `omada` |
 
 | Concern | The gateway | apps/ |
 |---|---|---|
-| Routes | `config/templates/traefik/dynamic/apps.yaml.tmpl`: the seven above, on `chain-household` but for IT-Tools, on `chain-household-sameorigin`, the same chain framed by its own origin. Each forward-auth application is unbound, its slug the host's first label | publishes each on `${VM_APPS_HOST}` and nowhere else, in short syntax |
-| Who reaches a published port | Traefik, as `${PI_LAN_IP}` | its firewall admits `${PI_LAN_IP}` alone, SSH from `${ADMIN_SUBNET}` too |
+| Routes | `config/templates/traefik/dynamic/apps.yaml.tmpl`: the eight above, on `chain-household` but for IT-Tools, on `chain-household-sameorigin`, the same chain framed by its own origin, and the controller, on `chain-admin` over HTTPS to its own certificate. Each forward-auth application's slug is the host's first label, and each is unbound but the controller's | publishes each on `${VM_APPS_HOST}` and nowhere else, in short syntax |
+| Who reaches a published port | Traefik, as `${PI_LAN_IP}` | its firewall admits `${PI_LAN_IP}` alone, SSH from `${ADMIN_SUBNET}` too, and `OMADA_DEVICES` to the controller's own ports |
 | WireGuard peers | `forward` drops `wg0` to every private address, `${VM_APPS_HOST}` included | cannot tell a peer from Traefik |
 | Sign-in | forward auth alone. No OpenID client returns to this VM | ConvertX's local account and changedetection.io's optional password, each claimed by whoever passes forward auth first, so made as each comes up |
-| Monitoring | each service at its published port, on the path its healthcheck asks. PrivateBin, ConvertX and changedetection.io only while `paste`, `convert` and `watch` are in `APPS_PROFILES`, which ships empty | `COMPOSE_PROFILES`, which `APPS_PROFILES` copies. The monitors are keyed by its service names |
+| Monitoring | each service at its published port, on the path its healthcheck asks. PrivateBin, ConvertX, changedetection.io and the controller only while `paste`, `convert`, `watch` and `omada` are in `APPS_PROFILES`, which ships empty | `COMPOSE_PROFILES`, which `APPS_PROFILES` copies. The monitors are keyed by its service names |
 | Dashboard | the SearXNG tile under Servers, asking what its monitor asks. SearXNG runs under no profile, so its status is the VM's. The Apps VM tile under Updates names its pins with a release three days old, from the checkout `make validate` compares | its `check-tags.sh`, which the Updates group runs there with `--json` and `--min-age 3` |
 | The access log | the `searxng` router writes none, since every search is in its URL (docs/decisions.md, SearXNG's router writes no access log) | SearXNG searches by GET and logs no queries itself |
 | Shared values | `DOMAIN`, `VM_APPS_HOST`, `PI_LAN_IP`, `ADMIN_SUBNET` | the same names, holding the same values |

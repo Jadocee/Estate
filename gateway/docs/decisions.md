@@ -6581,7 +6581,9 @@ verify.
 
 The router's configuration is exported by hand after each change. `make smoke`
 notes an export never made or more than 90 days old, and fails one kept in the
-clear. The access points and the Omada switch are exported by no one.
+clear. The EAP723's and the Omada switch's settings are in the Omada
+controller's own backups (An Omada controller for the access point and the
+switch), and the IoT network's access point is exported by no one.
 
 **Why.** Only the router's own UI exports its configuration, so no script can.
 The smoke reads `backup.sh`'s own directory, `${BACKUP_DEST}/router`, every day.
@@ -6933,29 +6935,41 @@ Bridging also enlarges the trusted set: every wireless device is then
 individually inside every rendered `${LAN_SUBNET}` enumeration
 (docs/02-networking.md, What LAN membership grants).
 
-### No Omada controller (2026-10-25)
+### An Omada controller for the access point and the switch (2026-12-09)
 
-No Omada controller. The household's Omada EAP723 runs standalone and carries
-the household's SSID untagged and the work network's on VLAN 40. The IoT network
-keeps its own access point, an old TP-Link router in bridge mode.
+An Omada controller manages the household's Omada EAP723 and Omada switch. It
+runs on the apps VM behind its `omada` profile (apps/docs/decisions.md). The
+main Wi-Fi router stays standalone, and the controller holds no network for
+VLAN 20. The IoT network keeps its own access point, an old TP-Link router in
+bridge mode, which no controller adopts.
 
-**Why.** A controller would tag VLAN 20 onto every LAN port of the router, the
-main Wi-Fi router's and the Omada switch's uplink among them (docs/05-router.md
-§4), and would be one more service holding every device's configuration.
-Standalone, each device is set on its own and works with the WAN down
-(docs/06-segments.md §3.7). The old router's firmware, which may no longer be
-maintained, is confined to the segment trusted least, where its compromise
-reaches what the appliances already reach.
+**Why.** The access point and the switch are set in one place, and the
+controller's own nightly backups hold the settings of both, archived by the
+apps VM's `backup.sh`, where before each was exported by no one. An adopted
+device keeps its settings and keeps forwarding with the controller down, so the
+VM's restarts and the WAN's outages do not reach the Wi-Fi or the switch. A
+controller that adopts the router tags VLAN 20 onto every LAN port of it
+(docs/05-router.md §4), so the router stays out. The old router's firmware,
+which may no longer be maintained, is confined to the segment trusted least,
+where its compromise reaches what the appliances already reach.
 
 On the LAN, the old router would hold every grant of docs/06-segments.md §1. The
-EAP723 holds no address in a client VLAN, and with Layer-3 accessibility off its
-UI answers the LAN's subnet alone.
+EAP723 holds no address in a client VLAN. The controller's interface, which
+holds every Wi-Fi passphrase and every switch port's VLANs, is on the gateway's
+`chain-admin`, its application bound to `gateway-admins`. The devices reach the
+controller at its own ports alone, admitted by address (the apps VM's
+`OMADA_DEVICES`).
 
-**What a naive change would break.** Adopting any device into a controller puts
-VLAN 20 on the main Wi-Fi router's port and the Omada switch's uplink until a
-switch beside the router carries them (docs/05-router.md §4, step 1). Giving the
-old router a household SSID, or the EAP723 an IoT one, puts the weaker firmware
-or the segment trusted least beside the household's.
+**What a naive change would break.** Adopting the router puts VLAN 20 on the
+main Wi-Fi router's port and the Omada switch's uplink until a switch beside the
+router carries them (docs/05-router.md §4, step 1). A VLAN 20 network in the
+controller does the same through the switch's port profiles. A port left on the
+default profile, All, takes untagged frames into the LAN, so the IoT access
+point or a work dock on one puts its devices on the LAN. Cloud access hands
+TP-Link's cloud the house's configuration and a second way in. A route on any
+chain but `chain-admin` hands every member the passphrases and the VLANs. Giving
+the old router a household SSID, or the EAP723 an IoT one, puts the weaker
+firmware or the segment trusted least beside the household's.
 
 ### No guest access (2026-10-03)
 

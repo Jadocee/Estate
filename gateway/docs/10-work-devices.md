@@ -137,7 +137,7 @@ What the segment can reach, and how many layers stand in the way:
 | the DMZ | denied | only `lan_nets` is let into `${DMZ_IF}` | two |
 | the IoT network | denied | not in the path | **one** |
 | the router's own UI | not covered by the rules in standalone mode (09-iot.md §4.1) | not in the path | one where the firmware limits it, otherwise none |
-| the EAP723's UI, on its LAN address | denied, rule 2 | refused: its Layer-3 accessibility, off as it ships, answers its own subnet alone (§5) | two |
+| the EAP723's UI, on its LAN address | denied, rule 2 | not in the path. Behind the rule, its login is the site's Device Account (§5) | one, and a login |
 | another work device on the access point | never sees it: client isolation | not in the path | the access point's |
 
 Into the segment, rule 3 denies the LAN and rule 4 the IoT network. The Pi lets
@@ -209,7 +209,8 @@ limit to `${ADMIN_SUBNET}`, where the firmware has one, is the only control.
 
 ### 4.2 Under an Omada controller
 
-Not used: there is no Omada controller (docs/decisions.md, No Omada controller).
+Not used: the household's Omada controller never adopts the router
+(docs/decisions.md, An Omada controller for the access point and the switch).
 This stays for a change of mind, which first needs a managed switch beside the
 router (05-router.md §4, step 1).
 
@@ -241,16 +242,17 @@ router (05-router.md §4, step 1).
 
 ## 5. Wi-Fi: the EAP723
 
-The household's TP-Link Omada EAP723 runs standalone, with no controller
-(docs/decisions.md, No Omada controller). It carries two SSIDs: the household's
-untagged on VLAN 1 and the work network's on VLAN 40 (§11, decision 3). The
-household's SSID moves here from the main Wi-Fi router, which retires once the
-EAP723 is shown to cover the house. The IoT network keeps a radio of its own, an
-old TP-Link router (09-iot.md), so no IoT SSID goes on the EAP723. It takes
-either the main Wi-Fi router's port on the router (05-router.md §4) or a port on
-§6's switch. Either port is a trunk, VLAN 1 untagged and VLAN 40 tagged. A
-mis-set SSID puts its devices on the wrong network silently, so §10 is run once
-per SSID.
+The household's TP-Link Omada EAP723 is adopted by the Omada controller on the
+apps VM and set there, never on its own interface (docs/decisions.md, An Omada
+controller for the access point and the switch, and apps/docs/03-services.md).
+It carries two SSIDs: the household's untagged on VLAN 1 and the work network's
+on VLAN 40 (§11, decision 3). The household's SSID moves here from the main
+Wi-Fi router, which retires once the EAP723 is shown to cover the house. The IoT
+network keeps a radio of its own, an old TP-Link router (09-iot.md), so no IoT
+SSID goes on the EAP723. It takes either the main Wi-Fi router's port on the
+router (05-router.md §4) or a port on §6's switch. Either port is a trunk, VLAN
+1 untagged and VLAN 40 tagged. A mis-set SSID puts its devices on the wrong
+network silently, so §10 is run once per SSID.
 
 It runs on 802.3at PoE+ from the switch or an injector. A 12 V 1.5 A adapter
 also powers it. Neither the injector nor the adapter comes in the box, and an
@@ -258,16 +260,16 @@ also powers it. Neither the injector nor the adapter comes in the box, and an
 
 | Setting | Value | Why |
 |---|---|---|
-| Mode | standalone. Cloud and remote management off, where offered | there is no controller. Remote management is a second way in, secured by someone else |
-| Its address | in `${LAN_SUBNET}`, reserved on the router, on the untagged VLAN. Management VLAN off | it holds no address in the work segment (06-segments.md §3.7) |
-| Layer-3 accessibility | off, as it ships | its UI then answers its own subnet alone, so a client of the work SSID is refused twice: here, and by rule 2 |
+| Mode | adopted, through the controller's address set as its Inform URL. Cloud Access off in the controller | the controller holds its settings and their backups. TP-Link's cloud is a second way in, secured by someone else |
+| Its address | in `${LAN_SUBNET}`, reserved on the router and listed in the apps VM's `OMADA_DEVICES`, on the untagged VLAN. Management VLAN off | it holds no address in the work segment (06-segments.md §3.7), and the controller admits it by that address |
+| Its own login | the site's Device Account, set by the controller on adoption | its own interface then answers nothing a client of the work SSID could use, which rule 2 refuses as well |
 | Work SSID | its own name, such as `home-work`, broadcast, on VLAN 40 | not the household's, and not the IoT network's |
 | Work SSID's bands | 5 GHz, with 2.4 GHz under the same name for range | conferencing wants the 5 GHz band's capacity, and work devices handle band steering |
 | Work SSID's security | WPA3-Personal, or WPA2/WPA3 where a device needs WPA2. A long random passphrase, the work network's alone | a device that learns it gains the internet and nothing else |
 | SSID isolation | on for the work SSID | two work devices, perhaps two employers', have no reason to reach each other |
 | Household SSID | VLAN off, so untagged on VLAN 1. A new passphrase | moving the household onto it is the rotation §9 and 09-iot.md §11 ask for |
 | Guest Network | off on every SSID | Omada's guest mode blocks every private address. The boundary here is the router's rules, not a checkbox |
-| Admin account, firmware | a long random password. Current firmware, checked against TP-Link's advisories | its UI holds both networks' settings, and answers every LAN host |
+| Firmware | current, pushed by the controller once checked against TP-Link's advisories | the controller holds both networks' settings, behind the gateway's `chain-admin` |
 
 ## 6. Ethernet: the work docks
 
@@ -516,12 +518,13 @@ before.
 | The segment's DHCP hands out `${DNS_VIP}` alone | the Work network's DHCP | an adoption: controllers default to the gateway |
 | `WORK_SUBNET` the same in the Pi's and the standby's `.env`, and AdGuard's rules and client as `.env` and `work.txt` give them | `make validate` on both hosts, `make smoke` on the Pi | a change to the segment's range, a name added to `work.txt`, a restore of AdGuard |
 | IPv6 off on the segment | the Work network | as for the LAN, 05-router.md §10 |
-| The EAP723's work SSID on VLAN 40 with SSID isolation on, its household SSID untagged, Guest Network off on both, cloud and remote management off, Layer-3 accessibility off | the EAP723 | each firmware update or reset of it: §10's first block, once per SSID |
+| The EAP723's work SSID on VLAN 40 with SSID isolation on, its household SSID untagged, Guest Network off on both, Cloud Access off | the Omada controller | each firmware update, re-adoption or restore of the controller: §10's first block, once per SSID |
 | The `WORK` labels match the ports | the switch, the docks and both ends of the uplink's cable | any recabling |
 | The household passphrase has changed since the last work device left the LAN | the EAP723's household SSID | once, and again if a work device ever goes back |
 
 Export the router's configuration, encrypted, after the change (05-router.md
-§11). Keep the EAP723's settings beside its password in the password manager.
+§11). The controller's own backups hold the EAP723's settings, and the site's
+Device Account is in the password manager.
 
 ## 13. What this does not do
 

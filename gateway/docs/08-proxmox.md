@@ -441,17 +441,19 @@ nothing here decides: add theirs.
 | Guest | Cores | Memory, and its ballooning minimum | Disk on `local-lvm` |
 |---|---|---|---|
 | media VM | 4 | 6 GiB, all of it pinned by the passed-through card (its §3), so no minimum | 64 GiB. Its library is a disk of its own (its §2) |
-| apps VM | 2 | 2 GiB, minimum 1 GiB. 3 GiB, minimum 2 GiB, with its `convert` profile | 32 GiB |
+| apps VM | 2 | 2 GiB, minimum 1 GiB. 3 GiB, minimum 2 GiB, with its `convert` profile. 2 GiB more of each with its `omada` profile | 32 GiB |
 | personal VM | 2 | 3 GiB, minimum 2 GiB | 32 GiB |
 | Renovate VM | 1 | 1.5 GiB, minimum 512 MiB, reckoned rather than measured (renovate/docs/gaps.md, item 2) | 16 GiB, for its weekly scan of the estate's images |
-| **The four LAN VMs** | **9** | **12.5 GiB, minimum 9.5 GiB. 13.5 GiB, minimum 10.5 GiB, with `convert`** | **144 GiB** |
+| **The four LAN VMs** | **9** | **12.5 GiB, minimum 9.5 GiB. 13.5 GiB, minimum 10.5 GiB, with `convert`. 2 GiB more of each with `omada`** | **144 GiB** |
 
 Proxmox itself needs about 2 GiB, the minimum it states for itself, and `ext4`
 (§3) adds no ZFS cache to that. So Proxmox and the four LAN VMs take 14.5 GiB at
 most (15.5 with `convert`) and 11.5 GiB at least (12.5). That leaves the DMZ's
 VMs about 1 GiB each only while the balloons have been drawn down, and less
-while every LAN VM is at its most. The maxima add up to more than the host has,
-and that is the design:
+while every LAN VM is at its most. The Omada controller's 2 GiB more of each
+leaves the DMZ's VMs 2.5 GiB in all at best, and 1.5 GiB with `convert` as well:
+with both profiles on, keep the DMZ's VMs small or give the host more memory.
+The maxima add up to more than the host has, and that is the design:
 
 - **Ballooning.** A VM with *Ballooning Device* ticked and a *Minimum
   memory* below its *Memory* starts with its most. When the host's memory
@@ -515,7 +517,8 @@ name but `root` and `debian`. The options:
   under 3072 bits are refused.
 - `--vmid <n>` and `--storage <id>` set what is otherwise the next free ID and
   `local-lvm`.
-- `--convert` gives the apps VM its `convert` profile's memory.
+- `--convert` gives the apps VM its `convert` profile's memory, and `--omada`
+  its `omada` profile's.
 
 It:
 

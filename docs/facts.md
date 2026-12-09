@@ -56,6 +56,7 @@ so it is never stale.
 | media | unpackerr | `ghcr.io/unpackerr/unpackerr` | `1.1.0` | `sha256:36c5d4a0ecb6` | unpack | media/stacks/automation.yaml:94 |
 | apps | convertx | `docker.io/c4illin/convertx` | `v0.20.0` | `sha256:6259e0c1e063` | convert | apps/stacks/extras.yaml:60 |
 | apps | cyberchef | `ghcr.io/gchq/cyberchef` | `11.7.0` | `sha256:a9a35401a497` | always | apps/stacks/tools.yaml:104 |
+| apps | omada | `docker.io/mbentley/omada-controller` | `6.3.0.112` | `sha256:34ad0298d79d` | omada | apps/stacks/omada.yaml:14 |
 | apps | privatebin | `docker.io/privatebin/nginx-fpm-alpine` | `2.1.1` | `sha256:432163f3560a` | paste | apps/stacks/extras.yaml:16 |
 | personal | actual | `docker.io/actualbudget/actual-server` | `26.12.0` | `sha256:8d54b6672b0f` | always | personal/stacks/budget.yaml:10 |
 | personal | ghostfolio | `docker.io/ghostfolio/ghostfolio` | `3.103.0` | `sha256:1c4609aa9f44` | always | personal/stacks/wealth.yaml:10 |
@@ -165,7 +166,7 @@ from its Go module's source at that version, in `/usr/local/bin`.
 | gateway | 20 | 1 |
 | standby | 2 | 0 |
 | media | 23 | 6 |
-| apps | 3 | 4 |
+| apps | 4 | 4 |
 | personal | 14 | 6 |
 | renovate | 2 | 0 |
-| all | 64 | 17 |
+| all | 65 | 17 |

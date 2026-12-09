@@ -411,7 +411,7 @@ flowchart LR
   R -->|"jellyfin"| CINS
   R -->|"dmz-web, seerr, security-txt,<br/>authentik-files, authentik-refused,<br/>homarr-refused, ghostfolio-refused,<br/>inbox-zero-refused, nametag-refused,<br/>opennutrition-refused,<br/>opennutrition-integration"| CINT
   R -->|"dashboard, adguard, adguard-theme,<br/>adguard-install-refused, wireguard,<br/>recovery-refused"| CREC
-  R -->|"pve, dozzle, homepage, qbittorrent-refused,<br/>dispatcharr-refused,<br/>every other media route"| CADM
+  R -->|"pve, dozzle, homepage, omada,<br/>qbittorrent-refused, dispatcharr-refused,<br/>every other media route"| CADM
   R -->|"status"| CSTAT
   R -->|"homarr, searxng, bentopdf,<br/>cyberchef, privatebin,<br/>convertx, changedetection"| CHH
   R -->|"it-tools"| CHHS
@@ -782,17 +782,18 @@ standby's `tls/adguard.crt` again (docs/07-standby.md §8 step 4).
   membership and the static route to the DMZ. It is documented in
   docs/05-router.md and re-verified by hand, particularly after a firmware
   update or an Omada re-adoption, either of which can re-push defaults.
-- **The Omada EAP723**, which takes over from the downstream access point, is
-  the second such device: its SSIDs, their VLANs, SSID isolation and its
-  management settings are all outside this repository, and none of them is
-  backed up. docs/10-work-devices.md §5 holds the settings and §12 the
-  re-checks. docs/06-segments.md §3 covers the downstream router until it
-  retires.
-- **The IoT access point** (the spare TP-Link Wi-Fi router) and the Omada
-  managed switch it hangs off are two more. They hold the access point's mode
-  and radio settings and the switch's VLANs, and the router holds the IoT
-  network, its port membership and its three rules. docs/09-iot.md is the
-  procedure, §10 the proof and §12 the re-checks.
+- **The Omada EAP723**, which takes over from the downstream access point, and
+  the Omada managed switch are adopted by the Omada controller on the apps VM
+  (docs/decisions.md, An Omada controller for the access point and the
+  switch). The EAP723's SSIDs, their VLANs and SSID isolation, and the
+  switch's port profiles, are set there, outside this repository, and the
+  controller's own backups hold them. docs/10-work-devices.md §5 holds the
+  access point's settings and §12 the re-checks. docs/06-segments.md §3
+  covers the downstream router until it retires.
+- **The IoT access point** (the spare TP-Link Wi-Fi router) is one more. It
+  holds its mode and radio settings, backed up by no one, and the router holds
+  the IoT network, its port membership and its three rules. docs/09-iot.md is
+  the procedure, §6 the switch's profiles, §10 the proof and §12 the re-checks.
 - **Cloudflare** holds `WG_HOST`'s record, DNS-only and never proxied, with no
   address record under `DOMAIN`, and the two scoped tokens, one for DNS-01 and
   one for the DDNS updater (docs/01-install.md, Post-install).

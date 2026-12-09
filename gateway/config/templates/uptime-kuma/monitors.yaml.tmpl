@@ -333,6 +333,15 @@ monitors:
     profile: watch
     url: http://${VM_APPS_HOST}:8086/
     routers: [changedetection]
+  omada:
+    name: Omada controller
+    group: apps
+    profile: omada
+    url: https://${VM_APPS_HOST}:8043/api/info
+    # The controller serves a certificate it makes for itself, as Traefik's
+    # insecure transport to it accepts.
+    ignore_tls: true
+    routers: [omada]
 
   # end block
   # block requires: VM_PERSONAL_HOST

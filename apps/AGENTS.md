@@ -13,14 +13,17 @@ the sibling it is modelled on, and of the gateway's, which both serve.
 The household's utilities for one Proxmox VM on the LAN, behind the Raspberry
 Pi that runs gateway/. The Pi terminates TLS, authenticates and
 routes. This VM runs SearXNG, BentoPDF, IT-Tools and CyberChef, and,
-optionally, PrivateBin, ConvertX and changedetection.io.
+optionally, PrivateBin, ConvertX, changedetection.io and the Omada
+controller for the access point and the switch.
 
 The gateway's design assumes three things about the VM that only the VM can
 enforce. It answers the Pi and nothing else, since most of these apps have no
-sign-in of their own and forward authentication is then the only lock. No
-container reaches another, since nothing here talks to anything but the Pi,
-the web or nothing. Only the two services that fetch from the web reach
-anything beyond the VM, and then the web alone. Each is enforced by the VM's
+sign-in of their own and forward authentication is then the only lock. The
+Omada controller's devices, at its own ports alone, are the one exception.
+No container reaches another, since nothing here talks to anything but the
+Pi, the web or nothing. Only the services that fetch from the web, SearXNG,
+changedetection.io and the controller, reach anything beyond the VM, and
+then the web alone. Each is enforced by the VM's
 own firewall, in two tables: the VM's own, and one inside the network
 namespace of the account the stack runs as, where its bridges are. Proxmox's
 firewall around the VM enforces the first again, and the third where it keeps
@@ -34,15 +37,19 @@ stack has not run whole under Podman (section 7, items 17 and 30).
 ## 2. Architecture
 
 ```
-Pi (PI_LAN_IP) ──► VM_APPS_HOST:8080-8086 ──► table inet apps, input
-                                                │ from @pi to a published port: accept
+Pi (PI_LAN_IP) ──► VM_APPS_HOST:8080-8086, 8043─┐
+OMADA_DEVICES ──► VM_APPS_HOST:8043-8044 and    │
+                  29810-29817 ──────────────────┤
+                                                ▼ table inet apps, input
+                                                │ from @pi to a port it routes to: accept
+                                                │ from @omada to the controller's: accept
                                                 │ anything else from LAN_IF: drop
                                                 ▼ the account's relay, into its namespace,
                                                   where table inet apps_netns decides
                      ┌──────────────────────────┴──────────────────────────┐
                      ▼                                                     ▼
                apps_direct                                           apps_ingress
-               searxng changedetection                               bentopdf it-tools cyberchef
+               searxng changedetection omada                         bentopdf it-tools cyberchef
                                                                      privatebin convertx
                      │       ✗ no container reaches another: within        │
                      │         each bridge, between the two, and           │
@@ -81,14 +88,15 @@ VM's forward chain.
    link-local or reserved. So does one inside `APPS_CONTAINER_RANGE` or
    `ADMIN_SUBNET`, the Pi's own or one of `DNS_SERVERS`.
 2. **A published port is the account's relay, admitted in `input` from the
-   Pi alone.** Each is the account's own listener on `VM_APPS_HOST`, which
+   Pi alone, the Omada controller's from `OMADA_DEVICES` too.** Each is the account's own listener on `VM_APPS_HOST`, which
    relays it into its container inside the account's namespace, so the VM
    forwards nothing, and its forward chain drops everything. This is the
    rootless form of the gateway's invariant 11: on a rootful host the port
    is DNAT'd and filtered in `forward`. `validate.sh` walks the rendered
    tables (section 5) and fails any flow from `LAN_IF`, TCP, UDP, ICMP or
    another protocol, that reaches a published port from any address but the
-   Pi's, and any the VM would route.
+   Pi's, or one of the controller's from any but the Pi's and its devices',
+   and any the VM would route.
 3. **No container reaches another.** Both networks are declared with icc
    `false` in `APPS_NETWORKS`, which Podman has no option for, so the
    namespace's table drops what enters and leaves each bridge, and both
@@ -108,8 +116,8 @@ VM's forward chain.
    true exempt within itself alone. `smoke.sh` fails a network on another
    bridge, the sysctl at anything but 1 inside the namespace, and any
    container address that a probe on any network opens.
-4. **Only SearXNG and changedetection.io reach beyond the VM, and then the
-   web alone.** `apps_direct` may send DNS to `DNS_SERVERS`, and TCP 80 and
+4. **Only SearXNG, changedetection.io and the Omada controller reach beyond
+   the VM, and then the web alone.** `apps_direct` may send DNS to `DNS_SERVERS`, and TCP 80 and
    443 and UDP 443 to addresses outside the private set. `apps_ingress` may
    send nothing. `validate.sh` fails any other service on `apps_direct`
    (`EGRESS` in its invariants), and walks the rendered table, holding each
@@ -135,9 +143,10 @@ VM's forward chain.
 6. **The Pi is admitted before the relay.** The account's relay takes each
    connection to a published port, so its container sees the relay's
    address, never the Pi's, and only the VM's input chain sees who asked.
-   So the one accept there names `PI_LAN_IP`, and nothing inside the
+   So the accept there names `PI_LAN_IP`, and nothing inside the
    namespace may stand in for it: an accept there keyed on a source address
-   would match every connection the relay makes.
+   would match every connection the relay makes. The controller's devices
+   are admitted there the same way, by the `@omada` set.
 7. **Every service is read-only, runs as a numeric account and group other
    than root's, drops every capability and adds none**, with
    `no-new-privileges`, a restart policy, `container_name: apps-<service>`,
@@ -229,21 +238,24 @@ The contract, all of it:
   the short form its `validate.sh` reads in `stacks/*.yaml`
   (`- ${VM_APPS_HOST:?...}:HOST:CONTAINER`): 8080 SearXNG, 8081 BentoPDF,
   8082 IT-Tools, 8083 CyberChef, 8084 PrivateBin, 8085 ConvertX, 8086
-  changedetection.io. A port written any other way reads there as one this
-  VM does not publish. This repository's `validate.sh` fails one before the
-  gateway does.
+  changedetection.io, 8043 the Omada controller. A port written any other
+  way reads there as one this VM does not publish. This repository's
+  `validate.sh` fails one before the gateway does. The controller's other
+  ports, 8044, 29810/udp and 29811 to 29817, are its devices' alone, and
+  the gateway's `validate.sh` holds its own copy of them to these.
 - Each Compose service name here is the gateway's router, service and Uptime
   Kuma monitor key, and each health path its Traefik health check and
   monitor ask is what the service's healthcheck asks, at the published port:
-  `/healthz` for SearXNG, `/healthcheck` for ConvertX, `/` for the rest. A
-  monitor waits for its profile in `APPS_PROFILES`. The gateway's
-  `validate.sh` compares the keys, paths, ports and profiles, and fails a
-  monitor whose port belongs to another service.
+  `/healthz` for SearXNG, `/healthcheck` for ConvertX, `/api/info` over
+  HTTPS for the Omada controller, `/` for the rest. A monitor waits for its
+  profile in `APPS_PROFILES`. The gateway's `validate.sh` compares the keys,
+  paths, schemes, ports and profiles, and fails a monitor whose port belongs
+  to another service.
 - SearXNG's `SEARXNG_BASE_URL` and changedetection.io's `BASE_URL` name
   `search.${DOMAIN}` and `watch.${DOMAIN}`, the gateway's routes to them.
   Its `validate.sh` checks each app's own address against its route.
-- Every route is on `chain-household`: headers, `lan-only`, compress and
-  Authentik forward auth, with no rate limit. IT-Tools' is on
+- Every route but the Omada controller's is on `chain-household`: headers,
+  `lan-only`, compress and Authentik forward auth, with no rate limit. IT-Tools' is on
   `chain-household-sameorigin`, the same with `X-Frame-Options: SAMEORIGIN`
   for `DENY`, so its subnet calculator may frame a page of its own. Each has
   a forward-auth provider and application of its own in the gateway's
@@ -251,6 +263,11 @@ The contract, all of it:
   `tools`, `chef`, `paste`, `convert` and `watch`, each bound to no group,
   so anyone who can sign in passes, with the second factor the gateway's
   Authentik requires on every login. No OpenID client returns to this VM.
+- The Omada controller's route is on `chain-admin`: headers, `admin-only`,
+  compress and Authentik forward auth. Its application, slug `omada`, is
+  bound to `gateway-admins`. Traefik reaches it over HTTPS, trusting the
+  certificate the controller makes for itself, as it reaches Proxmox's
+  interface.
 - The `searxng` router writes no access log
   (`observability.accessLogs: false`), since every search is in its URL (the
   gateway's docs/decisions.md).
@@ -273,7 +290,7 @@ The contract, all of it:
   drops this VM at the Pi's sshd and wg-easy's API.
 - The gateway's Homepage shows one tile for this VM, SearXNG's, under
   Servers, asking what its monitor asks, `:8080/healthz`: SearXNG runs under
-  no profile, so its status is the VM's.
+  no profile, so its status is the VM's. The controller has no tile.
 
 ---
 

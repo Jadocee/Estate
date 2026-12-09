@@ -20,14 +20,16 @@ load_env() {
 }
 
 # Every substitution goes through scripts/render.sh, so firewall.sh and
-# validate.sh cannot drift apart on what a variable means. APPS_PORTS, the
-# ports the firewall admits the Pi to, comes from the stacks themselves.
+# validate.sh cannot drift apart on what a variable means. The ports the
+# firewall admits the Pi and the Omada devices to come from the stacks
+# themselves.
 render_trees() {
-  local root="${1:?}" out="${2:?}" ports
+  local root="${1:?}" out="${2:?}" ports pi omada omada_udp
   shift 2
   ports="$(published_ports)" || return 1
-  RENDER_SRC="${root}/config/templates" RENDER_OUT="${out}" RENDER_TREES="$*" APPS_PORTS="${ports}" \
-    sh "${root}/scripts/render.sh"
+  { IFS= read -r pi; IFS= read -r omada; IFS= read -r omada_udp; } <<< "${ports}"
+  RENDER_SRC="${root}/config/templates" RENDER_OUT="${out}" RENDER_TREES="$*" APPS_PORTS="${pi}" \
+    OMADA_PORTS="${omada}" OMADA_UDP_PORTS="${omada_udp}" sh "${root}/scripts/render.sh"
 }
 
 # The stacks run rootless, as the account PUID names, in its own session:
@@ -46,17 +48,30 @@ source "${ROOT}/../tools/podman.sh" 2>/dev/null || {
   exit 1
 }
 
-# The TCP ports the stacks publish, comma-separated, from the model with
-# COMPOSE_PROFILES as .env has it. Rootless Podman's published ports are the
-# account's own listeners, so the Pi meets them in the input chain, and the
-# firewall admits it to these and to nothing else.
+# The ports the stacks publish, from the model with COMPOSE_PROFILES as .env
+# has it, as three comma-separated lines. Rootless Podman's published ports
+# are the account's own listeners, so each source meets them in the input
+# chain, and the firewall admits it to these and to nothing else. First, the
+# TCP ports the Pi reaches: every one but the Omada controller's, its
+# interface on 8043 aside. Then the controller's TCP ports and its UDP ones,
+# which OMADA_DEVICES reaches (stacks/omada.yaml). Either of those is empty
+# while the omada profile is off.
 published_ports() {
   python3 -I "${STACK_TOOLS}/quadlet.py" config "${ROOT}" --format json | python3 -I -c '
 import json, sys
 m = json.load(sys.stdin)
-ports = sorted({int(p["published"]) for s in m["services"].values() for p in s.get("ports") or []
-                if p.get("protocol", "tcp") == "tcp" and p.get("published")})
-print(", ".join(map(str, ports)))'
+pi, omada, omada_udp = set(), set(), set()
+for name, s in m["services"].items():
+    for p in s.get("ports") or []:
+        if not p.get("published"):
+            continue
+        port, tcp = int(p["published"]), p.get("protocol", "tcp") == "tcp"
+        if name == "omada":
+            (omada if tcp else omada_udp).add(port)
+        if tcp and (name != "omada" or int(p["target"]) == 8043):
+            pi.add(port)
+for ports in (pi, omada, omada_udp):
+    print(", ".join(map(str, sorted(ports))))'
 }
 
 # Every declared network below lies inside this range, and nothing on the LAN
@@ -74,8 +89,10 @@ APPS_CONTAINER_RANGE=172.27.0.0/16
 # on 53. Their rules live here alone, so validate.sh, which fails each line
 # printed, and firewall.sh and proxmox-firewall.sh, which refuse to render
 # while there is one, cannot drift apart. Reads the environment load_env
-# exported. Prints nothing when all four hold. The media VM's has a fifth,
-# the VPN's endpoint port, which nothing here has.
+# exported. Prints nothing when all four hold, and OMADA_DEVICES with them
+# while the omada profile is on: the Omada devices' own LAN addresses, each
+# one admitted to the controller's ports and to nothing else. The media VM's
+# has another, the VPN's endpoint port, which nothing here has.
 firewall_values() {
   APPS_CONTAINER_RANGE="${APPS_CONTAINER_RANGE}" python3 - <<'FWPY'
 import ipaddress, os, re
@@ -96,6 +113,14 @@ def address(name, value, shown):
 if not re.fullmatch(r"[A-Za-z0-9_.-]{1,15}", env.get("LAN_IF", "")):
     out.append(f"LAN_IF={env.get('LAN_IF', '')!r} is not an interface name")
 address("PI_LAN_IP", env.get("PI_LAN_IP", ""), f"PI_LAN_IP={env.get('PI_LAN_IP', '')!r}")
+if "omada" in [p.strip() for p in env.get("COMPOSE_PROFILES", "").split(",")]:
+    devices = [d.strip() for d in env.get("OMADA_DEVICES", "").split(",") if d.strip()]
+    if not devices:
+        out.append("OMADA_DEVICES is empty while the omada profile is on: no device could reach the controller")
+    for d in devices:
+        address("OMADA_DEVICES", d, f"OMADA_DEVICES entry {d!r}")
+        if d in (env.get("PI_LAN_IP"), env.get("VM_APPS_HOST")):
+            out.append(f"OMADA_DEVICES names {d}, the Pi's or this VM's own address, not an Omada device's")
 for s in env.get("DNS_SERVERS", "").split(","):
     address("DNS_SERVERS", s.strip(), f"DNS_SERVERS entry {s!r}")
 try:
@@ -119,11 +144,14 @@ FWPY
 # no accept at all. The grants are the media VM's, so the gateway's view of
 # a VM is the same for every one: nothing here signs in to Authentik, but the
 # Pi's 443 is the control smoke.sh opens beside its canary on the Pi's 80,
-# and 3128 is the Squid the host fetches its packages through. Reads the
-# environment load_env exported, once firewall_values passed. Prints the
-# reason and fails on a value it cannot use.
+# and 3128 is the Squid the host fetches its packages through. While the
+# omada profile is on, OMADA_DEVICES reaches the controller's ports as well.
+# Reads the environment load_env exported, once firewall_values passed.
+# Prints the reason and fails on a value it cannot use.
 proxmox_firewall() {
-  python3 - <<'PVEFW'
+  local ports
+  ports="$(published_ports)" || return 1
+  PORTS="${ports}" python3 - <<'PVEFW'
 import ipaddress, os, sys
 env = os.environ
 try:
@@ -154,6 +182,22 @@ lines = ["[OPTIONS]", "enable: 1", "dhcp: 0", "ipfilter: 1", "macfilter: 1", "nd
          f"OUT ACCEPT -dest {dns} -p tcp -dport 53 # DNS",
          f"OUT ACCEPT -dest {pi} -p tcp -dport 443 # Traefik, the control beside smoke.sh's canary on 80",
          f"OUT ACCEPT -dest {pi} -p tcp -dport 3128 # Squid, which refuses every destination at home"]
+# Proxmox takes a list of ports and a:b ranges, so runs are joined to keep
+# each rule short.
+def runs(text):
+    ports, out = sorted(int(p) for p in text.replace(" ", "").split(",") if p), []
+    for p in ports:
+        if out and out[-1][1] == p - 1:
+            out[-1][1] = p
+        else:
+            out.append([p, p])
+    return ",".join(str(a) if a == b else f"{a}:{b}" for a, b in out)
+_, omada_tcp, omada_udp = (env["PORTS"].splitlines() + ["", "", ""])[:3]
+devices = [d.strip() for d in env.get("OMADA_DEVICES", "").split(",") if d.strip()]
+if devices and omada_tcp:
+    lines.append(f"IN ACCEPT -source {','.join(devices)} -p tcp -dport {runs(omada_tcp)} # the Omada devices")
+if devices and omada_udp:
+    lines.append(f"IN ACCEPT -source {','.join(devices)} -p udp -dport {runs(omada_udp)} # the Omada devices' discovery")
 chunks = [public[i:i + 10] for i in range(0, len(public), 10)]
 for n, chunk in enumerate(chunks, 1):
     lines.append(f"OUT ACCEPT -dest {','.join(map(str, chunk))} # the internet, {n} of {len(chunks)}")
@@ -235,14 +279,15 @@ APPS_NETWORKS=(
 # in COMPOSE_PROFILES, where a typo starts nothing and says nothing, and holds
 # the invariants to the model with all of these on.
 # shellcheck disable=SC2034  # read by validate.sh
-KNOWN_PROFILES="paste convert watch"
+KNOWN_PROFILES="paste convert watch omada"
 
 # The trees every container expects to find. Podman refuses a bind-mount
 # source that does not exist, so host-prep.sh makes each, the account's.
-# SearXNG and the three static tools keep nothing, so they have none.
+# SearXNG and the three static tools keep nothing, so they have none. The
+# Omada controller's tree holds two, its data and its logs.
 apps_dirs() {
   local app
-  for app in privatebin convertx changedetection; do
+  for app in privatebin convertx changedetection omada omada/data omada/logs; do
     printf '%s\n' "${CONFIG_ROOT}/${app}"
   done
 }
