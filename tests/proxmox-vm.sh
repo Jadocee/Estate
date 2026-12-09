@@ -165,7 +165,7 @@ expect "... and the Ed25519 one, without its from= option" has "${keys}" "ssh-ed
 expect "... but not the RSA key of 2048 bits" lacks "${keys}" "${weak}"
 expect "... nor the host's own key" lacks "${keys}" "${own}"
 hash_of() { q "${ud}" "$1"; }
-matches() { local salt; salt="$(cut -d'$' -f3 <<<"$2")"; [[ "$(printf '%s\n' "$1" | openssl passwd -6 -salt "${salt}" -stdin)" == "$2" ]]; }
+matches() { local salt; salt="$(cut -d'$' -f3 <<<"$2")"; [[ -n "${salt}" && "$(printf '%s\n' "$1" | openssl passwd -6 -salt "${salt}" -stdin)" == "$2" ]]; }
 expect "alex's hash is of the password shown" matches "${op_pw}" "$(hash_of 'd["users"][0]["hashed_passwd"]')"
 expect "root's hash is of the other" matches "${root_pw}" "$(hash_of 'd["chpasswd"]["users"][0]["password"]')"
 expect "passwords off for SSH, root's keys off" test "$(q "${ud}" '(d["ssh_pwauth"], d["disable_root"])')" = "(False, True)"
@@ -613,6 +613,15 @@ root_pw="$(awk '/password, for the console alone:/ {print $NF}' <<<"${out}")"
 port="$(cat "${FAKE}/100.port")"
 awk -v p="[127.0.0.1]:${port}" '/for known_hosts:/ {k = 1; next} k && $2 ~ /^ssh-/ {print p, $2, $3; next} {k = 0}' <<<"${out}" >/tmp/known_hosts
 expect "the host keys printed, ML-DSA-44 and Ed25519" test "$(cut -d' ' -f2 /tmp/known_hosts | paste -sd ' ')" = "ssh-mldsa44-ed25519 ssh-ed25519"
+# The script returns once the VM is started again, before sshd listens, and
+# QEMU resets a connection the guest's network refuses.
+banner() { timeout 5 bash -c 'exec 3<>"/dev/tcp/127.0.0.1/$1" && head -c 4 <&3' _ "$1" 2>/dev/null; }
+start=${SECONDS}
+until [[ "$(banner "${port}")" == SSH- ]] || (( SECONDS - start >= 600 )); do sleep 5; done
+waited=$(( SECONDS - start ))
+echo "sshd answered ${waited} seconds after the script returned"
+out="$(tail -n 40 "${FAKE}/100.console" 2>/dev/null)"
+expect "sshd answering within ten minutes of the restart" test "${waited}" -lt 600
 
 section "6. the VM, as the operator finds it"
 out="$(vm_ssh 100 -v alex@127.0.0.1 echo in)"
@@ -638,7 +647,7 @@ out="$(printf '%s\n' "${op_pw}" | vm_ssh 100 alex@127.0.0.1 'sudo -S -p "" sh -c
 expect "sudo takes alex's password" grep -qE '^\$6\$' <<<"${out}"
 expect "root's password is the one shown" matches "${root_pw}" "$(grep -E '^\$6\$' <<<"${out}")"
 expect "sshd takes no password" grep -qix "passwordauthentication no" <<<"${out}"
-expect "no rule of cloud-init's in sudoers.d" lacks "${out}" "cloud-init-users"
+expect "no rule of cloud-init's in sudoers.d" bash -c 'grep -qx README <<<"$1" && ! grep -qF cloud-init-users <<<"$1"' _ "${out}"
 out="$(printf 'wrong\n' | vm_ssh 100 alex@127.0.0.1 'sudo -S -p "" true; echo "rc=$?"')"
 expect "sudo refuses a wrong password" has "${out}" "rc=1"
 out="$(timeout 30 ssh -p "${port}" -o BatchMode=yes -o PreferredAuthentications=password -o UserKnownHostsFile=/tmp/known_hosts \
