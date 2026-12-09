@@ -1157,6 +1157,23 @@ or with `t=` and `s=` in the query string, which Traefik's access log keeps and
 - With `t` dropped from the `/rest/` rule it failed, naming the `t=` line. With
   a brace missing from the program it failed, saying Vector refused it.
 
+### The access log's rotation under logrotate's unit (2026-12-09)
+
+In the sandbox's gateway, Debian 13 under systemd with logrotate 3.22.0, after
+`./scripts/setup.sh --reload --only schedule` wrote
+`/etc/logrotate.d/gateway-traefik`. The state file was set to show
+`access.log` last rotated on 1 December, and `systemctl start logrotate.service`
+ran the rotation as the timer does, with the unit's `MemoryDenyWriteExecute` and
+`RestrictNamespaces` both on.
+
+- The unit finished with `Result=success`. The postrotate's `podman inspect`
+  and `podman kill --signal=USR1 gw-traefik` both ran, and the journal held no
+  `gateway-logrotate` line.
+- `access.log` became `access.log.1` on the same inode, with its 26 lines.
+  Traefik wrote the next request to the new `access.log` within the second.
+- Not run: the Pi, or a rotation while Podman was wedged, which
+  docs/failure-modes.md covers.
+
 ## The services
 
 ### AdGuard Home v1.0.2 (2026-12-07)

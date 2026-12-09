@@ -5,7 +5,7 @@ The gaps still open on the Pi. Each keeps its number, so a reference such as
 and what closed it is described where it now lives: a decision in
 docs/decisions.md, a check in the scripts or a run in docs/records.md. The
 closed gaps are in this page's history up to commit 6e0eafe. A new gap takes the
-next number, 56.
+next number, 57.
 
 ### 2. IPv6 can come back on at the router unseen
 
@@ -37,7 +37,7 @@ against the size and SHA-256 the push recorded. Two things stay open:
   restore treat every value a backup supplies as data, so a forged one fails
   them rather than running anything.
 
-### 8. AppSec's one runner and logrotate's own unit have not been tested
+### 8. AppSec's one runner and Unbound's whole configuration have not been tested
 
 - AppSec runs one routine, as `routines` is unset in `acquis.yaml`
   (`pkg/acquisition/modules/appsec/config.go` at v1.8.1). Whether a DMZ host can
@@ -49,9 +49,6 @@ against the size and SHA-256 the push recorded. Two things stay open:
   virtual patch matches. `cscli alerts list` must then show its `appsec` alert.
   If it does not, set `routines` in `acquis.yaml` and repeat. Then remove the
   ban the test gives the DMZ host, with `cscli decisions delete --ip`.
-- The rotation's postrotate, which asks Podman to signal Traefik, has not run
-  under the logrotate unit's `MemoryDenyWriteExecute` and `RestrictNamespaces`.
-  docs/failure-modes.md gives what the journal shows if it fails.
 - Unbound is checked only as far as its own `unbound-checkconf` goes.
 
 ### 9. A ban on the `forward` hook is read, not exercised
