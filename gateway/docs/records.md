@@ -313,6 +313,12 @@ which another apt held. Raspberry Pi's 2025.1+rpt1 binds the same key,
   than an hour, naming its command and what to look at. In the container, with
   the limit lowered to 5 seconds, a holder of 1 second was waited for and one
   of 8 seconds was refused at once.
+- Killing that upgrade leaves packages unpacked or half configured, which apt
+  will not build on. In Debian 13's container, with `hello` unpacked by
+  `dpkg --unpack` and not configured, `--check` failed it by name and the step
+  refused, printing `dpkg --configure -a` and `apt full-upgrade`, and wrote no
+  source. `--sources` still ran. After `dpkg --configure -a`, `--check` no
+  longer named it.
 - Not run: on a Pi.
 
 ### The env step's questions (2026-12-09)

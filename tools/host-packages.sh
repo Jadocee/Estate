@@ -334,6 +334,12 @@ STUCK
   echo "apt's lock is free after ${waited} seconds."
 }
 
+# The packages dpkg left unpacked or half configured, as an install or an
+# upgrade stopped part way leaves them.
+dpkg_unfinished() {
+  dpkg --audit 2>/dev/null | sed -n 's/^ \([^ ]\+\).*/\1/p' | sort -u | paste -sd ' '
+}
+
 # Every other file that names the repository on a line not commented out.
 other_sources() {
   local f
@@ -466,6 +472,12 @@ if [[ "${mode}" == --check ]]; then
     exit 0
   fi
 
+  if [[ -z "$(apt_holder)" ]]; then
+    left="$(dpkg_unfinished)"
+    [[ -z "${left}" ]] ||
+      bad "dpkg left packages half done (${left}), as an install or upgrade stopped part way does: run sudo dpkg --configure -a, then sudo apt full-upgrade"
+  fi
+
   for src in "${vendors[@]}"; do
     source_def "${src}"
     if [[ ! -e "${KEYRING}" ]]; then
@@ -571,6 +583,23 @@ left="$(docker_left | paste -sd ' ')"
 if [[ "${mode}" == apply && -n "${left}" ]]; then
   echo "Docker's engine is installed (${left}). The estate runs on Podman alone and" >&2
   echo "installs on a clean Debian 13: install this host again from nothing." >&2
+  exit 1
+fi
+
+# Nothing is installed over an install or upgrade that stopped part way.
+if [[ "${mode}" == apply ]]; then
+  wait_for_apt || exit 1
+  left="$(dpkg_unfinished)"
+fi
+if [[ "${mode}" == apply && -n "${left}" ]]; then
+  cat >&2 <<UNFINISHED
+dpkg left these packages unpacked or half configured, as an install or an
+upgrade stopped part way leaves them: ${left}
+Nothing was installed. Finish what dpkg began, then bring the rest level:
+  sudo dpkg --configure -a
+  sudo apt full-upgrade
+Then run this again.
+UNFINISHED
   exit 1
 fi
 
