@@ -17,7 +17,7 @@ so it is never stale.
 | gateway | authentik-worker | `ghcr.io/goauthentik/server` | `2026.11.0` | `sha256:2621c13c611e` | always | gateway/stacks/identity.yaml:147 |
 | gateway | cloudflare-ddns | `docker.io/favonia/cloudflare-ddns` | `1.18.0` | `sha256:345b41895a88` | ddns | gateway/stacks/access.yaml:115 |
 | gateway | config-render | `docker.io/library/alpine` | `3.25` | `sha256:694479177966` | always | gateway/stacks/core.yaml:3 |
-| gateway | crowdsec | `docker.io/crowdsecurity/crowdsec` | `v1.8.2` | `sha256:65b74942f7e7` | always | gateway/stacks/security.yaml:3 |
+| gateway | crowdsec | `docker.io/crowdsecurity/crowdsec` | `v1.8.3` | `sha256:37c8e8120838` | always | gateway/stacks/security.yaml:3 |
 | gateway | dashboard-socket-proxy | `ghcr.io/tecnativa/docker-socket-proxy` | `v0.5.0` | `sha256:1f5038b54f06` | always | gateway/stacks/observability.yaml:354 |
 | gateway | docker-socket-proxy | `ghcr.io/tecnativa/docker-socket-proxy` | `v0.5.0` | `sha256:1f5038b54f06` | always | gateway/stacks/core.yaml:72 |
 | gateway | dozzle | `docker.io/amir20/dozzle` | `v11.6.1` | `sha256:9acf3d1fbaa7` | always | gateway/stacks/observability.yaml:3 |

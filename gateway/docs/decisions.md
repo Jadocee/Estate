@@ -4391,7 +4391,7 @@ but not apt's gpgv path.
 
 ### CrowdSec's pin (2026-10-30)
 
-CrowdSec is pinned at v1.8.2, by tag and digest.
+CrowdSec is pinned at v1.8.3, by tag and digest.
 
 **Why.** Every option this stack sets is unchanged in name, default and
 mechanism at the tag: the image's configuration, the `_busy_timeout=100000` DSN,
@@ -4409,8 +4409,11 @@ address, and delta pulls on `/v1/decisions/stream` are keyed on a per-bouncer
 cursor. The new settings stay at their defaults, which keep the earlier
 behaviour or bound what had no bound: a decision-stream page of 30000, no limit
 on concurrent streams and a queue of 256 alerts before the postoverflows, past
-which an alert is dropped and counted instead of stalling the pipeline. The
-latest run is in docs/records.md, under CrowdSec v1.8.2.
+which an alert is dropped and counted instead of stalling the pipeline. v1.8.3
+moved Go's profiler off the metrics port, `0.0.0.0:6060`, which Traefik reaches
+on `gw_security`, to loopback alone (`servePprof`, `cmd/crowdsec/pprof.go`), and
+carries `x/net` 0.63.0, past a denial of service in its HTML parser. The latest
+run is in docs/records.md, under CrowdSec v1.8.3.
 
 **What a naive change would break.** Take `make backup` before `make up` for a
 bump that migrates the schema, so a snapshot from before the migration exists
@@ -4431,7 +4434,7 @@ CrowdSec's remediation policy is the image's own `profiles.yaml`, frozen in
 alone, with `rsync --ignore-existing` (`docker_start.sh`). An image bump that
 changes them never reaches an existing install, and an edit inside the volume,
 or `cscli simulation enable`, stands with nothing here to see it.
-`profiles.yaml` and `simulation.yaml` are byte-identical from v1.6.4 to v1.8.2,
+`profiles.yaml` and `simulation.yaml` are byte-identical from v1.6.4 to v1.8.3,
 so no install has missed a change. Community-blocklist decisions carry the
 Central API's durations, and `make ban` defaults to 24 h.
 

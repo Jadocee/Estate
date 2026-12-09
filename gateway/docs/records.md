@@ -1117,6 +1117,27 @@ selfh.st's, through the same jsDelivr, and no tile here names an icon.
 - Renovate's two tiles, on 2026-11-20, drew from a summary of the fixture's.
 - Not run: on the Pi, or in Safari.
 
+### CrowdSec v1.8.3 (2026-12-09)
+
+The image at the pin under Podman 4.9.3, with the estate's environment,
+acquisition, whitelist and `start.sh`:
+
+- Over the configuration and data v1.8.2 had made, holding a ban, on a network
+  with no way out, the LAPI and AppSec answered within 12 seconds. `start.sh`
+  named the version host's failure and the hub branch it chose. The ban was
+  served, both bouncers' keys were taken and a wrong one refused with 403, and
+  AppSec answered a request without a key with 401. No process was left a
+  zombie.
+- v1.8.2 answered `/debug/pprof/` with 200 on its metrics port, `0.0.0.0:6060`,
+  which Traefik reaches on `gw_security`. v1.8.3 answered 404 there, and served
+  the profiler on loopback alone, on port 6092.
+- From empty, with the hub reachable and the Central API off, the LAPI was up
+  in 14 seconds and AppSec loaded 218 in-band rules, as v1.8.2 did. AppSec
+  refused `/.env` with 403 and passed `/` with 200. Fifteen missing paths from
+  a DMZ address in Traefik's JSON log earned a ban of four hours.
+- It took 49 MB of memory, and stopped in 1.2 s with exit 0.
+- Not run: the Central API, a console, `crowdsec-setup.sh` or a Pi.
+
 ### CrowdSec v1.8.2 (2026-12-02)
 
 Against a stand-in Central API, with the estate's acquisition, whitelist and

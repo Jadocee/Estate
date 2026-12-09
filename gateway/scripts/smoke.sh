@@ -1675,7 +1675,7 @@ fi
 # context, whose requests carry their query strings and the tokens in them,
 # nor bans by hand, the one below among them, and an allowlist holding the
 # engine whitelist's ranges and CROWDSEC_ALLOWLIST's. An enrolment turns both
-# options on unless told not to (cliconsole/console.go at v1.8.2). Its --check
+# options on unless told not to (cliconsole/console.go at v1.8.3). Its --check
 # says what differs, so the comparison is written once.
 cscheck="$("${ROOT}/scripts/crowdsec-setup.sh" --check 2>&1)"
 case $? in
