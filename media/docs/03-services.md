@@ -487,7 +487,7 @@ rewrite carries the plugin's links from Authentik accounts to Jellyfin users
 with it, because the plugin replaces a provider's configuration whole.
 Browsers sign in through Authentik, and television and phone apps by Quick
 Connect, approved from a signed-in browser. Seerr signs in through Jellyfin,
-by the same Quick Connect.
+by the same Quick Connect (docs/records.md).
 
 **Single-sign-on accounts** appear in Jellyfin as `sso-<username>`: the
 Authentik username, prefixed. The gateway's Authentik adds the prefix to the

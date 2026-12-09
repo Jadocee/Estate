@@ -470,8 +470,68 @@ release came from a copy, as the box has no internet.
   through this VM's firewall. A neighbour did not, nor did the Pi's 80 or
   another host's 443.
 
-Not run: Quick Connect, an account in neither group or a rotated secret on
-these releases, or any of it on this VM (docs/gaps.md, items 18 and 6).
+Quick Connect and an account in neither group ran on 2026-12-09 (below).
+Not run: a rotated secret on these releases, or any of it on this VM
+(docs/gaps.md, item 18).
+
+### Jellyfin, Seerr and the admin routes through Authentik (2026-12-09)
+
+Under Podman on the test host, not in a box: Authentik 2026.11.0 with the
+gateway's blueprints, its Postgres, and the gateway's rendered routes on
+Traefik 3.8.1 over TLS under the run's CA. Jellyfin on its pinned
+`12.4ubu2604` build and Seerr v3.5.2 ran with their stacks' flags. Chromium
+trusted the run's CA from a certificate store holding it alone, so no
+certificate error was set aside. Departures from a host:
+
+- CrowdSec's plugin was left out, its middleware a pass-through.
+- Jellyfin and Seerr shared one container's network, standing in for the
+  VM's address, with the names `jellyfin` and `seerr` its own.
+- Neither was given the test host's proxy, and Jellyfin trusted the run's
+  CA beside its image's own.
+- Their health checks were run by hand, as the test host has no systemd.
+  So `jellyfin-sso.sh`'s first run installed the plugin, then could not
+  restart Jellyfin's unit. Jellyfin was restarted by hand and the step run
+  again.
+- `firstrun.sh` ran with the `requests` profile alone.
+- For the admin routes, the test host's address took `ADMIN_PEERS`'s place
+  in Traefik's rendered `admin-only`, and a stand-in at Sonarr's port
+  answered with the headers it was sent.
+
+What it showed:
+
+- `jellyfin-sso.sh` found the pinned plugin, set the provider, the button
+  and Quick Connect, and read Authentik's discovery document through the
+  gateway. `--check` then changed nothing.
+- `firstrun.sh` completed Seerr's setup as Jellyfin's administrator, with
+  Movies and Shows, and adopted `SEERR_API_KEY`. A second run changed
+  nothing.
+- In Chromium, quinn, a member of `jellyfin-users`, pressed "Sign in with
+  Authentik" on Jellyfin's login page. Authentik asked for a password and
+  TOTP code, then offered a passkey, which was put off. Jellyfin opened at
+  its home as `sso-quinn`, not an administrator.
+- In a second browser, Seerr's login offered Quick Connect and showed a
+  six-digit code. Entered on Jellyfin's Quick Connect page in quinn's
+  session, it was authorised, and Seerr signed in as `sso-quinn`, a
+  Jellyfin user with the request permission alone. It did so again for the
+  account Seerr then held.
+- olly, in no group, met Authentik's "Permission denied", and Jellyfin
+  made no account: it held `admin` and `sso-quinn` alone.
+- Seerr's backdrops, the posters its pages load from TMDB and its check of
+  GitHub for a newer release failed, the test network refusing them. Its
+  proxy of quinn's avatar failed too, as the account has no picture.
+- With Jellyfin replaced and back, the gateway answered 503 for it until
+  its 30-second health check saw it again.
+- At `sonarr.${DOMAIN}`, the embedded outpost sent sam, a member of
+  `gateway-admins`, to Authentik, which asked for a password and TOTP code.
+  Back at Sonarr's address, the stand-in was given sam's username, name,
+  email, groups and JWT, from the provider Sonarr and the outpost at
+  2026.11.0. quinn met Authentik's "Permission denied", and nothing reached
+  the stand-in. With `admin-only` as rendered, the route answered 403 before
+  Authentik.
+
+Not run: any of it on the VM, through CrowdSec's plugin or the VM's
+firewall, a sign-in by passkey, a television's app and the real apps behind
+the admin routes.
 
 ### Jellyfin's plugins (2026-10-23)
 

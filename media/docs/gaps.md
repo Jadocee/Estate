@@ -18,16 +18,6 @@ the real FFmpeg for all twelve names, and the tone-mapping filter's options
 were checked against it (docs/records.md). The card's own answers are first
 seen on the VM, by `make transcode` there.
 
-### 6. Seerr's Quick Connect has not run from a session Authentik opened
-
-The plugin's sign-in has run over TLS to the pinned Authentik, through the
-gateway's routes under the run's CA, with the plugin's three "(Insecure)"
-switches off (docs/records.md). In the house the plugin reaches
-`https://auth.${DOMAIN}` under the gateway's certificate, which
-`jellyfin-sso.sh --check` proves on every smoke run. Seerr's Quick Connect
-sign-in ran against Jellyfin directly, approved from a session signed in by
-password rather than through Authentik.
-
 ### 7. Intro Skipper's detection has not run on real episodes
 
 The test library held none. Its install, its load, its scheduled tasks and
@@ -103,7 +93,8 @@ and the test host's issuer address. The gateway's failover to qBittorrent's
 page ran too (docs/records.md). Behind the gateway, a stand-in answered as
 Authentik's outpost. Not run:
 
-- the real outpost's forward auth before qui
+- qui behind the real outpost, whose forward auth has run before Sonarr's
+  route with a stand-in in Sonarr's place (docs/records.md)
 - its sign-in through the gateway's TLS in a real browser, under Let's
   Encrypt's certificate
 - qui reaching Authentik through this VM's firewall exception
