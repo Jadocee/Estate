@@ -253,7 +253,7 @@ print(key if re.fullmatch(r"qbt_[A-Za-z0-9]{28}", key) else "")')" || return 1
 
   # Postgres takes its password once, at initdb. A new one would not open the
   # database the old one created.
-  for pair in jellystat-db:JELLYSTAT_DB_PASSWORD dispatcharr/db:DISPATCHARR_DB_PASSWORD; do
+  for pair in jellystat-db:JELLYSTAT_DB_PASSWORD dispatcharr-db:DISPATCHARR_DB_PASSWORD; do
     app="${pair%%:*}" key="${pair#*:}"
     [[ -z "${!key:-}" ]] || continue
     held="$(state '[ -n "$(ls -A "$1" 2>/dev/null)" ]' "${CONFIG_ROOT}/${app}")" || return 1
@@ -302,6 +302,9 @@ print(key if re.fullmatch(r"qbt_[A-Za-z0-9]{28}", key) else "")')" || return 1
   # none: one that exists is left alone. Its name is admin.
   [[ -n "${ARR_USER:-}" ]] || { put ARR_USER admin; echo "set ARR_USER to admin"; }
   [[ -n "${ARR_PASSWORD:-}" ]] || { put ARR_PASSWORD "$(gen 24)"; echo "generated ARR_PASSWORD"; }
+  # Dispatcharr's cache keeps nothing across a restart, so a new password
+  # costs nothing.
+  [[ -n "${DISPATCHARR_REDIS_PASSWORD:-}" ]] || { put DISPATCHARR_REDIS_PASSWORD "$(gen 32)"; echo "generated DISPATCHARR_REDIS_PASSWORD"; }
   # Only the first passwords of Jellystat's and Dispatcharr's accounts, which
   # firstrun.sh makes: one that exists is left alone. Janitorr's is given
   # again by the jellyfin step wherever Jellyfin refuses it, and travels in
@@ -444,6 +447,10 @@ step_stack() {
   as_root ./scripts/qui-account.sh
   as_root ./scripts/autobrr-account.sh
   as_root ./scripts/aurral.sh --onboard
+  # Dispatcharr's Postgres starts only once its directory exists, which this
+  # makes, the all-in-one image's database carried into it first
+  # (scripts/dispatcharr-db.sh).
+  as_root ./scripts/dispatcharr-db.sh
   # The units, rendered from the stacks and .env: those of services
   # COMPOSE_PROFILES no longer enables stopped and removed, the rest started,
   # each restarted whose unit or environment changed, or that started before

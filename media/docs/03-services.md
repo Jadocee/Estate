@@ -31,6 +31,9 @@
 | Decluttarr | `media-decluttarr` | none | none | none |
 | Janitorr | `media-janitorr` | none | none | all of it, at `/data` |
 | Jellystat's Postgres | `media-jellystat-db` | none | none, `media_db` only | none |
+| Dispatcharr's Celery | `media-dispatcharr-celery` | none | tunnel | `recordings/`, at `/data/recordings` |
+| Dispatcharr's Postgres | `media-dispatcharr-db` | 5432, loopback only | tunnel | none |
+| Dispatcharr's Valkey | `media-dispatcharr-cache` | 6379, loopback only | tunnel | none |
 | config-render | `media-config-render` | none | no network at all | none |
 | the agent's socket proxy | `media-dozzle-socket-proxy` | none | no network at all | none |
 
@@ -400,6 +403,16 @@ first, so the `firstrun` step makes `DISPATCHARR_USER` with
 `DISPATCHARR_PASSWORD`. One that exists is left alone, its password with it.
 Dispatcharr takes three sign-ins a minute from one address, so a rerun that
 finds the limit reached waits once for it.
+
+Dispatcharr runs in upstream's modular mode, four containers in the
+namespace: its web, its Celery workers from the same image, its own
+Postgres, which `config/static/postgres/start.sh` sizes to the VM, and a
+Valkey that keeps nothing on disk. Each server asks a password on the
+namespace's loopback, and the post-rules keep both off `media_apps`.
+`scripts/dispatcharr-db.sh` makes Postgres's directory, and on a VM that
+ran the all-in-one image it first carries that image's database across, as
+`make dispatcharr-db` explains (docs/decisions.md, Dispatcharr in modular
+mode, its Postgres its own).
 
 **Profilarr** is pinned at V1. V2 is published, and its own README calls it
 a closed beta not ready for production. It manages Sonarr's and Radarr's

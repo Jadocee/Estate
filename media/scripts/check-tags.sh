@@ -95,7 +95,9 @@ WITH = {
     "ghcr.io/haveagitgat/tdarr": "move the media-tdarr tag in stacks/automation.yaml with it, and fetch in"
                                  " images/tdarr/Dockerfile the Monaco release its page asks for",
     "ghcr.io/linuxserver/bazarr": "move the media-bazarr tag in stacks/vpn.yaml with it",
-    "ghcr.io/dispatcharr/dispatcharr": "move the media-dispatcharr tag in stacks/vpn.yaml with it",
+    "ghcr.io/dispatcharr/dispatcharr": "move both of its pins in stacks/vpn.yaml together, and read docker/entrypoint.celery.sh"
+                                       " and docker/uwsgi.modular.ini at the new tag for a change to what"
+                                       " stacks/vpn.yaml gives them",
     "ghcr.io/flaresolverr/flaresolverr": "move the media-flaresolverr tag in stacks/vpn.yaml with it",
     "ghcr.io/lklynet/aurral": "move the media-aurral tag in stacks/library.yaml with it, and read the notes of"
                               " the release for a change to the settings, the onboarding or the Lidarr plugin API"

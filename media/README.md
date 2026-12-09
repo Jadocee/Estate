@@ -61,7 +61,7 @@ flowchart LR
     subgraph NS["gluetun's namespace"]
       direction TB
       GLU["gluetun"]
-      MEMBERS["qbittorrent, sabnzbd, slskd,<br/>prowlarr, flaresolverr, sonarr,<br/>radarr, lidarr, bookshelf, bazarr,<br/>autobrr, dispatcharr:<br/>no interface of their own"]
+      MEMBERS["qbittorrent, sabnzbd, slskd,<br/>prowlarr, flaresolverr, sonarr,<br/>radarr, lidarr, bookshelf, bazarr,<br/>autobrr, dispatcharr and its<br/>celery, db and cache:<br/>no interface of their own"]
       MEMBERS -->|"share its interfaces"| GLU
     end
 
@@ -208,7 +208,7 @@ config/
   static/qui/             qui's configuration file, read-only
   static/socket-proxy/    what Dozzle's agent may ask of Podman
   templates/              rendered by scripts/render.sh from .env
-images/                   the images built here: Bazarr, Dispatcharr, FlareSolverr, Homarr and Tdarr
+images/                   the images built here: Aurral, Bazarr, FlareSolverr, Homarr and Tdarr
 scripts/                  setup.sh owns the install order, and each script says what it does
 docs/
   01-proxmox.md           the VM: disks, storage, GPU passthrough and backups

@@ -30,27 +30,31 @@ so it is never stale.
 | gateway | wg-easy | `ghcr.io/wg-easy/wg-easy` | `15.5.0` | `sha256:071f79a639e9` | always | gateway/stacks/access.yaml:13 |
 | standby | adguardhome | `docker.io/adguard/adguardhome` | `v1.0.2` | `sha256:bf07bd1fcdc4` | always | standby/compose.yaml:43 |
 | standby | unbound | `docker.io/klutchell/unbound` | `1.26.2` | `sha256:8443262fa41f` | always | standby/compose.yaml:11 |
-| media | autobrr | `ghcr.io/autobrr/autobrr` | `v1.92.0` | `sha256:31e3bddf14c9` | autobrr | media/stacks/vpn.yaml:431 |
-| media | bookshelf | `ghcr.io/pennydreadful/bookshelf` | `softcover-v0.4.21.182` | `sha256:23defe59522d` | books | media/stacks/vpn.yaml:384 |
+| media | autobrr | `ghcr.io/autobrr/autobrr` | `v1.92.0` | `sha256:31e3bddf14c9` | autobrr | media/stacks/vpn.yaml:446 |
+| media | bookshelf | `ghcr.io/pennydreadful/bookshelf` | `softcover-v0.4.21.182` | `sha256:23defe59522d` | books | media/stacks/vpn.yaml:399 |
 | media | config-render | `docker.io/library/alpine` | `3.25.0` | `sha256:694479177966` | unpack, declutter, janitorr, soulseek | media/stacks/automation.yaml:50 |
 | media | decluttarr | `ghcr.io/manimatter/decluttarr` | `v2.2.0` | `sha256:fd3dc206c17d` | declutter | media/stacks/automation.yaml:120 |
+| media | dispatcharr | `ghcr.io/dispatcharr/dispatcharr` | `0.34.1` | `sha256:3716ebb0aba1` | iptv | media/stacks/vpn.yaml:475 |
+| media | dispatcharr-cache | `docker.io/valkey/valkey` | `9.2.2-alpine` | `sha256:ae04a5023e8d` | iptv | media/stacks/vpn.yaml:598 |
+| media | dispatcharr-celery | `ghcr.io/dispatcharr/dispatcharr` | `0.34.1` | `sha256:3716ebb0aba1` | iptv | media/stacks/vpn.yaml:515 |
+| media | dispatcharr-db | `docker.io/library/postgres` | `19.0-alpine` | `sha256:5486f5ec5895` | iptv | media/stacks/vpn.yaml:547 |
 | media | dozzle-agent | `docker.io/amir20/dozzle` | `v11.6.1` | `sha256:9acf3d1fbaa7` | logs | media/stacks/logs.yaml:22 |
 | media | dozzle-socket-proxy | `ghcr.io/tecnativa/docker-socket-proxy` | `v0.5.0` | `sha256:1f5038b54f06` | logs | media/stacks/logs.yaml:97 |
-| media | gluetun | `ghcr.io/qdm12/gluetun` | `v3.41.3` | `sha256:fa19cc76b2af` | always | media/stacks/vpn.yaml:50 |
+| media | gluetun | `ghcr.io/qdm12/gluetun` | `v3.41.3` | `sha256:fa19cc76b2af` | always | media/stacks/vpn.yaml:65 |
 | media | janitorr | `ghcr.io/schaka/janitorr` | `v1.8.0` | `sha256:96d4d3631509` | janitorr | media/stacks/automation.yaml:367 |
 | media | jellyfin | `ghcr.io/linuxserver/jellyfin` | `version-12.4ubu2604` | `sha256:649412fe26b1` | always | media/stacks/library.yaml:10 |
 | media | jellystat | `ghcr.io/cyfershepard/jellystat` | `1.1.12` | `sha256:e61c759ec706` | stats | media/stacks/stats.yaml:10 |
 | media | jellystat-db | `docker.io/library/postgres` | `19.0-alpine` | `sha256:5486f5ec5895` | stats | media/stacks/stats.yaml:69 |
-| media | lidarr | `ghcr.io/linuxserver/lidarr` | `3.1.6` | `sha256:d5d36bde027d` | music | media/stacks/vpn.yaml:353 |
+| media | lidarr | `ghcr.io/linuxserver/lidarr` | `3.1.6` | `sha256:d5d36bde027d` | music | media/stacks/vpn.yaml:368 |
 | media | profilarr | `docker.io/santiagosayshey/profilarr` | `v1.1.5` | `sha256:8033e9c6d699` | profilarr | media/stacks/automation.yaml:206 |
-| media | prowlarr | `ghcr.io/linuxserver/prowlarr` | `3.1.0` | `sha256:5411875d6011` | always | media/stacks/vpn.yaml:262 |
-| media | qbittorrent | `ghcr.io/linuxserver/qbittorrent` | `5.3.1` | `sha256:d8a89f6696f8` | always | media/stacks/vpn.yaml:176 |
+| media | prowlarr | `ghcr.io/linuxserver/prowlarr` | `3.1.0` | `sha256:5411875d6011` | always | media/stacks/vpn.yaml:277 |
+| media | qbittorrent | `ghcr.io/linuxserver/qbittorrent` | `5.3.1` | `sha256:d8a89f6696f8` | always | media/stacks/vpn.yaml:191 |
 | media | qui | `ghcr.io/autobrr/qui` | `v1.37.0` | `sha256:73e662791712` | qui | media/stacks/automation.yaml:237 |
-| media | radarr | `ghcr.io/linuxserver/radarr` | `7.0.3` | `sha256:aadd795db4c3` | always | media/stacks/vpn.yaml:334 |
-| media | sabnzbd | `ghcr.io/linuxserver/sabnzbd` | `5.1.3` | `sha256:a3f7aef32b8c` | usenet | media/stacks/vpn.yaml:195 |
+| media | radarr | `ghcr.io/linuxserver/radarr` | `7.0.3` | `sha256:aadd795db4c3` | always | media/stacks/vpn.yaml:349 |
+| media | sabnzbd | `ghcr.io/linuxserver/sabnzbd` | `5.1.3` | `sha256:a3f7aef32b8c` | usenet | media/stacks/vpn.yaml:210 |
 | media | seerr | `ghcr.io/seerr-team/seerr` | `v3.5.2` | `sha256:aadee014b40e` | requests | media/stacks/requests.yaml:12 |
-| media | slskd | `ghcr.io/slskd/slskd` | `0.26.2` | `sha256:d0963a3e5b16` | soulseek | media/stacks/vpn.yaml:219 |
-| media | sonarr | `ghcr.io/linuxserver/sonarr` | `4.0.20` | `sha256:8f4571cb63ab` | always | media/stacks/vpn.yaml:313 |
+| media | slskd | `ghcr.io/slskd/slskd` | `0.26.2` | `sha256:d0963a3e5b16` | soulseek | media/stacks/vpn.yaml:234 |
+| media | sonarr | `ghcr.io/linuxserver/sonarr` | `4.0.20` | `sha256:8f4571cb63ab` | always | media/stacks/vpn.yaml:328 |
 | media | soularr | `docker.io/mrusse08/soularr` | `v1.2.3` | `sha256:e448d49d0ca6` | soulseek | media/stacks/automation.yaml:165 |
 | media | unpackerr | `ghcr.io/unpackerr/unpackerr` | `1.1.0` | `sha256:36c5d4a0ecb6` | unpack | media/stacks/automation.yaml:94 |
 | apps | convertx | `docker.io/c4illin/convertx` | `v0.20.0` | `sha256:6259e0c1e063` | convert | apps/stacks/extras.yaml:60 |
@@ -86,7 +90,6 @@ that name.
 | gateway | uptime-kuma | `gw-uptime-kuma:2.5.13-slim-rootless` | gateway/images/uptime-kuma | `docker.io/louislam/uptime-kuma:2.5.13-slim-rootless@sha256:fcd08ebd043fbd3ab05a5d58d908d64fe72d05afab67aa0616aa7e623c4bd227` (gateway/images/uptime-kuma/Dockerfile:11) | always |
 | media | aurral | `media-aurral:3.3.0` | media/images/aurral | `ghcr.io/lklynet/aurral:3.3.0@sha256:8804166fbf0131594d357c0474794d2428100dc9e5055d026bbc7c90e2343c32` (media/images/aurral/Dockerfile:22) | aurral |
 | media | bazarr | `media-bazarr:1.6.2` | media/images/bazarr | `ghcr.io/linuxserver/bazarr:1.6.2@sha256:0cefde35456b7091f6431186d125f70b979584f1761b88e06656384a8e53fada` (media/images/bazarr/Dockerfile:8) | subtitles |
-| media | dispatcharr | `media-dispatcharr:0.34.1` | media/images/dispatcharr | `ghcr.io/dispatcharr/dispatcharr:0.34.1@sha256:3716ebb0aba133fe8b3d311505dc49966b7fddff742d9ab710ccd19d04658195` (media/images/dispatcharr/Dockerfile:11)<br>`docker.io/valkey/valkey:9.2.2-trixie@sha256:1789cb9924bde095461d6d1f4543deefa5929aaff7808a86f4b8f0f275a60b91` (media/images/dispatcharr/Dockerfile:13) | iptv |
 | media | flaresolverr | `media-flaresolverr:v3.5.2` | media/images/flaresolverr | `ghcr.io/flaresolverr/flaresolverr:v3.5.2@sha256:c80ae007ce2ccdcd217a12426e4f039ef763ff90738c808d38810c3e59323767` (media/images/flaresolverr/Dockerfile:13) | flaresolverr |
 | media | homarr | `media-homarr:v2.16.0` | media/images/homarr | `ghcr.io/homarr-labs/homarr:v2.16.0@sha256:8f697d0d94c04170708d2ea0aa42420ace43ad741639dcb325e232bc1c8bcabc` (media/images/homarr/Dockerfile:13)<br>`docker.io/valkey/valkey:9.2.2-trixie@sha256:1789cb9924bde095461d6d1f4543deefa5929aaff7808a86f4b8f0f275a60b91` (media/images/homarr/Dockerfile:15) | homarr |
 | media | tdarr | `media-tdarr:3.12.00` | media/images/tdarr | `ghcr.io/haveagitgat/tdarr:3.12.00@sha256:335e6744d751a96633732fc45aa3e16b895d25ba20525b7179866c4b697203ff` (media/images/tdarr/Dockerfile:10) | tdarr |
@@ -165,8 +168,8 @@ from its Go module's source at that version, in `/usr/local/bin`.
 |---|---|---|
 | gateway | 19 | 2 |
 | standby | 2 | 0 |
-| media | 23 | 6 |
+| media | 27 | 5 |
 | apps | 4 | 4 |
 | personal | 14 | 6 |
 | renovate | 2 | 0 |
-| all | 64 | 18 |
+| all | 68 | 17 |

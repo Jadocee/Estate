@@ -584,19 +584,53 @@ Not run: Homarr's integrations against the real services and a sign-in
 through Authentik itself. Nor was the banner seen in another browser or
 through the gateway (docs/gaps.md, item 39).
 
-### Dispatcharr 0.34.1 (2026-12-06)
+### Dispatcharr 0.34.1 in modular mode (2026-12-09)
 
-- On 2026-11-19, 0.33.0 from empty as the stack runs it, then 0.34.1 over its
-  `/data`, then 0.34.1 from empty, with 184, 189 and 189 migrations recorded.
-  Each time Postgres refused `secret` over TCP and took the generated
-  password.
-- On 2026-12-09, its image built on Valkey 9.2.2, with Valkey's server and
-  client in place of Redis's, run under Podman 4.9.3 with the stack's flags
-  and no network: the web answered in 17 seconds and the API 200. uWSGI
-  started `valkey-server` as `PUID`, both Celery workers answered and Valkey
-  held 20 keys. No Redis package was left. `PUID` owned `/data` but for two
-  paths upstream's entrypoint makes as root: the secret `jwt`, mode 0600,
-  and `uploads`, whose two directories are `PUID`'s.
+In a media box, Debian 13 with Podman 5.4.2 and no network, each container
+started with the flags `tools/quadlet.py run-args` renders from the stack, in
+a stand-in for gluetun's namespace. The box's cgroups have no pids
+controller, so `--pids-limit` was left out.
+
+- The all-in-one image at 0.34.1 made its cluster, PostgreSQL 17, and an
+  account and five channels were added to it. With that container still
+  running outside a unit, `scripts/dispatcharr-db.sh` stopped before it
+  changed anything, and said why.
+- With it stopped, the carry dumped 63 tables, replayed them into
+  PostgreSQL 19.0 in one transaction and found each table's rows alike, in 10
+  seconds. A second run did nothing.
+- That first carried cluster was made with `/dev/shm` writable, so initdb
+  chose POSIX shared memory, and under the stack's read-only root the server
+  stopped at its first start: `could not open shared memory segment`,
+  `Read-only file system`. The carry now makes its cluster under the stack's
+  read-only root, where initdb chooses System V, as it does for a cluster the
+  stack makes from empty.
+- Celery, as `PUID`, read an empty Django secret: the web makes `/data/jwt`
+  as root, mode 0600, and Celery waited on `migrate --check` until it gave
+  up. The script now makes the secret, or hands it to `PUID`, before every
+  start.
+- Then all four started. start.sh sized Postgres at 8 per cent of 16087 MiB
+  (`shared_buffers` 321MB), the web answered through nginx in 7 seconds and
+  Celery a ping in 23. The carried account signed in through the API and its
+  five channels came back, with 189 migrations and none unapplied, over TCP
+  to 127.0.0.1. Celery's DVR address was `http://127.0.0.1:5656`, and Valkey
+  held 24 keys. The database, the cache and Celery ran as 2000, and the web's
+  uWSGI and Daphne as `PUID`'s account.
+- Postgres refused a loopback connection without its password, `no password
+  supplied`, and Valkey answered `NOAUTH`, so both of `make smoke`'s checks
+  passed. Planted, a cluster made without `--auth-host` answered without a
+  password and Valkey without `--requirepass` answered `PONG`: smoke fails
+  each.
+- `backup.sh`'s `pg_dump` ran in `media-dispatcharr-db`, the drill's
+  `pg_restore` read the dump whole, and `restore.sh`'s load into a fresh
+  server on an empty directory brought back the account and the channels.
+  The web and Celery started on it.
+- Planted: without `dispatcharr-db`, Podman refused to start the database
+  (`statfs`, `no such file or directory`). A carry stopped by TERM while it
+  replayed left no `dispatcharr-db`, no staging directory and no one-off
+  container, and the next run completed. A link in the secret's place was
+  refused, its target untouched. `--drop-old` removed the old cluster and the
+  dump. With no old cluster, the script made an empty directory, and
+  Dispatcharr migrated from empty, 189 migrations.
 - On 2026-11-30, its recordings on the HDD: with `DATA_ROOT/recordings` at
   `/data/recordings`, owned by `PUID` and setgid as `host-prep.sh` makes it, a
   file written there as `PUID` landed in it. Podman 5.4.2 mounted the two in
@@ -606,7 +640,8 @@ through the gateway (docs/gaps.md, item 39).
   migrated it with both kept. A dump cut in half failed and left the database
   as it was.
 
-Not run: on this VM, a stream or a recording through Valkey's queue.
+Not run: on this VM, gluetun's own namespace, the stack's units starting the
+four in order, or a stream or a recording through Celery's DVR queue.
 
 ### Tdarr 3.12.00 (2026-12-09)
 

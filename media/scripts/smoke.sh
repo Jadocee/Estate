@@ -287,7 +287,8 @@ if probe media_apps "wget -q -T 5 -O /dev/null http://sonarr:8989/ping"; then
   fi
   if profile_on iptv; then
     # Every server post-rules.txt refuses for it: each listens on every
-    # interface of the namespace (docker/uwsgi.ini at Dispatcharr v0.33.0).
+    # interface of the namespace (docker/uwsgi.modular.ini at Dispatcharr
+    # v0.34.1, and the postgres and valkey images' own settings).
     for server in Postgres:5432 uWSGI:5656 Valkey:6379 Daphne:8001; do
       probe media_apps "nc -z -w 5 dispatcharr ${server#*:}" \
         && bad "Dispatcharr's ${server%:*} answers on media_apps (${server#*:}): post-rules.txt does not refuse it, or gluetun did not apply the file" \
@@ -360,6 +361,26 @@ if profile_on soulseek; then
   else
     pass "soularr's web interface is off"
   fi
+fi
+
+# Dispatcharr's Postgres and Valkey share the namespace's loopback with every
+# member, so each must ask there for the password that Dispatcharr holds.
+# Postgres keeps its socket trusted, which only its own container has.
+if profile_on iptv; then
+  if ! dispatcharr_pg="$(pm exec media-dispatcharr-db psql -X -w -h 127.0.0.1 -U dispatch -d dispatcharr -tAc 'select 1' 2>&1)"; then
+    case "${dispatcharr_pg}" in
+      *"no password supplied"*) pass "Dispatcharr's Postgres asks for a password on the namespace's loopback" ;;
+      *) bad "Dispatcharr's Postgres refused a loopback connection, but not for its password: ${dispatcharr_pg}" ;;
+    esac
+  else
+    bad "Dispatcharr's Postgres takes a loopback connection without a password: its cluster was made without POSTGRES_INITDB_ARGS=--auth-host=scram-sha-256, or pg_hba.conf was changed"
+  fi
+  dispatcharr_kv="$(pm exec media-dispatcharr-cache env -u REDISCLI_AUTH valkey-cli ping 2>&1)"
+  case "${dispatcharr_kv}" in
+    *NOAUTH*) pass "Dispatcharr's Valkey asks for a password on the namespace's loopback" ;;
+    PONG) bad "Dispatcharr's Valkey answers without a password: it started without --requirepass" ;;
+    *) bad "Dispatcharr's Valkey did not answer: ${dispatcharr_kv}" ;;
+  esac
 fi
 
 # Bazarr's API takes nothing but its key, yet Bazarr ships with no login, and

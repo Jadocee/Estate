@@ -140,18 +140,17 @@ chown -R "${PUID}:${PGID}" "${CONFIG_ROOT}"
 echo "Previous tree kept at ${aside}."
 
 # The Postgres data directories were never archived: a tar of a live one is
-# torn. Each server starts empty and takes its dump once its container has
-# settled, which pg_isready does not say. The Postgres image's initdb answers
-# on the socket from a temporary server it then stops (docker-entrypoint.sh,
-# docker_temp_server_start). Dispatcharr's entrypoint starts its server, then
-# makes the database and migrates it under set -e (v0.34.1,
-# docker/entrypoint.sh), and a load that overlaps the migration takes the
-# container down with it. One transaction, the schema emptied first, so a
-# load that fails commits nothing and leaves the migrated database as it
-# was. Then a restart, so Dispatcharr serves nothing it read from the
-# empty database. A unit is installed only while its profile is on: one that
-# is off is run once instead, as its unit would run it, and removed after
-# the load, which leaves the database ready for the day it is on.
+# torn. So dispatcharr-db is made here, empty, as scripts/dispatcharr-db.sh
+# makes it on a new install. Each server starts alone, its app down with the
+# rest of the stack, and takes its dump once it has settled, which pg_isready
+# on the socket does not say: the image's initdb answers there from a
+# temporary server it then stops (docker-entrypoint.sh,
+# docker_temp_server_start), and only the real server listens on TCP. One
+# transaction, the schema emptied first, so a load that fails commits
+# nothing and leaves the database as initdb made it. A unit is installed
+# only while its profile is on: one that is off is run once instead, as its
+# unit would run it, and removed after the load, which leaves the database
+# ready for the day it is on.
 restore_pg() {
   local service="$1" container="$2" dump="$3" probe tries=0 unit=false
   read -ra probe <<< "$4"
@@ -190,13 +189,11 @@ restore_pg() {
   if ${unit}; then stack_restart "${service}"; else pm rm -f "${container}" >/dev/null; fi
   echo "postgres: $(basename "${dump}") restored"
 }
-# The temporary server listens on no TCP address.
+install -d -o "${PUID}" -g "${PGID}" -m 0750 "${CONFIG_ROOT}/dispatcharr-db"
 restore_pg jellystat-db media-jellystat-db "${scratch}/postgres/jellystat.dump" \
   "pg_isready -q -h 127.0.0.1 -U jfstat -d jfstat" -U jfstat -d jfstat
-# uWSGI starts only once migrate and collectstatic have succeeded. The probe
-# runs without a shell, whose command line pgrep -f would match.
-restore_pg dispatcharr media-dispatcharr "${scratch}/postgres/dispatcharr.dump" \
-  "pgrep -f bin/uwsgi" -h /var/run/postgresql -U dispatch -d dispatcharr
+restore_pg dispatcharr-db media-dispatcharr-db "${scratch}/postgres/dispatcharr.dump" \
+  "pg_isready -q -h 127.0.0.1 -U dispatch -d dispatcharr" -U dispatch -d dispatcharr
 
 # A database restored from before the homarr profile was on has no account,
 # and Homarr would offer its onboarding to the first person through Authentik.

@@ -102,12 +102,10 @@ then do nothing, unnoticed.
 
 ### Every Postgres starts through one start script (2026-12-09)
 
-The six Postgres servers, Authentik's on the Pi and five on the VMs, start
-through `config/static/postgres/start.sh`, the same file on each host,
+The seven Postgres servers, Authentik's on the Pi and six on the VMs,
+start through `config/static/postgres/start.sh`, the same file on each host,
 mounted read-only and run ahead of the image's own entrypoint. It does two
-things the image does not. Dispatcharr's Postgres, inside its all-in-one
-image, is upstream's and starts as upstream starts it (media/docs/gaps.md,
-item 58).
+things the image does not.
 
 It refuses a start that would make an empty cluster beside a full one. From
 18 the image keeps its cluster in `/var/lib/postgresql/<major>/docker`, so a

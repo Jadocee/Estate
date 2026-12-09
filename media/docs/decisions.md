@@ -251,10 +251,10 @@ default role opens every route the file does not name.
 ### gluetun post-rules refuse 5432, 5656, 6379, 8001 and 8191 except on loopback (2026-10-08)
 
 **Why.** gluetun admits its container networks on every port. Dispatcharr's
-all-in-one Postgres listens on every interface with `md5`
-(`docker/init/02-postgres.sh`) and a default password of `secret`
-(`docker/entrypoint.sh`), its Valkey and backends likewise. FlareSolverr is
-an unauthenticated browser. Their only clients are on loopback.
+Postgres and Valkey listen on every interface of the namespace, as their
+images set them, and so do its uWSGI and Daphne (`docker/uwsgi.modular.ini`
+at v0.34.1), which nginx otherwise stands in front of. FlareSolverr is an
+unauthenticated browser. Their only clients are on loopback.
 
 **What a naive change would break.** Without them, any container on
 `media_apps` could try Dispatcharr's database or borrow FlareSolverr to
@@ -594,7 +594,7 @@ without a limit from 1 to 2048.
 or a thread leak in one container could take every process the VM can start.
 Measured with each image at rest on a test host with 4 vCPUs, Dispatcharr
 ran 65, the most in the estate, its database, cache, uWSGI, Daphne and
-Celery in one container. Tdarr ran 56, Jellyfin 29, Sonarr 25, Seerr 22,
+Celery then in one container. Tdarr ran 56, Jellyfin 29, Sonarr 25, Seerr 22,
 qBittorrent 20 and Homarr 20. FlareSolverr ran 7, and 128 while it loaded a
 page, the most seen at all. 2048 is sixteen times that. `media-health.timer`
 names any container past `HEALTH_PIDS_PCT`, 75 per cent, of its limit.
@@ -1657,7 +1657,7 @@ here.
 upstream copies in. `run.sh` starts `valkey-server` with `/app/valkey.conf`,
 and its dump is `valkey.rdb`.
 
-**Why.** The estate runs Valkey in Redis's place, as Dispatcharr's image
+**Why.** The estate runs Valkey in Redis's place, as Dispatcharr's cache
 here and the personal VM do. Homarr's image copies Redis's binaries in from
 the redis image and `run.sh` starts the server unless `REDIS_IS_EXTERNAL` is
 set (Dockerfile and `scripts/run.sh` at v2.16.0), so the swap keeps one
@@ -2281,15 +2281,25 @@ administrator, so one that nothing holds is removed.
 holds up the steps after it until a person empties `.env`'s. Keeping the keys
 a reset leaves in Jellyfin: administrator keys nothing uses.
 
-### `DISPATCHARR_DB_PASSWORD` generated (2026-10-08)
+### `DISPATCHARR_DB_PASSWORD` and `DISPATCHARR_REDIS_PASSWORD` generated (2026-12-09)
 
-**Why.** The same Postgres takes its password once, at initdb, and the
-image's default is public: `POSTGRES_PASSWORD:-secret` in
-`docker/entrypoint.sh`. With it set, `secret` was refused over TCP from
-`media_apps` and the generated one accepted (section 8).
+**Why.** Dispatcharr's Postgres and Valkey share the namespace's loopback
+with every member, and neither image asks anything there by default: the
+postgres image's initdb trusts loopback, and Valkey's protected mode admits
+it. So the cluster is made with `--auth-host=scram-sha-256`, its socket
+alone trusted, which only its own container has, and Valkey starts with
+`--requirepass`. Dispatcharr gives both passwords from its environment
+(`dispatcharr/settings.py` and `core/redis_connection.py` at v0.34.1).
+`make smoke` connects to each on loopback without its password and wants a
+refusal.
 
-**What a naive change would break.** Leaving it unset keeps `secret` for a
-database every member of the namespace can reach on loopback.
+**What a naive change would break.** Leaving `DISPATCHARR_DB_PASSWORD`
+unset gives Dispatcharr `secret`, the default its entrypoint keeps without
+TLS (`docker/entrypoint.sh`), and Valkey without `--requirepass` answers any
+member, Celery's queue among its keys. Valkey takes a new password at its
+next start, but Postgres takes one only at initdb: a changed
+`DISPATCHARR_DB_PASSWORD` must be set on the role as well, or Dispatcharr is
+refused.
 
 ### Dispatcharr 0.34.1, pinned by tag and digest (2026-11-19)
 
@@ -2297,8 +2307,8 @@ GHCR's image, not the dated builds Docker Hub carries beside it.
 
 **Why.** It was read at its tag, commit 7448c4ad, and what this stack relies
 on holds there: the password default and the migration under `set -e`
-(`docker/entrypoint.sh`), md5 on every interface
-(`docker/init/02-postgres.sh`), the servers' binds (`docker/uwsgi.ini`) and
+(`docker/entrypoint.sh`), the servers' binds (`docker/uwsgi.modular.ini`),
+the Celery container's start (`docker/entrypoint.celery.sh`) and
 `/data/recordings` (`apps/channels/tasks.py`). The image proxy's fetches and
 plugin downloads dial the address they checked, so DNS cannot rebind a name
 onto the namespace's loopback between the check and the connection
@@ -2320,28 +2330,73 @@ anyone whose copy of the header the gateway passes on, is any user. Going
 back a release needs this one to reverse its migrations first, or
 `make backup` from before the move, restored under the earlier pin.
 
-### Dispatcharr 0.34.1, rebuilt here with Valkey in Redis's place (2026-11-30)
+### Dispatcharr in modular mode, its Postgres its own (2026-12-09)
 
-`media-dispatcharr:0.34.1`, from `images/dispatcharr` over the pin above and
-`docker.io/valkey/valkey:9.2.2-trixie`. Its only mount of `DATA_ROOT` is the
-recordings'.
+Four containers in gluetun's namespace under the `iptv` profile:
+`dispatcharr`, the pin above with `DISPATCHARR_ENV=modular`,
+`dispatcharr-celery`, the same pin running its Celery workers and beat,
+`dispatcharr-db` on the estate's Postgres through
+`config/static/postgres/start.sh`, and `dispatcharr-cache` on the estate's
+Valkey. No image is built here for it.
 
-**Why.** The estate runs Valkey in Redis's place (its docs/decisions.md).
-Upstream's image is Ubuntu 26.04.1 with Redis 8.10.3 from Redis's own
-repository, and its uWSGI starts `redis-server` beside Celery and Daphne
-(`docker/uwsgi.ini` at v0.34.1).
+**Why.** The all-in-one image ran PostgreSQL 17 from Postgres's own
+repository, started by `pg_ctl` with upstream's settings
+(`docker/init/02-postgres.sh` at v0.34.1), and Redis beside it, which this
+tree rebuilt the image to replace with Valkey. Modular mode is upstream's
+own. The web container waits for an outside Postgres with `pg_isready`,
+takes a newer major than its own client, and starts nginx, uWSGI and Daphne
+but neither server (`docker/entrypoint.sh`, `docker/uwsgi.modular.ini`). The
+Celery container waits for the web's migrations before it starts
+(`docker/entrypoint.celery.sh`) and needs no root, so it runs as `PUID` with
+every capability dropped. So Dispatcharr's database runs the estate's major,
+sized to the VM with the others (`PG_MEMORY_PERCENT`, 8) and refused an
+empty cluster beside a full one (the estate's docs/decisions.md, Every
+Postgres starts through one start script). Its cache is the estate's Valkey
+pin, with nothing rebuilt.
 
-The build purges `redis-server` and `redis-tools`, which depend on nothing
-but each other. It copies Valkey's server and client into `/usr/bin`, built
-for Debian 13 and run on Ubuntu's newer glibc (2.43), with `ldd` finding
-every library. uWSGI then starts `valkey-server`, and the `redis-server` and
-`redis-cli` names stay as links for the development modes' files. The build
-fails if that line of `uwsgi.ini` moves. The dump is written in `/app`, the
-container's own, so no Redis dump survives into it.
+All four share the namespace, as the all-in-one image's processes did, so
+each reaches the others on loopback, and the post-rules keep the servers
+from anything else (the section on gluetun's post-rules). Valkey holds
+nothing durable, since Dispatcharr empties it at every start
+(`scripts/wait_for_redis.py`), so it keeps no dump and runs on a read-only
+root. A recording reads its channel from uWSGI at `http://127.0.0.1:5656`,
+not from the container named `web` that modular mode otherwise asks
+(`apps/channels/tasks.py`, `get_dvr_stream_base_url`).
 
-**What a naive change would break.** Pulling upstream's image again brings
-Redis back. Valkey's pin moves on its own: build and run the image at each
-move, as at each Dispatcharr release.
+`scripts/dispatcharr-db.sh` makes `CONFIG_ROOT/dispatcharr-db`, and on a host
+that ran the all-in-one image it first carries that image's cluster. It
+stops Dispatcharr, starts the old cluster with the release that wrote it in
+a container with no network, and dumps it. The pinned Postgres makes a new
+cluster in a staging directory, the dump is replayed into it in one
+transaction, and each table's rows are counted against the old cluster's.
+Only then is the directory renamed. The new cluster is made under the stack's
+read-only root, `/dev/shm` with it, where initdb picks System V shared
+memory, as it does for a cluster the stack makes. The old cluster and the
+dump stay until `make dispatcharr-db DROP_OLD=1`. setup.sh's stack step, `make up`,
+`restart` and `update` run the script, and once the directory exists it
+does nothing. Nothing else makes the directory but `restore.sh`, so a stack
+started without it finds the bind missing and Podman refuses to start the
+database, rather than an empty one taking the old one's place.
+
+The same script makes Django's secret, `/data/jwt`, or hands it to `PUID`,
+before every start. The web makes it as root, mode 0600, and only while it
+is missing (`docker/entrypoint.sh`), and Celery, as `PUID`, would read it
+empty and wait on its migrations until it gave up (section 8). The web reads
+it as root whoever owns it.
+
+**What a naive change would break.** Making the directory by hand on a host
+that ran the all-in-one image: Dispatcharr migrates an empty database and
+looks like a new install, its channels left behind. Moving one of the two
+Dispatcharr pins without the other: the web and the workers run different
+releases against one schema, which `make validate` refuses. Dropping
+`DISPATCHARR_INTERNAL_TS_BASE_URL`: a recording asks for a host named `web`,
+which nothing answers. Making the carry's cluster with a writable root:
+initdb writes POSIX shared memory into its settings, and the stack's server,
+whose `/dev/shm` is read-only, stops at its first start (section 8). Running
+Celery as root to read the secret: what it writes, recordings among them,
+is root's. Going back to the all-in-one image: it reads only the
+old cluster as the carry left it, without anything changed since, so `make
+backup` from before the move is the way back.
 
 ### Tdarr's `auth` on, with `seededApiKey` and the node's `apiKey` from `TDARR_API_KEY`, and `seededAdminPassword` from `TDARR_ADMIN_PASSWORD` (2026-12-09)
 
@@ -2536,8 +2591,9 @@ Going back before v3.5.0 reopens both advisories.
 
 ### No Dragonfly (2026-10-08)
 
-**Why.** Dispatcharr's all-in-one image runs its own cache, Valkey (the
-section on Dispatcharr's image), so an external one would serve nothing.
+**Why.** Dispatcharr's cache is the estate's Valkey in a container of its
+own (the section on Dispatcharr in modular mode), and nothing else here asks
+for one, so another would serve nothing.
 
 **What a naive change would break.** Re-adding it is a container with no
 client.

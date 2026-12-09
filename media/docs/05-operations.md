@@ -33,6 +33,15 @@ pins are held on purpose, each with its reason in `scripts/check-tags.sh`:
 Postgres (a major is a migration once there is data) and Profilarr (V2 is a
 closed beta).
 
+Dispatcharr runs from one image twice, as its web container and as its
+Celery workers, so its two pins in `stacks/vpn.yaml` move together, and
+`make validate` fails them apart. On a VM that ran Dispatcharr's all-in-one
+image, the first `make up`, `restart` or `update` after the move carries its
+database into Dispatcharr's own Postgres (`scripts/dispatcharr-db.sh`). It
+stops Dispatcharr while the carry runs and leaves the old cluster and its
+dump where they were, the way back. Once Dispatcharr has run well
+on the new cluster, `make dispatcharr-db DROP_OLD=1` removes both.
+
 Dozzle's agent moves with the gateway's Dozzle, never alone: the hub only
 marks an agent on another release outdated, and an RPC either adds is one
 the other lacks, so the gateway's `make validate` fails the two apart while
@@ -152,8 +161,9 @@ keeps ([the estate's docs/decisions.md](../../docs/decisions.md)):
   it. Until a backup passes again, what changed since the newest archive is
   in none.
 - the rest of `CONFIG_ROOT` as files, leaving out caches, logs, transcodes,
-  `dispatcharr/recordings`, Homarr's Valkey dump, the live database files
-  and `rendered/`, which every `up` writes again.
+  `dispatcharr/recordings`, Homarr's Valkey dump, the live database files,
+  the old cluster Dispatcharr's carry keeps, and `rendered/`, which every
+  `up` writes again.
 - `.env` encrypted to `BACKUP_AGE_RECIPIENT`, or only its variable names when
   there is none: an archive is a weaker place for the stack's credentials
   than the VM. With a recipient set and `age` not installed, the backup
@@ -209,8 +219,8 @@ make restore ARCHIVE=/srv/backup/media/media-20260927-031500.tar.gz
 
 It stops the stack, moves `CONFIG_ROOT` aside rather than deleting it,
 unpacks the archive, reloads each Postgres dump into a fresh server in one
-transaction, once its container has settled (Dispatcharr's after its own
-migrations), and starts everything again. The drill runs first. A restore of
+transaction, once its container has settled and with its app still down, and
+starts everything again. The drill runs first. A restore of
 an archive that fails it does not begin. From the moment it moves
 `CONFIG_ROOT` aside until the stack is back, it holds
 `/var/lib/selfhost-media/restore-unfinished`, and while that stands
@@ -323,7 +333,7 @@ stacks hang in their start.
 | soularr fetches an album Lidarr then refuses | Lidarr's profile for music does not take that format: soularr's `allowed_filetypes` must follow it (docs/03-services.md, soularr). The album waits in `/data/soulseek/downloads/failed_imports`, and soularr skips it next time |
 | `media-heal` fails with "no unit runs them to restart" | A container no unit of the stacks runs, one started by hand into gluetun's namespace, was stranded when gluetun restarted. The members have rejoined. `sudo podman rm -f` the container it names |
 | `backup.sh` refuses, or `make smoke` says, a restore has not finished | A restore stopped part-way. Run it again, or, with `CONFIG_ROOT` known good, remove `/var/lib/selfhost-media/restore-unfinished` |
-| `media-drill` fails with "podman could not run pg_restore" | Podman could not pull the Postgres image `stacks/stats.yaml` pins, which nothing else keeps unless `stats` is on, and Docker Hub limits anonymous pulls. Podman's own line before it says why. The archive was not judged: `make drill` once the pull succeeds |
+| `media-drill` fails with "podman could not run pg_restore" | Podman could not pull the Postgres image the stacks pin, which nothing else keeps unless `stats` or `iptv` is on, and Docker Hub limits anonymous pulls. Podman's own line before it says why. The archive was not judged: `make drill` once the pull succeeds |
 | gluetun never becomes healthy. Its log shows handshake or i/o timeouts | The tunnel's port is not `VPN_ENDPOINT_PORT`, so the VM drops it: `sudo nft list chain inet media forward` shows the "nothing else leaves the VPN bridge" counter rising. Or the provider rejected the key or address |
 | gluetun healthy, but nothing resolves in the namespace | The DNS-over-TLS upstream is unreachable through the provider. gluetun's log names it |
 | A LAN host other than the Pi reaches a UI directly | `table inet media` is not loaded: `make firewall-check`, then `make firewall` |

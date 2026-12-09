@@ -141,7 +141,7 @@ flowchart TB
   subgraph VM["media VM: media/"]
     direction TB
     VMFW["its nftables: the published ports<br/>admit ${PI_LAN_IP} alone"]
-    NS["gluetun's namespace: qBittorrent, SABnzbd, slskd,<br/>Prowlarr, the *arrs, FlareSolverr, autobrr and Dispatcharr"]
+    NS["gluetun's namespace: qBittorrent, SABnzbd, slskd,<br/>Prowlarr, the *arrs, FlareSolverr, autobrr,<br/>and Dispatcharr with its Celery, Postgres and Valkey"]
     DIRECT["media_direct:<br/>Jellyfin, Seerr, Aurral, Profilarr and Tdarr"]
     INGRESS["media_ingress:<br/>Homarr, Jellystat, qui and Dozzle's agent"]
     VMFW --> NS

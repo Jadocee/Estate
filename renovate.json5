@@ -258,7 +258,7 @@
     },
     {
       matchPackageNames: ["ghcr.io/dispatcharr/dispatcharr"],
-      prBodyNotes: ["media/images/dispatcharr/Dockerfile purges this release's Redis packages and has docker/uwsgi.ini start valkey-server in Redis's place: its build fails when that line moves."],
+      prBodyNotes: ["media/stacks/vpn.yaml runs this image twice, as Dispatcharr's web container and as its Celery workers: move both pins together, which media/scripts/validate.sh holds them to. Read the release's docker/entrypoint.celery.sh and docker/uwsgi.modular.ini for a change to modular mode, and its docker/init/02-postgres.sh for a newer Postgres it requires."],
     },
     {
       matchPackageNames: ["ghcr.io/lklynet/aurral"],
@@ -267,7 +267,7 @@
     {
       matchPackageNames: ["docker.io/valkey/valkey"],
       matchFileNames: ["media/images/**"],
-      prBodyNotes: ["Homarr's and Dispatcharr's images copy this release's server and client in: build both and run each, as their Dockerfiles say."],
+      prBodyNotes: ["Homarr's image copies this release's server and client in: build it and run it, as its Dockerfile says."],
     },
     {
       description: "Held, as each check-tags.sh holds it: a Postgres major moves once its data is carried to a new cluster, not with a tag.",

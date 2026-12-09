@@ -200,19 +200,3 @@ with this directory but no Authentik has applied with Aurral beside it. No
 album has reached its library through a client, and no Soulseek login has
 been made (item 50). Its discovery has not read the internet's music data.
 Each is first seen on the VM, where `make smoke` runs Aurral's tests daily.
-
-### 58. Dispatcharr's own Postgres is 17, at its defaults
-
-Dispatcharr's all-in-one image installs PostgreSQL 17 from Postgres's own
-repository (`docker/DispatcharrBase` at v0.34.1), and its entrypoint
-starts it with `pg_ctl`, a port its only setting
-(`docker/entrypoint.sh`). So it runs neither the estate's major nor
-`config/static/postgres/start.sh`, which sizes every other Postgres to its
-host and refuses an empty cluster beside a full one (the estate's
-docs/decisions.md, Every Postgres starts through one start script). Its
-database holds channels, guide data and recordings' metadata, small
-enough that the defaults cost little, and the image built here changes
-Redis alone. It closes with upstream's modular mode, whose Postgres runs
-in a container of its own, which would then be a `postgres` image through
-the script, Dispatcharr's data carried to it by a dump and replay.
-

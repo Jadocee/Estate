@@ -7,7 +7,9 @@ image with a change over it:
 - **Nine serve a file from the household's own origin**, or ask the file's
   publisher for it. A page or job that asked a third party for the file told
   it the household's address and when it was in use.
-- **Dispatcharr's**, like Homarr's, runs Valkey in Redis's place.
+- **Traefik's** holds the CrowdSec bouncer plugin, so a start asks no
+  registry for it.
+- **Homarr's** runs Valkey in Redis's place.
 - **FlareSolverr's** runs Debian's current packages, Chromium among them, and
   its browser checks certificates.
 - **Inbox Zero's** writes its settings in at build, so it runs on a read-only
@@ -37,7 +39,6 @@ would let the patch go. None has been filed: filing one is the operator's
 | media/images/homarr | every icon address its code gives jsDelivr, moved to `/icons/` on Homarr's origin, and the boards' icons served from there. Valkey's server and client in Redis's place, started by `run.sh` on a dump of their own | a setting for the icons' base address | "Make the dashboard-icons base URL configurable, so a self-hosted Homarr can serve its icons." |
 | media/images/tdarr | Monaco, its plugin and flow editor, served from Tdarr's public folder rather than jsDelivr | Monaco in Tdarr's own build, or a setting for the loader's path | "Bundle Monaco with the web UI, or let @monaco-editor/loader's path be set." |
 | media/images/bazarr | its announcements asked of GitHub first, where it already falls back | the order reversed upstream, or a setting for the address | "Fetch the announcements from GitHub first, the copy jsDelivr mirrors." |
-| media/images/dispatcharr | Redis's packages purged, Valkey's server and client in their place, and uWSGI starting `valkey-server` | Valkey in the all-in-one image upstream | "Run Valkey rather than Redis in the all-in-one image." |
 | media/images/aurral | the cloudflared program removed, so Aurral marks its share tunnel unavailable rather than open a Cloudflare quick tunnel to its own port. Its Subsonic API's check of a password sent through a limit on failures | a setting that turns the tunnel off, or a build without cloudflared, and a limit on wrong passwords at `/rest` | "Add a setting that turns the share-link tunnel off, for installs behind their own reverse proxy." "Count wrong passwords and tokens at the Subsonic API in the sign-in limit." |
 | media/images/flaresolverr | Debian's current packages over upstream's, Chromium among them and no older than the Dockerfile's `CHROMIUM_FLOOR`. The two switches by which its browser takes any certificate removed | a release at each Debian Chromium update, and certificate checks on by default | "Rebuild on each Debian Chromium security update, and make --ignore-certificate-errors a setting, off by default." |
 | apps/images/bentopdf | every engine, worker and font its tools fetch from jsDelivr, githack and Google Fonts, served from the image | a self-hosted build with its assets local | "Offer a build of the self-hosted image whose engines and fonts ship inside it." |
