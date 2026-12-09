@@ -88,6 +88,26 @@ estate holds back.
 
 Not run: on this VM. Against GitHub.
 
+### The post-upgrade tasks' Python (2026-12-09)
+
+Renovate's image at 45.24.5, read with no network:
+
+- **No Python.** Neither `python3` nor `python` is on its path, and
+  containerbase's `python` directory is empty. The image installs a tool
+  on demand (`binarySource` defaults to `install`).
+- **A task names its tools.** `execute-post-upgrade-commands.js` hands a
+  task's `installTools` to the command as tool constraints, and nothing
+  else installs a tool for a task. Before this change neither task in
+  `renovate.json5` named Python, so each `python3 tools/estate.py` would
+  have failed as a move's artifact error.
+- **Validated.** `renovate-config-validator --strict` accepted
+  `installTools: { python: {} }` on both tasks, as a repository
+  configuration and as a global one. It refused a planted `pythonx` as
+  "not a valid tool name". `validate.sh` failed a planted task without it.
+
+Not run: Python's install in the container, which fetches containerbase's
+build from GitHub, and a move's tasks end to end (section 7, item 1).
+
 ### The firewall, walked (2026-11-30)
 
 `validate.sh` walks `table inet renovate` with `../tools/nftwalk.py` over

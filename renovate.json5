@@ -50,12 +50,15 @@
   // Each image built here is named for the release it builds from. Every
   // validate.sh holds the two together, and this moves the name with the pin.
   // docs/facts.md and the image scan's list, renovate/estate-images.txt, are
-  // generated from the files, and CI fails either stale.
+  // generated from the files, and CI fails either stale. Renovate's image
+  // carries no Python, so each task installs it first, as the image installs
+  // any tool a run needs (binarySource "install", Renovate's default).
   postUpgradeTasks: {
     commands: [
       "python3 tools/estate.py sync-local-tags",
       "python3 tools/estate.py facts --write",
     ],
+    installTools: { python: {} },
     fileFilters: [
       "**/stacks/*.yaml",
       "docs/facts.md",
@@ -314,6 +317,7 @@
       dependencyDashboardApproval: false,
       postUpgradeTasks: {
         commands: ["python3 tools/estate.py vm-image --write"],
+        installTools: { python: {} },
         fileFilters: ["gateway/scripts/proxmox-vm.sh"],
         executionMode: "branch",
       },
