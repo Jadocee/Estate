@@ -300,7 +300,7 @@ and with `CURRENCY` unset it blamed the database.
 Not run: a sign-in through Authentik (docs/gaps.md, item 3). The timer that
 runs the script. On this VM.
 
-### Wallos 5.13.1 (2026-12-06)
+### Wallos 6.0.1 (2026-12-09)
 
 In the sandbox's personal box, on Podman 5.4.2 under the account's systemd:
 Wallos under its unit with the stack's flags, and `scripts/wallos.sh` and
@@ -309,18 +309,33 @@ from its tree's `tools/wallos`. The box had no network and no IPv6.
 
 - Both images passed their own build's checks: the logo search asks GitHub,
   and no file of Wallos's but its tests names jsDelivr.
-- 5.13.0 from empty: `smoke.sh`'s checks failed with no account yet.
+- 5.13.1 from empty: `smoke.sh`'s checks failed with no account yet.
   `wallos.sh` registered `household` in AUD and keyed it to the claim. A
   second run changed nothing and printed its closing line alone, and the
-  checks then passed. 71 migrations, and 11 cron jobs with `crond` running.
-- 5.13.1 over that data: healthy after its unit's restart, with 73
-  migrations. 0073 rebuilt the user table with `AUTOINCREMENT`, so a deleted
-  account's id is never handed out again, and 0074 added a column for the
-  calendar feed's own token. The account kept its id, its key and its mark.
-  `wallos.sh` changed nothing, and the checks passed.
-- 5.13.1 from an empty database: as 5.13.0 from empty, with 73 migrations.
-- On 5.13.1, five passwords posted to `login.php` with password sign-in off
-  were each refused, none signed in, and its throttle counted none.
+  checks then passed. 73 migrations, and `crond` running with the 11 jobs
+  in its crontab and the same file in `/etc/cron.d`, the double reading
+  that 6.0.1 ends.
+- Two subscriptions and three weekly cost records were then written to its
+  database: one monthly from 31 January and next due on 28 February, filed
+  under No category and Entertainment, and two of the records on one day.
+- 6.0.1 over that data: healthy after its unit's restart, with 77
+  migrations. 0075 anchored the first subscription to 31 January and the
+  other to its next payment, 0076 added the table for the phone app's
+  sign-in codes, 0077 dropped No category from the first, leaving it in
+  Entertainment alone, and 0078 kept the later record of that day.
+  `/etc/cron.d` was empty and the crontab held each job once. The account
+  kept its id, its key and its mark. `wallos.sh` changed nothing, and the
+  checks passed, the API's refusal among them.
+- 6.0.1 from an empty database: as 5.13.1 from empty, with 77 migrations,
+  and the API refused a password before any account existed.
+- On 6.0.1, with password sign-in off, five passwords posted to `login.php`
+  and six to `api/users/login.php` were each refused and none signed in. The
+  API answered `password_login_disabled` each time, and the throttle counted
+  none of them.
+- Faults on 6.0.1: with `OIDC_DISABLE_PASSWORD_LOGIN` false, `smoke.sh`
+  failed the page for its password field and the API for answering
+  `invalid_login`. On the 5.13.1 image it failed the API as missing, naming
+  an image older than 6.0.0. Put back, every check passed.
 - Each start moved nginx to IPv4 alone, which `startup.sh` does where the
   kernel has no IPv6.
 - At 5.13.0 on 2026-12-04, under Podman 4.9.3: the profile page, as the
@@ -345,8 +360,9 @@ from its tree's `tools/wallos`. The box had no network and no IPv6.
   refused an anonymous request with a 401.
 
 Not run: a sign-in through Authentik (docs/gaps.md, item 3), whose claim the
-stand-in of 2026-10-09 covers. With IPv6 (docs/gaps.md, item 6). A logo
-search from a browser behind the gateway. On this VM.
+stand-in of 2026-10-09 covers. The phone app's sign-in through the browser.
+With IPv6 (docs/gaps.md, item 6). A logo search from a browser behind the
+gateway. On this VM.
 
 ### Valkey (2026-11-27)
 

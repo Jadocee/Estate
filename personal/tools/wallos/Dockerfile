@@ -1,17 +1,17 @@
 # Wallos as the couple run it: upstream's image with its logo search asking
 # GitHub, not cdn.jsdelivr.net, for the two icon collections it searches,
 # selfh.st's icons and dashboard-icons, and their pictures
-# (endpoints/logos/icon_search.php at 5.13.1: the indexes are fetched by
+# (endpoints/logos/icon_search.php at 6.0.1: the indexes are fetched by
 # Wallos, each result's picture by the browser that searched, and the one
 # chosen by Wallos again). The same files, from each collection's main
 # branch, on GitHub's raw host. From 5.13.0 Wallos lets the catalogues'
 # hosts, jsDelivr and GitHub's raw host, skip its own address checks when
 # a proxy is set (wallos_catalogue_proxy_dns, includes/http_client.php at
-# 5.13.1). No proxy is set here, and jsDelivr leaves that list, as nothing
+# 6.0.1). No proxy is set here, and jsDelivr leaves that list, as nothing
 # asks it. Nothing is fetched to build it.
 # stacks/subscriptions.yaml builds this as personal-wallos, tagged with the
 # release upstream names: move the two together.
-FROM docker.io/bellamy/wallos:5.13.1@sha256:250a81b57e51c85c76c5763e262183c953226a8404752e8a469e373659fed58e AS upstream
+FROM docker.io/bellamy/wallos:6.0.1@sha256:af83c14e0c39f7c71b7ebdb409d387d817f901a1de76f69bc9df59aefe611f56 AS upstream
 
 # The site stage rewrites. The image is upstream's with only the files that
 # stage changed copied over it.

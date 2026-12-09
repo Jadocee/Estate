@@ -86,7 +86,7 @@ seconds, at most 631 MB and 14 processes, sampled each second. It read 120
 dependencies in 63 files and looked 106 of them up. It proposed four moves:
 itself to 45.23.2, taken here, the VMs' cloud image, taken here, the
 gateway's Postgres 19 major, which the estate holds back, and Wallos 6.0.1,
-a major published that day, which waits its three days.
+a major published that day, taken here before its three days.
 
 Not run: on this VM. Against GitHub.
 
