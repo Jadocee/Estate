@@ -234,6 +234,11 @@ for entry in "${enabled[@]}"; do
         reported+="${name}(${count}) "
       fi
       [[ "${health}" == "unhealthy" ]] && unhealthy+="${name} "
+      # A startup check holds a container at starting until it first passes,
+      # so one that never passes reads starting, never unhealthy. Fifteen
+      # minutes is past every service's start period and retries.
+      [[ "${health}" == "starting" && $((listed_now - started)) -gt 900 ]] &&
+        unhealthy+="${name}(starting for $(( (listed_now - started) / 60 )) min) "
       ;;
     # Each unit removes its container as it stops, so one stopped, failed or
     # never started has none: removed by hand, or never started by an 'up'

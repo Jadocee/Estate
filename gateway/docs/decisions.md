@@ -4045,6 +4045,27 @@ docs/records.md, under Post-quantum WireGuard and TLS.
 **What a naive change would break.** A `curvePreferences` list added for another
 reason, without the hybrid first, rests every session's keys on X25519 alone.
 
+### Traefik compresses with zstd first (2026-12-09)
+
+The `compress` middleware lists its encodings, zstd and then gzip. A browser
+that offers zstd gets zstd, and one that offers gzip and Brotli alone gets gzip.
+Brotli is never chosen.
+
+**Why.** Without a list, Traefik's own order puts gzip first, and it answered
+gzip to a browser offering gzip, deflate, Brotli and zstd. Measured on Traefik
+v3.8.1 at its pin, with two of the Omada controller's assets the gateway serves,
+zstd took three fifths of gzip's CPU on a script of 1 MB for 7 per cent more
+bytes. Brotli took three times gzip's for 11 per cent fewer. On a stylesheet of
+380 kB, zstd took four fifths of gzip's CPU for 11 per cent more bytes, and
+Brotli more than twice gzip's for 20 per cent fewer. Every client is on the LAN
+or WireGuard, where bytes are cheap, and the Pi's four cores serve DNS,
+Authentik and Traefik together. The run was on a test host, not the Pi, so its
+ratios carry and its times do not (docs/records.md, under Compression).
+
+**What a naive change would break.** Removing the list returns every browser to
+gzip. Adding Brotli before gzip spends three times the CPU on each large answer
+for a tenth fewer bytes.
+
 ### `security-headers` deletes `X-Prerender-Revalidate` (2026-10-22)
 
 `security-headers` deletes `X-Prerender-Revalidate` from every request, on every
@@ -5056,12 +5077,13 @@ Loki, Grafana and Alloy together held about 355 MiB on a test host before any
 retention built up, and their images take 3.1 GB. No host has that to give. The
 Proxmox host's 16 GB is promised past its total already, with ballooning and KSM
 making up the difference (docs/08-proxmox.md §10), and the media VM's memory is
-pinned by its card. The Pi carries Authentik's 2 GB or so beside CrowdSec and
-AdGuard's lists (README.md, Sizing and alternatives). Both would also be a web
-UI with logins of its own to put behind Authentik, and a pipeline that moves:
-Promtail reached its end of life on 2 March 2026, and its users must move to
-Alloy. Grafana Cloud's free tier, fed by Vector's off-box sink, is not taken
-either, since every log line would leave the house to be kept by a third party.
+pinned by its card. The Pi keeps the 2 GB Authentik states as its minimum beside
+CrowdSec and AdGuard's lists (README.md, Sizing and alternatives). Both would
+also be a web UI with logins of its own to put behind Authentik, and a pipeline
+that moves: Promtail reached its end of life on 2 March 2026, and its users must
+move to Alloy. Grafana Cloud's free tier, fed by Vector's off-box sink, is not
+taken either, since every log line would leave the house to be kept by a third
+party.
 
 **What a naive change would break.** Run on today's host, they take memory from
 guests that have none spare, or on the Pi from Authentik. What would change this
@@ -6309,6 +6331,42 @@ both.
 **What a naive change would break.** netavark's iptables driver moves its rules
 out of `inet netavark` into iptables-nft's tables, and changes what the firewall
 step was proven beside.
+
+### Health checks start fast, then run every two minutes (2026-12-09)
+
+Every service's health check runs every 120 seconds, with a `start_interval` of
+5 seconds. `tools/quadlet.py` writes `start_interval` as Podman's startup check:
+the same command, run every 5 seconds from the start until it first passes,
+which marks the container healthy and hands over to the regular check.
+`validate.sh` fails a check without a `start_interval` from 1 to 10 seconds, or
+with an interval no slower than it.
+
+**Why.** Each run is a `podman healthcheck run`, a process of Podman's and an
+exec into the container, and it took about 100 ms of CPU on a test host
+however small the command, CrowdSec's `cscli` 330 to 370. At the old intervals,
+20 to 60 seconds, the eleven checks came to about 40 ms of CPU a second all
+day, and at 120 seconds to about 12. Podman 5.4.2 also runs a plain check first
+a whole interval after the start, so a service read as starting for 20 to 60
+seconds after it was ready. Authentik's server and worker, which wait for their
+Postgres to be healthy, started 23 seconds in. With the startup check they
+started at 2.6 seconds, and Dozzle, Vector, Homepage and Uptime Kuma read
+healthy in 7 to 9 seconds rather than 32 to 61. The run is in docs/records.md,
+under Health checks at two minutes.
+
+A service that fails later is labelled unhealthy up to two minutes later than
+before, plus its retries. Nothing restarts a container on that label. The
+dashboard shows it and the daily smoke run reads it, while keepalived, the
+heartbeat and Uptime Kuma make checks of their own.
+
+A check that never passes holds its container at starting rather than
+unhealthy, since Podman's startup check ends only at a pass, and it goes on
+every 5 seconds. `make smoke` therefore counts a container still starting 15
+minutes after its start as unhealthy, past every service's start period and
+retries.
+
+**What a naive change would break.** Dropping `start_interval` holds a service
+at starting for two minutes after each start, and Authentik with it. Shortening
+the interval instead buys that back at the CPU above, all day.
 
 ### Images are pinned to current releases (2026-10-03)
 

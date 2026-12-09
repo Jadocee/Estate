@@ -285,6 +285,45 @@ of 2026-12-05, on trixie, and bookworm's images only as Legacy.
   `trixie-backports` and its pin as before.
 - Not run: on a Pi, or in Raspberry Pi OS's own images of either release.
 
+### Health checks at two minutes (2026-12-09)
+
+The gateway's stack in an isolated sandbox box with 4 vCPUs on Podman 5.4.2,
+under the units of the stacks before the change and after it.
+
+- Ten runs of each check by `podman healthcheck run` inside the box took 91 to
+  118 ms of CPU each, CrowdSec's 332, where `podman exec` of `true` alone took
+  139. Times the runs a second, the eleven checks came to 43 ms of CPU a second
+  at the old intervals and 12 at two minutes.
+- Measured at rest, the old checks added 36 ms of CPU a second over three
+  minutes. The new ones, Traefik stopped, since it restarts without its plugin
+  there, and Unbound's check stopped, added 4 over six minutes, within what the
+  rest of the stack varies by.
+- Every unit was stopped and `gateway.target` started, and the time from that
+  to each container reading healthy noted:
+
+| Container                              | Old units | New units |
+|----------------------------------------|-----------|-----------|
+| AdGuard Home                           | 1.4 s     | 2.6 s     |
+| AdGuard's theme                        | 1.4 s     | 1.4 s     |
+| security.txt                           | 2.6 s     | 2.6 s     |
+| Postgres                               | 23.2 s    | 1.4 s     |
+| Authentik's server and worker, started | 23.2 s    | 2.6 s     |
+| Dozzle                                 | 32.1 s    | 7.2 s     |
+| Vector                                 | 34.2 s    | 8.3 s     |
+| Homepage                               | 35.4 s    | 9.4 s     |
+| Uptime Kuma                            | 61.4 s    | 7.2 s     |
+| CrowdSec                               | 96.3 s    | 68.9 s    |
+
+- Unbound, which cannot recurse in an isolated box, read unhealthy under the old
+  units and starting under the new, and the stack step's wait named it so after
+  600 seconds. Twenty minutes after its start, `smoke.sh` failed with
+  `containers running but unhealthy: gw-unbound(starting for 20 min)`.
+- At rest, the proportional set sizes were Authentik's server 382 MiB, its
+  worker 154 and its Postgres 75, Uptime Kuma 165, Homepage 153, CrowdSec 106,
+  Vector 90, Dozzle 47, Squid 37, AdGuard Home 27 and Unbound 17. The box used
+  1.6 GiB in all, Traefik stopped.
+- Not run: the Pi.
+
 ## The network and the firewall
 
 ### The rendered firewall, walked in namespaces (2026-12-03)
@@ -898,6 +937,31 @@ estate waits for a release.
   AppSec was sent the first 65536 bytes and the backend all 102400. v1.8.2
   refused both. A gRPC one was refused under both.
 - Not run: HTTP/3, or the Pi.
+
+### Compression (2026-12-09)
+
+Traefik v3.8.1 at its pin, on a test host with 4 vCPUs, compressed two of the
+Omada controller's assets from a stand-in backend: ECharts' script of 1,012,066
+bytes and an Ant Design stylesheet of 379,889. Each encoding answered 100
+requests, twice, and the CPU is Traefik's own.
+
+| Asset      | Encoding | Bytes   | CPU per request | Wall per request |
+|------------|----------|---------|-----------------|------------------|
+| Script     | none     | 1012066 | 2.6 to 2.8 ms   | 8.4 to 11.5 ms   |
+| Script     | zstd     | 364117  | 12.2 ms         | 17.8 to 19.3 ms  |
+| Script     | gzip     | 339712  | 19.4 to 20.1 ms | 26.2 to 26.6 ms  |
+| Script     | Brotli   | 303450  | 56.7 to 58.9 ms | 63.5 to 68.0 ms  |
+| Stylesheet | none     | 379889  | 1.9 to 2.2 ms   | 8.1 to 8.4 ms    |
+| Stylesheet | zstd     | 56678   | 4.1 to 4.5 ms   | 9.6 to 10.0 ms   |
+| Stylesheet | gzip     | 50914   | 5.3 to 5.5 ms   | 10.9 to 11.1 ms  |
+| Stylesheet | Brotli   | 40977   | 12.3 to 12.4 ms | 17.4 to 18.1 ms  |
+
+- With `compress: {}`, `Accept-Encoding: gzip, deflate, br, zstd` was answered
+  with gzip, as were `gzip, deflate, br` and `gzip, deflate`.
+- With the template's list, zstd then gzip, the first was answered with zstd,
+  the other two and `zstd;q=0.5, gzip` with gzip, and `br` alone and `identity`
+  uncompressed.
+- Not run: the Pi, HTTP/3, or an answer under Traefik's 1,024-byte minimum.
 
 ### Capabilities dropped (2026-11-16)
 

@@ -503,10 +503,13 @@ has an install order of its own, in its own directory, and
 
 ## Sizing and alternatives
 
-Authentik's server, worker and Postgres want about 2 GB of RAM. CrowdSec wants a
-further 100 to 400 MB with AppSec enabled: about 100 MB idle on amd64 and more
-under load, not yet measured on the Pi. Vector wants under 100 MB. An 8 GB Pi 4
-is comfortable, 4 GB is tight and 2 GB is not viable.
+Authentik's server, worker and Postgres held about 600 MiB at rest on a test
+host, and the whole box 1.6 GiB, Traefik stopped (docs/records.md, under Health
+checks at two minutes). Authentik states 2 GB as its own minimum, and the budget
+here keeps to it. CrowdSec wants a further 100 to 400 MB with AppSec enabled:
+about 100 MB idle on amd64 and more under load, not yet measured on the Pi.
+Vector wants under 100 MB. An 8 GB Pi 4 is comfortable, 4 GB is tight and 2 GB
+is not viable.
 
 **Authentik stays on the Pi.** Moving it to a Proxmox VM would save memory but
 would make authentication depend on Proxmox being up, including the route used

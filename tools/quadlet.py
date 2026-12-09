@@ -775,6 +775,15 @@ def container_unit(name, svc, model, opts, healthy, oneshot):
                 ctr.append("%s=%s" % (unit_key, hc[key]))
         if "retries" in hc:
             ctr.append("HealthRetries=%d" % hc["retries"])
+        # Podman's first check waits a whole interval (observed on 5.4.2).
+        # start_interval becomes Podman's startup check, the same command run
+        # at that pace until it first passes, which marks the container
+        # healthy and hands over to the check above.
+        if hc.get("start_interval"):
+            ctr.append("HealthStartupCmd=%s" % literal(health_cmd(hc.get("test"))))
+            ctr.append("HealthStartupInterval=%s" % hc["start_interval"])
+            if hc.get("timeout"):
+                ctr.append("HealthStartupTimeout=%s" % hc["timeout"])
     args = []
     if svc.get("mem_limit"):
         args.append("--memory=%s" % svc["mem_limit"])
@@ -808,7 +817,8 @@ def container_unit(name, svc, model, opts, healthy, oneshot):
         if not hc or hc.get("disable"):
             raise ModelError("%s: another service waits for it to be healthy, and it has no healthcheck" % where)
         service.append("ExecStartPost=/usr/bin/podman wait --condition=healthy %s" % unit_of(name, model))
-        budget = seconds(hc.get("start_period", "0s")) + (seconds(hc.get("interval", "30s")) + seconds(hc.get("timeout", "30s"))) * (hc.get("retries", 3) + 1)
+        every = hc.get("start_interval") or hc.get("interval", "30s")
+        budget = seconds(hc.get("start_period", "0s")) + (seconds(every) + seconds(hc.get("timeout", "30s"))) * (hc.get("retries", 3) + 1)
         service.append("TimeoutStartSec=%d" % max(300, budget + 60))
     else:
         service.append("TimeoutStartSec=300")

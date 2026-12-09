@@ -467,8 +467,8 @@ the firmware's throttling, and any container's tasks past `HEALTH_PIDS_PCT`
 of its PID limit, 85, 10, 80 and 75 unless `.env` says otherwise.
 `alert.sh` holds its first failure and reports the second, naming what it
 crossed, then reminds hourly. Each success tells Uptime Kuma's push monitor,
-which pages when twenty minutes pass silent. On 8 GB, with Authentik alone
-wanting about 2, memory is the one to watch.
+which pages when twenty minutes pass silent. On 8 GB, with 2 GB kept for
+Authentik, the minimum it states, memory is the one to watch.
 
 The daily `gateway-smoke.timer` runs it with `--strict`, where a check that
 could not run is a failure. Unset `ADGUARD_*` or `STANDBY_ADGUARD_*` is a
