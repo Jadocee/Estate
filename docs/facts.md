@@ -71,7 +71,7 @@ so it is never stale.
 | personal | opennutrition | `ghcr.io/duartesantos8/opennutrition` | `0.3.2` | `sha256:717fd807f37f` | nutrition | personal/stacks/nutrition.yaml:16 |
 | personal | opennutrition-db | `docker.io/library/postgres` | `19.0-alpine` | `sha256:5486f5ec5895` | nutrition | personal/stacks/nutrition.yaml:137 |
 | personal | opennutrition-seed | `ghcr.io/duartesantos8/opennutrition-tools` | `0.3.2` | `sha256:767a3fc58702` | jobs | personal/stacks/nutrition.yaml:110 |
-| renovate | renovate | `ghcr.io/renovatebot/renovate` | `45.20.6` | `sha256:c60d43d666c2` | job | renovate/compose.yaml:16 |
+| renovate | renovate | `ghcr.io/renovatebot/renovate` | `45.23.2` | `sha256:160dba96ab13` | job | renovate/compose.yaml:16 |
 | renovate | trivy | `docker.io/aquasec/trivy` | `0.77.0` | `sha256:6c905f47039c` | scan | renovate/compose.yaml:66 |
 
 ## Images built here
