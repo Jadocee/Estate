@@ -285,6 +285,31 @@ of 2026-12-05, on trixie, and bookworm's images only as Legacy.
   `trixie-backports` and its pin as before.
 - Not run: on a Pi, or in Raspberry Pi OS's own images of either release.
 
+### Raspberry Pi's keyring and apt's lock (2026-12-09)
+
+The gateway's Pi, on trixie with Raspberry Pi's keyring 2021.1.1+rpt1, ran
+`make setup`. apt refused Raspberry Pi's archive, whose key that keyring binds
+by SHA-1, which apt 3.0.4's own policy refuses from 2026-02-01
+(`/usr/share/apt/default-sequoia.config`). The step then failed on dpkg's lock,
+which another apt held. Raspberry Pi's 2025.1+rpt1 binds the same key,
+`CF8A1AF502A2AA2D763BAE7E82B129927FA3303E`, by SHA-512. Its trixie images of
+2026-12-05 and 2026-12-09 ship it, and its archive keeps every keyring since
+2016.
+
+- In Debian 13's container, apt 3.0.4, with 2021.1.1+rpt1 installed and a
+  trixie source for the archive: `apt-get update` printed the Pi's error and
+  `--check` failed the keyring. With another process holding dpkg's lock for 15
+  seconds, `--sources` installed 2025.1+rpt1 from its URL at the SHA-256 the
+  script holds, saying once which process it waited on and for how long. The
+  next `apt-get update` took the archive's lists, and `--check` passed it. A
+  second run changed nothing.
+- `sqv`, under apt's policy, refused the archive's signature with the 2021 key
+  alone and accepted it with 2025.1+rpt1's, beside the 2021 file the upgrade
+  leaves in `/etc/apt/trusted.gpg.d`.
+- apt's own `DPkg::Lock::Timeout` waits for dpkg's lock but prints its waiting
+  line once a second, so the step waits itself and keeps apt's at 60 seconds.
+- Not run: on a Pi.
+
 ### The env step's questions (2026-12-09)
 
 `setup.sh --only env` ran in a copy of the checkout with no `.env`, its Podman

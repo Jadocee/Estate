@@ -39,9 +39,13 @@
 #   - each command from a Go module not at its pin, built in a throwaway
 #     container by tools/go/Containerfile and installed in /usr/local/bin,
 #     which comes before /usr/bin on every PATH the hosts' scripts run with.
+#   - on a host whose sources name Raspberry Pi's archive, its keyring at
+#     2025.1+rpt1 or later, the first to bind the archive's key by SHA-512,
+#     which apt 3.0 requires.
 #   apt-get update runs only when a source changed or a version wanted is not
 #   in the lists apt already holds, so a run with nothing to move stays off
-#   the network.
+#   the network. Another apt holding the lock, as the daily update does just
+#   after a boot, is waited for.
 #
 # Refused: a host with Docker's engine, which would filter and forward its
 # containers' traffic beside Podman's, as the estate installs on a clean
@@ -254,6 +258,62 @@ pin_text() {
     "Package: ${names[*]}" "Pin: release n=${codename}-backports" "Pin-Priority: 990"
 }
 
+# Raspberry Pi's archive, which Raspberry Pi OS names in its own sources for
+# the Pi's kernel and firmware. apt 3.0 refuses a key bound by SHA-1 from
+# 2026-02-01 (/usr/share/apt/default-sequoia.config), and every keyring before
+# 2025.1+rpt1 binds the archive's key so. apt then cannot fetch the newer
+# keyring from the archive it no longer trusts, so the package is fetched once
+# by its URL and SHA-256, after which apt keeps it current.
+RPI_HOSTRE='archive\.raspberrypi\.(com|org)'
+RPI_KEYRING=raspberrypi-archive-keyring
+RPI_KEYRING_MIN=2025.1+rpt1
+RPI_KEYRING_URL="https://archive.raspberrypi.com/debian/pool/main/r/${RPI_KEYRING}/${RPI_KEYRING}_${RPI_KEYRING_MIN}_all.deb"
+RPI_KEYRING_SHA256=2e727149d7acb8cc7f604e66d0049161039c8aa1eaf1175e54f9e69d963d60e4
+rpi_sources() {
+  grep -lsE "^[^#]*${RPI_HOSTRE}" /etc/apt/sources.list /etc/apt/sources.list.d/*.list /etc/apt/sources.list.d/*.sources
+  return 0
+}
+# Succeeds while a source names the archive and its keyring is older than
+# RPI_KEYRING_MIN, leaving the installed version in have.
+rpi_keyring_old() {
+  [[ -n "$(rpi_sources)" ]] || return 1
+  pkg_state "${RPI_KEYRING}"
+  [[ -z "${have}" ]] || ! dpkg --compare-versions "${have}" ge "${RPI_KEYRING_MIN}"
+}
+
+# The process holding apt's or dpkg's lock, as "PID (name)", or nothing. apt
+# and dpkg lock by fcntl, which /proc/locks lists by the file's inode.
+LOCK_WAIT=1800
+apt_holder() {
+  local f ino pid
+  for f in /var/lib/dpkg/lock-frontend /var/lib/dpkg/lock /var/lib/apt/lists/lock; do
+    ino="$(stat -c %i "${f}" 2>/dev/null)" || continue
+    pid="$(awk -v ino="${ino}" '$2 == "POSIX" { n = split($6, d, ":"); if (d[n] == ino && $5 > 0) { print $5; exit } }' /proc/locks 2>/dev/null)"
+    [[ -n "${pid}" ]] || continue
+    echo "${pid} ($(cat "/proc/${pid}/comm" 2>/dev/null || echo gone))"
+    return 0
+  done
+  return 0
+}
+# Waits up to LOCK_WAIT seconds for another apt, as the daily update just
+# after a boot runs, saying once what it waits on.
+wait_for_apt() {
+  local who waited=0
+  who="$(apt_holder)"
+  [[ -n "${who}" ]] || return 0
+  echo "Process ${who} holds apt's lock, as the daily update does just after a boot. Waiting for it to finish, for up to $((LOCK_WAIT / 60)) minutes."
+  while [[ -n "${who}" ]]; do
+    if (( waited >= LOCK_WAIT )); then
+      echo "Process ${who} still holds apt's lock after $((LOCK_WAIT / 60)) minutes. See what it is doing with ps -fp ${who%% *}, then run this again." >&2
+      return 1
+    fi
+    sleep 5
+    waited=$((waited + 5))
+    who="$(apt_holder)"
+  done
+  echo "apt's lock is free after ${waited} seconds."
+}
+
 # Every other file that names the repository on a line not commented out.
 other_sources() {
   local f
@@ -410,6 +470,12 @@ if [[ "${mode}" == --check ]]; then
     bad "${BP_SOURCE} or ${BP_PIN} is still here, and tools/host-packages.txt takes nothing from backports for ${host}: make packages takes them away"
   fi
 
+  if rpi_keyring_old; then
+    bad "${RPI_KEYRING} is ${have:-not installed}, older than ${RPI_KEYRING_MIN}, so apt refuses Raspberry Pi's archive, whose key it binds by SHA-1, and the Pi's kernel and firmware stop moving: make packages installs it"
+  elif [[ -n "$(rpi_sources)" ]]; then
+    ok "${RPI_KEYRING} at ${have}, whose key apt accepts for Raspberry Pi's archive"
+  fi
+
   left="$(docker_left | paste -sd ' ')"
   [[ -z "${left}" ]] ||
     bad "Docker's engine is installed (${left}): the estate runs on Podman alone, on a clean Debian"
@@ -476,7 +542,8 @@ if [[ "${codename}" != "${RELEASE}" ]]; then
   echo "not one of its Legacy images, which are Debian 12. Nothing was installed." >&2
   exit 1
 fi
-APT=(apt-get -y -q -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold)
+APT=(apt-get -y -q -o DPkg::Lock::Timeout=60
+     -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold)
 
 # Podman is never installed beside Docker: the host would have two engines,
 # each filtering the other's traffic.
@@ -553,14 +620,42 @@ else
   done
 fi
 
+# Raspberry Pi's keyring, while the one installed binds the archive's key by
+# SHA-1, from the package fetched by URL and checked by SHA-256.
+if rpi_keyring_old; then
+  command -v curl >/dev/null ||
+    { echo "curl is missing, and ${RPI_KEYRING} ${RPI_KEYRING_MIN} is fetched with it: apt-get install curl, then run this again." >&2; exit 1; }
+  echo "${RPI_KEYRING} is ${have:-not installed}, whose key apt refuses for Raspberry Pi's archive as bound by SHA-1. Installing ${RPI_KEYRING_MIN}."
+  kdir="$(mktemp -d)"
+  chmod 0755 "${kdir}"
+  if ! curl -fsSL --retry 3 -o "${kdir}/keyring.deb" "${RPI_KEYRING_URL}"; then
+    rm -rf -- "${kdir:?}"
+    echo "Could not fetch ${RPI_KEYRING_URL}." >&2
+    exit 1
+  fi
+  if [[ "$(sha256sum "${kdir}/keyring.deb" | cut -d' ' -f1)" != "${RPI_KEYRING_SHA256}" ]]; then
+    rm -rf -- "${kdir:?}"
+    echo "${RPI_KEYRING_URL} is not the package whose SHA-256 tools/host-packages.sh holds, so nothing was installed." >&2
+    exit 1
+  fi
+  chmod 0644 "${kdir}/keyring.deb"
+  wait_for_apt || exit 1
+  rc=0
+  "${APT[@]}" install "${kdir}/keyring.deb" || rc=$?
+  rm -rf -- "${kdir:?}"
+  (( rc == 0 )) || { echo "apt-get could not install ${RPI_KEYRING} ${RPI_KEYRING_MIN}. Its output above says why." >&2; exit 1; }
+  need_update=1
+fi
+
 updated=0
 update_lists() {
   (( updated )) && return 0
   updated=1
   local log
+  wait_for_apt || exit 1
   log="$(mktemp)"
   echo "Fetching apt's package lists"
-  if ! apt-get update -q >"${log}" 2>&1 || grep -qE '^(E|W):' "${log}"; then
+  if ! apt-get update -q -o DPkg::Lock::Timeout=60 >"${log}" 2>&1 || grep -qE '^(E|W):' "${log}"; then
     echo "apt-get update reported problems. Going on with what it could fetch:" >&2
     grep -E '^(E|W):' "${log}" | sed 's/^/  /' >&2
   fi
@@ -641,6 +736,7 @@ if (( ${#debian_want[@]} + ${#vendor_want[@]} )); then
   fi
 fi
 
+(( ${#debian_want[@]} + ${#vendor_want[@]} )) && { wait_for_apt || exit 1; }
 if (( ${#debian_want[@]} )); then
   echo "From the Debian archive and its backports: ${debian_want[*]}"
   "${APT[@]}" install --no-install-recommends "${debian_want[@]}" ||
