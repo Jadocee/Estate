@@ -230,7 +230,7 @@ def absolute(spec, workdir):
     return spec
 
 
-def gather(path, env, workdir, model, seen, included=False):
+def gather(path, env, workdir, model, seen):
     """One file's services, networks and volumes, its includes first, relative paths at workdir."""
     if path in seen:
         raise ModelError("%s is included twice" % path)
@@ -247,7 +247,7 @@ def gather(path, env, workdir, model, seen, included=False):
             sub_dir = (path.parent / spec["project_directory"]).resolve() if spec.get("project_directory") else sub_path.parent
             outer = model.get("_included")
             model["_included"] = True
-            gather(sub_path, sub_env, sub_dir, model, seen, True)
+            gather(sub_path, sub_env, sub_dir, model, seen)
             model["_included"] = outer
     doc = {k: interpolate_tree(v, env, k) for k, v in raw.items() if k in ("name", "services", "networks", "volumes")}
     if doc.get("name") and not model.get("name"):
@@ -419,7 +419,7 @@ def healthcheck(spec, where):
     return out
 
 
-def depends(spec, where):
+def depends(spec):
     if isinstance(spec, list):
         return {name: {"condition": "service_started", "required": True} for name in spec}
     out = {}
@@ -454,7 +454,7 @@ COLLECTIONS = {"environment", "labels", "ports", "volumes", "tmpfs", "depends_on
                "devices", "cap_add", "cap_drop", "security_opt", "profiles"}
 
 
-def normalise(name, spec, project, model, env, where):
+def normalise(spec, model, env, where):
     out = {}
     for key, value in spec.items():
         if key.startswith("x-"):
@@ -482,7 +482,7 @@ def normalise(name, spec, project, model, env, where):
         elif key in ("command", "entrypoint"):
             out[key] = split_command(value)
         elif key == "depends_on":
-            out[key] = depends(value, w)
+            out[key] = depends(value)
         elif key == "networks":
             out[key] = {n: v for n, v in (value.items() if isinstance(value, dict) else ((n, None) for n in value))}
         elif key == "extra_hosts":
@@ -531,7 +531,7 @@ def build_model(directory, files=(), profiles=()):
         names = spec.get("profiles") or []
         if names and "*" not in active and not active & set(names):
             continue
-        services[name] = normalise(name, dict(spec), project, model, env, "services.%s" % name)
+        services[name] = normalise(dict(spec), model, env, "services.%s" % name)
     used_networks = {n for s in services.values() for n in (s.get("networks") or {})}
     networks = {}
     for name in sorted(used_networks):

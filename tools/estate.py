@@ -257,7 +257,7 @@ def services(d):
     return out
 
 
-def dockerfile_bases(d, context, compose_file):
+def dockerfile_bases(context, compose_file):
     """The upstream images a build context's Dockerfile starts from."""
     base = ((ROOT / compose_file).parent / context).resolve()
     df = base / "Dockerfile"
@@ -290,7 +290,7 @@ def inventory():
             maker = contexts.get(s["image"])
             if maker:
                 s["context"] = s["context"] or maker["context"]
-                s["bases"] = dockerfile_bases(d, maker["context"], maker["file"])
+                s["bases"] = dockerfile_bases(maker["context"], maker["file"])
                 built.append(s)
             else:
                 pulled.append(s)
