@@ -641,14 +641,22 @@ Not run: against the real Starr apps.
 Each from an empty `/config`, with the stack's capabilities, account and Forms
 authentication, on a test host's Docker unless a line names Podman.
 
-- On 2026-12-04, Prowlarr 3.1.0's, Lidarr 3.1.6's and SABnzbd 5.1.3's new
-  builds, which change Alpine's packages alone, OpenSSL 3.5.10 and zstd 1.6.0
-  among them: Prowlarr and Lidarr answered `/ping` in 4 seconds. Without the
-  key or with a wrong one they answered 401, and with it 200. A browser's `/`
-  was sent to `/login`, and an XHR without a session was answered 401. SABnzbd
-  gave its version in a second and refused its queue without a key and with a
-  wrong one. Each ran as `PUID`, which owned all of `/config`, and Lidarr's
-  read-only plugins directory stayed empty.
+- On 2026-12-04, Prowlarr 3.1.0's and SABnzbd 5.1.3's new builds, which
+  change Alpine's packages alone, OpenSSL 3.5.10 and zstd 1.6.0 among them:
+  Prowlarr answered `/ping` in 4 seconds. Without the key or with a wrong one
+  it answered 401, and with it 200. A browser's `/` was sent to `/login`, and
+  an XHR without a session was answered 401. SABnzbd gave its version in a
+  second and refused its queue without a key and with a wrong one. Each ran
+  as `PUID`, which owned all of `/config`.
+- On 2026-12-09, Lidarr 3.1.6's build ls52, under Podman 4.9.3 with no
+  network and the stack's capabilities, which changes Alpine's packages
+  alone: apk-tools 3.0.11, BusyBox 1.37.0-r32, libffi 3.8.3, SQLite's
+  library 3.54.1 and xz 5.8.5. Its `/app/lidarr/bin` is ls51's byte for byte,
+  its own SQLite among it. It answered `/ping` in 5 seconds. Without the key
+  or with a wrong one it answered 401, and with it 200. A browser's `/` was
+  sent to `/login`, an XHR without a session was answered 401, and it logged
+  no error. `PUID` owned all of `/config` but the read-only plugins
+  directory, which stayed empty.
 - On 2026-12-09, Bazarr 1.6.2's build ls376, under Podman 4.9.3 with no
   network, which changes Alpine's packages alone: apk-tools 3.0.11, BusyBox
   1.37.0-r31, libffi 3.8.3 and xz 5.8.5, its Python packages as they were.
