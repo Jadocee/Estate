@@ -486,12 +486,12 @@ OpenSSH running and root's `authorized_keys` a link into `/etc/pve`: 78 of 78.
   The files follow Proxmox's own writer (proxmox-section-config), which
   writes each property as a tab, its name and its value, in order of name.
 
-### The LAN VMs' script (2026-12-07)
+### The LAN VMs' script (2026-12-09)
 
 `tests/proxmox-vm.sh` ran `scripts/proxmox-vm.sh` against stand-ins for `qm`,
 `pvesh` and `pvesm` that booted the pinned cloud image,
-debian-13-generic-amd64-20261130-2678, under QEMU on q35 with OVMF and Secure
-Boot's keys enrolled: 100 of 100.
+debian-13-generic-amd64-20261208-2686, under QEMU on q35 with OVMF and Secure
+Boot's keys enrolled: 101 of 101.
 
 - Refused before anything was touched: an unknown VM, root as the operator,
   `--convert` for the media VM, an address past 255, a /31, a default route
@@ -507,7 +507,10 @@ Boot's keys enrolled: 100 of 100.
   and Ed25519 keys, written after the account was made, as cloud-init 25.1 drops
   a key of a type it does not know, ML-DSA-44's among them, without a word.
 - The apps VM was made in 3 minutes as apps/docs/01-proxmox.md sizes it, with
-  every line of its config the script sets. cloud-init was then off, its drive
+  every line of its config the script sets. The script returned once it had
+  started the VM again, and sshd answered 36 seconds later. A first run on
+  this image, which logged in at once, had every login reset by the guest
+  before sshd listened, so the test now waits for sshd's banner. cloud-init was then off, its drive
   and snippets were gone and Start at boot was on. The script printed the
   ML-DSA-44 and Ed25519 host keys.
 - The operator logged in with the ML-DSA-44 key over ML-KEM, the VM signing with
