@@ -314,6 +314,9 @@ print(key if re.fullmatch(r"qbt_[A-Za-z0-9]{28}", key) else "")')" || return 1
   [[ -n "${JANITORR_JELLYFIN_PASSWORD:-}" ]] || { put JANITORR_JELLYFIN_PASSWORD "$(gen 32)"; echo "generated JANITORR_JELLYFIN_PASSWORD"; }
   # Seeded into Tdarr's configuration once. A later one is simply a new key.
   [[ -n "${TDARR_API_KEY:-}" ]] || { put TDARR_API_KEY "$(gen tdarr)"; echo "generated TDARR_API_KEY"; }
+  # Tdarr's admin password, seeded as the server first starts, and given by
+  # the firstrun step to an admin whose password is still the key.
+  [[ -n "${TDARR_ADMIN_PASSWORD:-}" ]] || { put TDARR_ADMIN_PASSWORD "$(gen 24)"; echo "generated TDARR_ADMIN_PASSWORD"; }
   # SABnzbd's keys, which seed.sh writes into sabnzbd.ini before its first
   # start. Once the file exists, they are adopted from it.
   file="${CONFIG_ROOT}/sabnzbd/sabnzbd.ini"

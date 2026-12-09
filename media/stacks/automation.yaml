@@ -403,7 +403,7 @@ services:
     # Nothing pulls it by this name: make build and setup's stack step
     # take it from the estate's registry where CI built it from these files,
     # or build it (../tools/images.sh), in seconds when nothing changed.
-    image: media-tdarr:3.11.00
+    image: media-tdarr:3.12.00
     build:
       context: ../images/tdarr
     pull_policy: never
@@ -426,11 +426,14 @@ services:
       inContainer: "true"
       nodeName: media-internal
       # Local accounts, bcrypt-hashed. With none yet, Tdarr makes admin as it
-      # starts, with the seeded key as its password, and so takes no
-      # registration (create_seeded_api_key in Tdarr_Server_Rust at 3.11.00).
-      # Sign in with it after the first start (docs/02-install.md).
+      # starts, and so takes no registration (create_seeded_api_key in
+      # Tdarr_Server_Rust at 3.12.00). Its password is seededAdminPassword,
+      # not the key the node and the scripts hold, which Tdarr would take
+      # without it. A server made before is moved off the key by the
+      # firstrun step (docs/02-install.md).
       auth: "true"
       seededApiKey: ${TDARR_API_KEY:?TDARR_API_KEY must be set in .env}
+      seededAdminPassword: ${TDARR_ADMIN_PASSWORD:?TDARR_ADMIN_PASSWORD must be set in .env}
       apiKey: ${TDARR_API_KEY}
     volumes:
       - ${CONFIG_ROOT}/tdarr/server:/app/server

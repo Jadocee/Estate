@@ -2236,7 +2236,7 @@ Jellystat keeps the hash its page sends, CryptoJS's SHA3 of the password,
 which is Keccak-512 and not hashlib's SHA3. So the step has Jellystat's own
 crypto-js make it, inside its container, and the page then takes the password
 as typed. Tdarr's libraries carry every setting its page gives a new library
-at 3.11.00 (`static/js/main.*.js`), which neither scan nor watch the folder,
+at 3.12.00 (`static/js/main.*.js`), which neither scan nor watch the folder,
 so nothing is transcoded until the household chooses each library's plugins or
 flow and scans it. Dispatcharr takes three sign-ins a minute from one address,
 every attempt counted (its `login` rate in `settings.py` at v0.34.1), so a
@@ -2343,34 +2343,47 @@ container's own, so no Redis dump survives into it.
 Redis back. Valkey's pin moves on its own: build and run the image at each
 move, as at each Dispatcharr release.
 
-### Tdarr's `auth` on, with `seededApiKey` and the node's `apiKey` from `TDARR_API_KEY` (2026-10-08)
+### Tdarr's `auth` on, with `seededApiKey` and the node's `apiKey` from `TDARR_API_KEY`, and `seededAdminPassword` from `TDARR_ADMIN_PASSWORD` (2026-12-09)
 
 **Why.** Before 3.00.00 Tdarr shipped with authentication off. A new install
 now starts with it on and takes the first registration as its administrator.
 On, it keeps local bcrypt accounts, and its internal node is refused 401
 without a key. With the shared key the node registers.
 
-Given the seeded key and no account, it makes `admin` as it starts, with the
-key as its password (`create_seeded_api_key` in `Tdarr_Server_Rust`), and so
-takes no registration from the first start. Anonymous calls to the data API
-got 401 and the key was accepted. `admin` signed in with it and every
-registration was refused 403. Without the stack's environment, Tdarr wrote
+Given the seeded key and no account, it makes `admin` as it starts, and so
+takes no registration from the first start (`create_seeded_api_key` in
+`Tdarr_Server_Rust`). Without `seededAdminPassword`, new at 3.12.00, that
+password is the key, which the node, `firstrun.sh` and `smoke.sh` all hold,
+and Tdarr warns that whoever holds it signs in as `admin`. So `admin` is
+seeded with `TDARR_ADMIN_PASSWORD`, which `setup.sh` generates and
+`validate.sh` refuses equal to the key. An `admin` made before then keeps
+the key as its password, so the `firstrun` step signs in with it and moves
+it to `TDARR_ADMIN_PASSWORD` through Tdarr's own `auth/reset-password`, and
+leaves one changed in Tdarr as it is. `smoke.sh` fails the key signing in.
+
+At 3.12.00, from empty, anonymous calls to the data API got 401 and the key
+was accepted. `admin` signed in with `TDARR_ADMIN_PASSWORD` and not with the
+key, and every registration was refused 403. A server made without the
+password moved off the key through the same call, which answered 201, and the
+key kept the API. Without the stack's environment, Tdarr wrote
 `"auth": true` and took a first registration (section 8).
 
 **What a naive change would break.** Turning it off to "avoid a second
 login" leaves Tdarr open to every WireGuard peer until the gateway's rule is
-loaded, and to anything on the Pi after.
+loaded, and to anything on the Pi after. Dropping `seededAdminPassword` makes
+every holder of the API key Tdarr's administrator on a new server.
 
-### Tdarr 3.11.00, pinned by tag and digest (2026-12-02)
+### Tdarr 3.12.00, pinned by tag and digest (2026-12-09)
 
 **Why.** Tdarr is closed source. Its server ships compiled, in Rust since
 3.00.00, and no changelog was within reach, so each release is read from its
 image against the one before: its base layers, packages, init scripts,
-services and the server's functions by name. At 3.11.00 the server still
+services and the server's functions by name. At 3.12.00 the server still
 holds `create_seeded_api_key`, which makes the seeded `admin` of Tdarr's
-`auth` section, and both pages still ask jsDelivr for monaco-editor 0.36.1
-alone, which the image built here removes (the next section). Its base
-carries jellyfin-ffmpeg8 8.1.2 and HandBrake 1.10.2. The build installs its
+`auth` section, now with `seededAdminPassword`, and both pages still ask
+jsDelivr for monaco-editor 0.36.1 alone, which the image built here removes
+(the next section). Its base, packages and init scripts are 3.11.00's, and
+carry jellyfin-ffmpeg8 8.1.2 and HandBrake 1.10.2. The build installs its
 packages from an Ubuntu snapshot taken two weeks before the build day and
 upgrades them. Each service applies `UMASK` itself, and the init scripts'
 branch for a start as a user other than root is not used here.
@@ -2379,15 +2392,15 @@ branch for a start as a user other than root is not used here.
 says what a release changes, and one can change how Tdarr signs people in,
 as 2.94.03 did.
 
-### Tdarr 3.11.00, rebuilt here without jsDelivr (2026-12-02)
+### Tdarr 3.12.00, rebuilt here without jsDelivr (2026-12-09)
 
-`media-tdarr:3.11.00`, from `images/tdarr` over
-`ghcr.io/haveagitgat/tdarr:3.11.00`, with Monaco served by Tdarr at
+`media-tdarr:3.12.00`, from `images/tdarr` over
+`ghcr.io/haveagitgat/tdarr:3.12.00`, with Monaco served by Tdarr at
 `/monaco/vs`.
 
 **Why.** Tdarr's plugin and flow pages open Monaco, its code editor, through
 `@monaco-editor/loader`, whose default asks `cdn.jsdelivr.net` for
-monaco-editor 0.36.1 (`static/js/main.*.js` at 3.11.00, the server's page
+monaco-editor 0.36.1 (`static/js/main.*.js` at 3.12.00, the server's page
 and the node's copy alike), and the image holds no copy of it. No browser
 here reaches jsDelivr, so the editor would not open. The image is upstream's
 with that one address made `/monaco/vs`, and `min/vs` of monaco-editor
@@ -2409,7 +2422,7 @@ npm registry's monaco-editor with a sha256.
 **Why.** With `6`, the image's init apt-installs a jellyfin-ffmpeg6 package
 downloaded from GitHub at every start, as root
 (`/etc/cont-init.d/03-setup-ffmpeg`). Unset, Tdarr uses the FFmpeg its image
-carries, jellyfin-ffmpeg8 8.1.2 at 3.11.00.
+carries, jellyfin-ffmpeg8 8.1.2 at 3.12.00.
 
 **What a naive change would break.** Setting it adds an unpinned download to
 every start.

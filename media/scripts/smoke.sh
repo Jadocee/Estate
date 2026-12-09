@@ -484,6 +484,17 @@ if profile_on tdarr; then
                          -d '{"data":{"collection":"LibrarySettingsJSONDB","mode":"getAll"}}' "${tdarr_url}" \
                          <<<"x-api-key: ${TDARR_API_KEY}" | python3 -c 'import json, sys; print(len(json.load(sys.stdin)))' 2>/dev/null)"
     [[ "${tdarr_libraries:-0}" != 0 ]] || note "Tdarr holds no library, so it transcodes nothing: make firstrun adds Movies and Shows"
+    # The key travels to every script here, and must not sign in as admin,
+    # as it did on a server made before 3.12.00. The body comes on stdin.
+    tdarr_admin="$(python3 -c 'import json, sys; print(json.dumps({"username": "admin", "password": sys.stdin.read().rstrip("\n")}))' \
+                     <<<"${TDARR_API_KEY}" |
+                   curl -s -o /dev/null -w '%{http_code}' -m 10 -H 'Content-Type: application/json' -d @- \
+                     "http://${VM_MEDIA_HOST}:8265/api/v2/public/auth/login")"
+    case "${tdarr_admin}" in
+      401) pass "Tdarr's admin does not sign in with the API key" ;;
+      200) bad "Tdarr's admin signs in with TDARR_API_KEY, so whoever holds the key is its administrator: make firstrun gives it TDARR_ADMIN_PASSWORD" ;;
+      *) bad "Tdarr answered ${tdarr_admin} to admin's sign-in with the key (want 401)" ;;
+    esac
   else
     bad "Tdarr: anonymous ${tdarr_anon}, with the .env key ${tdarr_keyed} (want 401 and 200)"
   fi

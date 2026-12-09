@@ -286,10 +286,13 @@ Authentik session first and then for the app's own login.
    is transcoded until a library is scanned, and then by the plugins Tdarr
    starts every library with. Choose each library's plugins or flow before its
    first scan. Sign in at `https://tdarr.${DOMAIN}` as `admin`, with
-   `TDARR_API_KEY` from `.env` as the password: Tdarr makes that account at
-   its first start, and registers no one. Change the password in Tdarr if you
-   like. The key keeps its access to the API, which the internal node, the
-   `firstrun` step and `make smoke` use.
+   `TDARR_ADMIN_PASSWORD` from `.env` as the password: Tdarr makes that
+   account at its first start, and registers no one. An `admin` made before
+   3.12.00 signed in with `TDARR_API_KEY`, and the step gives it
+   `TDARR_ADMIN_PASSWORD` in the key's place. One whose password was changed
+   in Tdarr is left as it is. The key keeps its access to the API, which the
+   internal node, the `firstrun` step and `make smoke` use, and no longer
+   signs in as `admin`.
 10. **qui** (`qui`), qBittorrent's frontend at `https://qbit.${DOMAIN}`, needs
     nothing by hand. With `qui` in `COMPOSE_PROFILES`, as shipped, the `env`
     step makes `QUI_SESSION_SECRET` and `QUI_PASSWORD`. The `stack` step makes

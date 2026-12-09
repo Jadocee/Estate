@@ -608,16 +608,32 @@ through the gateway (docs/gaps.md, item 39).
 
 Not run: on this VM, a stream or a recording through Valkey's queue.
 
-### Tdarr 3.11.00 (2026-12-02)
+### Tdarr 3.12.00 (2026-12-09)
 
-As built here, in 89 seconds, on a test host's Docker: the build's own
-checks passed, and its page asks `/monaco/vs` and no jsDelivr. Its base,
-under every release since 3.08.00, carries jellyfin-ffmpeg8 8.1.2. From
-empty with the stack's flags, it refused anonymous API calls with 401, took
-the key, registered the internal node and reported its Rust server `good` at
-3.11.00. It logged errors only for what the test host refused it.
+Read against 3.11.00 from both images: its base layers, Ubuntu's packages,
+the init scripts and the jellyfin-ffmpeg8 8.1.2 they carry are 3.11.00's
+alike, and the page's new-library settings differ in minified names alone.
+The server's string tables add `seededAdminPassword`, the warning that the
+key signs in as `admin` without it, and `auth/reset-password`.
 
-Not run: on this VM, or a transcode.
+As built here, in the media box under Podman 5.4.2, with the box's own file
+and process limits passed to the build: the `ADD`'s sha256 and the build's
+own checks passed. Its page asks `/monaco/vs` and no jsDelivr, and Tdarr
+answered Monaco's `loader.js` as JavaScript and its CSS as CSS.
+
+- From empty with the stack's environment, it refused anonymous and wrong
+  key calls to the data API with 401 and took the key. `admin` signed in with
+  `TDARR_ADMIN_PASSWORD` and was refused with the key, every registration was
+  refused 403, and the internal node registered within 15 seconds.
+- A server made without `seededAdminPassword`, as one before 3.12.00 was,
+  let `admin` sign in with the key. `firstrun.sh`'s Tdarr step, run from the
+  file, moved it to `TDARR_ADMIN_PASSWORD`, then added the two libraries.
+  The key no longer signed in and kept the API. A second run said both were
+  done, one with neither password left `admin` as it was, and one with the
+  password empty failed and changed nothing.
+- Neither server logged the password.
+
+Not run: on this VM, `smoke.sh` whole or a transcode.
 
 ### Unpackerr 1.1.0 (2026-12-02)
 

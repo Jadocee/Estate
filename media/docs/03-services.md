@@ -418,14 +418,17 @@ Profilarr is left as it is, and `make downloads` says so.
 **Tdarr** runs with its own authentication on (`auth`). Its internal node
 presents `TDARR_API_KEY`, which the server is seeded with, or the server
 refuses it. Its administrator is `admin`, which it makes at its first start
-with that key as the password, and it takes no registration. It uses the
-FFmpeg its image carries, jellyfin-ffmpeg8 at 3.11.00: with `ffmpegVersion`
-set, the container would download and install another from GitHub at every
-start, as root. Its code editor, Monaco, which the plugin and flow pages open,
-comes from Tdarr itself: the VM builds its image (images/tdarr) with the
-release the page asks for, which upstream's would fetch from jsDelivr.
-`make smoke` checks that the page asks Tdarr for it. The `firstrun` step adds
-its libraries while it holds none (docs/02-install.md, section 4, step 9).
+with `TDARR_ADMIN_PASSWORD` as the password, and it takes no registration.
+The `firstrun` step moves an `admin` made before 3.12.00, whose password was
+the key, onto `TDARR_ADMIN_PASSWORD`, and `make smoke` fails the key signing
+in. It uses the FFmpeg its image carries, jellyfin-ffmpeg8 at 3.12.00: with
+`ffmpegVersion` set, the container would download and install another from
+GitHub at every start, as root. Its code editor, Monaco, which the plugin
+and flow pages open, comes from Tdarr itself: the VM builds its image
+(images/tdarr) with the release the page asks for, which upstream's would
+fetch from jsDelivr. `make smoke` checks that the page asks Tdarr for it.
+The `firstrun` step adds its libraries while it holds none
+(docs/02-install.md, section 4, step 9).
 
 **Bazarr** runs an image the VM builds as well (images/bazarr), which asks
 GitHub for its announcements, four times a day, where upstream's asks jsDelivr
