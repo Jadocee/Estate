@@ -3255,7 +3255,7 @@ removing it.
 **Why.** Traefik replaces `X-Forwarded-For` and `X-Real-Ip` with the address it
 was reached from, since no entry point trusts another's, but passes any other
 header as sent. openNutrition, behind `TRUST_PROXY`, reads `CF-Connecting-IP`
-before either (`clientIp` in `src/server/http.ts` at 0.3.1), so a caller naming
+before either (`clientIp` in `src/server/http.ts` at 0.3.2), so a caller naming
 a new address each time passed its throttles on sign-in, sign-up and the
 pairing code. No Cloudflare stands in front of this gateway, so no request
 carries the header honestly. Through Traefik v3.8.1, with the header emptied,
@@ -3592,7 +3592,7 @@ or followed by `/`.
 
 **Why.** openNutrition's AI would send the couple's meal photos and words to a
 model's provider. The VM sets `AI_PROVIDER=none`, but the admin's AI settings
-are kept in its database and outrank it (`loadAiConfig` at 0.3.1), so one save
+are kept in its database and outrank it (`loadAiConfig` at 0.3.2), so one save
 there would undo it. The sign-in by one-time code for another device serves the
 phone apps, none of which passes forward auth, and would mint a session on a
 code typed in a browser that had.
@@ -3764,7 +3764,7 @@ read every key Aurral holds.
 The personal VM's Actual, Ghostfolio, Wallos, linkding, Nametag and openGym sit
 behind forward auth and sign in through OpenID clients of their own: `actual`,
 `ghostfolio`, `wallos`, `linkding`, `nametag` and `opengym`. openNutrition has
-no OpenID sign-in at 0.3.1, so its forward-auth application, `openNutrition`,
+no OpenID sign-in at 0.3.2, so its forward-auth application, `openNutrition`,
 shown in the library, is the gateway's only part in its sign-in, and behind it
 each partner keeps an account of openNutrition's own.
 

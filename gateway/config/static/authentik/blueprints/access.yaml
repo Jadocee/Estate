@@ -1042,7 +1042,7 @@ entries:
       identifiers: {target: !KeyOf app-nametag, group: !KeyOf personal}
       attrs: {order: 0}
 
-    # openNutrition has accounts of its own and no OpenID sign-in (0.3.1):
+    # openNutrition has accounts of its own and no OpenID sign-in (0.3.2):
     # forward auth, bound to personal alone, stands in front of them. The
     # two routes openGym's web app calls cross-origin are on chain-internal,
     # never here (personal.yaml.tmpl).

@@ -68,9 +68,9 @@ so it is never stale.
 | personal | nametag-db | `docker.io/library/postgres` | `19.0-alpine` | `sha256:5486f5ec5895` | circle | personal/stacks/circle.yaml:117 |
 | personal | opengym | `ghcr.io/duartesantos8/opengym-web` | `1.4.6` | `sha256:0090133859ad` | gym | personal/stacks/gym.yaml:121 |
 | personal | opengym-api | `ghcr.io/duartesantos8/opengym-api` | `1.4.6` | `sha256:1913df42d97a` | gym | personal/stacks/gym.yaml:15 |
-| personal | opennutrition | `ghcr.io/duartesantos8/opennutrition` | `0.3.1` | `sha256:52a60ab74e08` | nutrition | personal/stacks/nutrition.yaml:16 |
+| personal | opennutrition | `ghcr.io/duartesantos8/opennutrition` | `0.3.2` | `sha256:717fd807f37f` | nutrition | personal/stacks/nutrition.yaml:16 |
 | personal | opennutrition-db | `docker.io/library/postgres` | `19.0-alpine` | `sha256:5486f5ec5895` | nutrition | personal/stacks/nutrition.yaml:137 |
-| personal | opennutrition-seed | `ghcr.io/duartesantos8/opennutrition-tools` | `0.3.1` | `sha256:94e160fde77f` | jobs | personal/stacks/nutrition.yaml:110 |
+| personal | opennutrition-seed | `ghcr.io/duartesantos8/opennutrition-tools` | `0.3.2` | `sha256:767a3fc58702` | jobs | personal/stacks/nutrition.yaml:110 |
 | renovate | renovate | `ghcr.io/renovatebot/renovate` | `45.20.6` | `sha256:c60d43d666c2` | job | renovate/compose.yaml:16 |
 | renovate | trivy | `docker.io/aquasec/trivy` | `0.77.0` | `sha256:6c905f47039c` | scan | renovate/compose.yaml:66 |
 

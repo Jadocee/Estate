@@ -303,7 +303,7 @@ in `CONFIG_ROOT/nametag-db`, dumped nightly and never archived as files.
 
 **openNutrition.** Each partner's diary of what they eat: meals by barcode,
 search or a saved recipe, daily targets, supplements and body weight.
-Upstream's 0.3.1 image, a Next.js server run as the stack's account on a
+Upstream's 0.3.2 image, a Next.js server run as the stack's account on a
 read-only root with no capability, which applies its migrations at each
 start (`AUTO_MIGRATE`), after which `/api/v1/health` answers 200 only while
 its database does. It has no OpenID sign-in, so the gateway's forward auth

@@ -31,8 +31,8 @@ linux/amd64 ghcr.io/cyfershepard/jellystat:1.1.12@sha256:e61c759ec706da378bc8374
 linux/amd64 ghcr.io/dispatcharr/dispatcharr:0.34.1@sha256:3716ebb0aba133fe8b3d311505dc49966b7fddff742d9ab710ccd19d04658195 media/dispatcharr's build
 linux/amd64 ghcr.io/duartesantos8/opengym-api:1.4.6@sha256:1913df42d97a3187a02281359b4b8b4835c844ea0f6665cb17cca07e74ec7f00 personal/opengym-api
 linux/amd64 ghcr.io/duartesantos8/opengym-web:1.4.6@sha256:0090133859add25df7e53d707176071d10654bac4611ab57924430b76f6b0d53 personal/opengym
-linux/amd64 ghcr.io/duartesantos8/opennutrition-tools:0.3.1@sha256:94e160fde77f42186846ef03b839140c854f3d5d963119645ca9eaef82598698 personal/opennutrition-seed
-linux/amd64 ghcr.io/duartesantos8/opennutrition:0.3.1@sha256:52a60ab74e086518d0d0c297695380a5d83b8cddcbb393fb4e99ce15c38b76ae personal/opennutrition
+linux/amd64 ghcr.io/duartesantos8/opennutrition-tools:0.3.2@sha256:767a3fc587023b7e72f3e8aca45a61386f5cc061909cb1df59bb9a5df1c714e4 personal/opennutrition-seed
+linux/amd64 ghcr.io/duartesantos8/opennutrition:0.3.2@sha256:717fd807f37f3f7672cbc8138564cc81a7b9e30d33697f6aa5ec796a6202f2ab personal/opennutrition
 linux/amd64 ghcr.io/elie222/inbox-zero:2.30.0@sha256:e9970c499a79b8a15bbab21363d1b87ea247c75b2721f036c7cee0e2c78d1fcc personal/inbox-zero's build, personal/inbox-zero-kv's build, personal/inbox-zero-relay's build
 linux/amd64 ghcr.io/flaresolverr/flaresolverr:v3.5.2@sha256:c80ae007ce2ccdcd217a12426e4f039ef763ff90738c808d38810c3e59323767 media/flaresolverr's build
 linux/amd64 ghcr.io/gchq/cyberchef:11.7.0@sha256:a9a35401a497fa2319d920e06b9e9bfeecb19b99fc9331ce21a5eefc61256c87 apps/cyberchef

@@ -1458,7 +1458,7 @@ link to openGym fails there too.
 
 ### openNutrition behind forward auth (2026-12-08)
 
-openNutrition has no OpenID sign-in at 0.3.1, so the gateway puts
+openNutrition has no OpenID sign-in at 0.3.2, so the gateway puts
 `chain-personal` in front of it, and behind that each partner signs in to
 an account of their own. `REGISTRATION_OPEN=false`: the first account made
 is its admin, and each after it needs an invite the admin makes, which
@@ -1695,9 +1695,9 @@ reports within the held line. The gateway stays at 18, because Authentik
 documents 14 to 18 (gateway/docs/decisions.md, Postgres at 18), so the
 estate runs two majors, each inside its software's range. openNutrition
 came on 19 from its first start (2026-12-08), though upstream's own Compose
-file runs 17: its migrations use nothing 18 or 19 changed, and 0.3.1
-applied all 19 of them, `pg_trgm` among them, on 19.0 (docs/records.md,
-openNutrition).
+file runs 17: its migrations use nothing 18 or 19 changed, 0.3.1 applied
+all 19 of them, `pg_trgm` among them, on 19.0, and 0.3.2 the three after
+them (docs/records.md, openNutrition).
 
 **What a naive change would break.** The image keeps its data under
 `19/docker` below the mount. Putting 18 back starts an empty cluster under

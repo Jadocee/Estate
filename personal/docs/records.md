@@ -586,6 +586,40 @@ at its fixed address, under Podman 4.9.3 in a test host.
 Not run: on the VM, behind the gateway's Authentik, wildcard certificate
 and CrowdSec, or with the phone apps (docs/gaps.md, item 50).
 
+### openNutrition 0.3.2 over 0.3.1's data (2026-12-09)
+
+Both on their pinned images with Postgres 19.0 and the stack's settings,
+under Podman 4.9.3 in a test host, each as the stack's account on a
+read-only root with no capability.
+
+- Under 0.3.1 from empty, it applied 19 migrations and the seed loaded 363
+  USDA foods and 14 NIH labels. The admin, an invite, the partner's account
+  by it, a diary entry, a weigh-in and a pairing code redeemed for a token
+  were each made.
+- 0.3.1 stopped in 0.26 s with exit 143. 0.3.2 over its data was healthy
+  in 1.6 s with 22 migrations, its three new ones applied. Each table kept
+  its rows, the admin's session answered 200 and the token's summary was
+  byte for byte the one 0.3.1 gave. The token on `/api/v1/me` answered 403
+  and the summary without it 401. A sign-up with no invite was refused,
+  403 `invite_required`.
+- A preflight from openGym's origin answered 204 with that origin allowed,
+  and from another, or from `OPENGYM_URL`'s own, 204 with none. A search
+  for apples found 8 foods. The seed run again left 363.
+- In memory the app took 106 MB and its Postgres 33 MB. The database's
+  data took 50 MB.
+- 0.3.1 again over 0.3.2's data was healthy in 1.7 s, and the session, the
+  diary, the token's summary and a new weigh-in each answered as before.
+
+Read, not run: with `INTEGRATION_ORIGINS` and `OPENGYM_URL` both unset,
+0.3.2 allows every http(s) origin on the pairing code and the summary
+(`originAllowed` in `src/server/http.ts`), where 0.3.1 allowed none.
+`validate.sh` asks for both. Its other changes, a country on Open Food
+Facts' searches, a meal plan, a list of frequent foods and two Chinese
+locales, add no setting and no host.
+
+Not run: on the VM, beside openGym or behind the gateway (docs/gaps.md,
+item 50).
+
 ## The household ledger
 
 ### The harness against Actual 26.12.0 (2026-12-06)
