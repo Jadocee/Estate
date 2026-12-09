@@ -300,7 +300,7 @@ and with `CURRENCY` unset it blamed the database.
 Not run: a sign-in through Authentik (docs/gaps.md, item 3). The timer that
 runs the script. On this VM.
 
-### Wallos 5.13.1 (2026-12-06)
+### Wallos 6.0.1 (2026-12-09)
 
 In the sandbox's personal box, on Podman 5.4.2 under the account's systemd:
 Wallos under its unit with the stack's flags, and `scripts/wallos.sh` and
@@ -309,18 +309,33 @@ from its tree's `tools/wallos`. The box had no network and no IPv6.
 
 - Both images passed their own build's checks: the logo search asks GitHub,
   and no file of Wallos's but its tests names jsDelivr.
-- 5.13.0 from empty: `smoke.sh`'s checks failed with no account yet.
+- 5.13.1 from empty: `smoke.sh`'s checks failed with no account yet.
   `wallos.sh` registered `household` in AUD and keyed it to the claim. A
   second run changed nothing and printed its closing line alone, and the
-  checks then passed. 71 migrations, and 11 cron jobs with `crond` running.
-- 5.13.1 over that data: healthy after its unit's restart, with 73
-  migrations. 0073 rebuilt the user table with `AUTOINCREMENT`, so a deleted
-  account's id is never handed out again, and 0074 added a column for the
-  calendar feed's own token. The account kept its id, its key and its mark.
-  `wallos.sh` changed nothing, and the checks passed.
-- 5.13.1 from an empty database: as 5.13.0 from empty, with 73 migrations.
-- On 5.13.1, five passwords posted to `login.php` with password sign-in off
-  were each refused, none signed in, and its throttle counted none.
+  checks then passed. 73 migrations, and `crond` running with the 11 jobs
+  in its crontab and the same file in `/etc/cron.d`, the double reading
+  that 6.0.1 ends.
+- Two subscriptions and three weekly cost records were then written to its
+  database: one monthly from 31 January and next due on 28 February, filed
+  under No category and Entertainment, and two of the records on one day.
+- 6.0.1 over that data: healthy after its unit's restart, with 77
+  migrations. 0075 anchored the first subscription to 31 January and the
+  other to its next payment, 0076 added the table for the phone app's
+  sign-in codes, 0077 dropped No category from the first, leaving it in
+  Entertainment alone, and 0078 kept the later record of that day.
+  `/etc/cron.d` was empty and the crontab held each job once. The account
+  kept its id, its key and its mark. `wallos.sh` changed nothing, and the
+  checks passed, the API's refusal among them.
+- 6.0.1 from an empty database: as 5.13.1 from empty, with 77 migrations,
+  and the API refused a password before any account existed.
+- On 6.0.1, with password sign-in off, five passwords posted to `login.php`
+  and six to `api/users/login.php` were each refused and none signed in. The
+  API answered `password_login_disabled` each time, and the throttle counted
+  none of them.
+- Faults on 6.0.1: with `OIDC_DISABLE_PASSWORD_LOGIN` false, `smoke.sh`
+  failed the page for its password field and the API for answering
+  `invalid_login`. On the 5.13.1 image it failed the API as missing, naming
+  an image older than 6.0.0. Put back, every check passed.
 - Each start moved nginx to IPv4 alone, which `startup.sh` does where the
   kernel has no IPv6.
 - At 5.13.0 on 2026-12-04, under Podman 4.9.3: the profile page, as the
@@ -345,8 +360,9 @@ from its tree's `tools/wallos`. The box had no network and no IPv6.
   refused an anonymous request with a 401.
 
 Not run: a sign-in through Authentik (docs/gaps.md, item 3), whose claim the
-stand-in of 2026-10-09 covers. With IPv6 (docs/gaps.md, item 6). A logo
-search from a browser behind the gateway. On this VM.
+stand-in of 2026-10-09 covers. The phone app's sign-in through the browser.
+With IPv6 (docs/gaps.md, item 6). A logo search from a browser behind the
+gateway. On this VM.
 
 ### Valkey (2026-11-27)
 
@@ -585,6 +601,40 @@ at its fixed address, under Podman 4.9.3 in a test host.
 
 Not run: on the VM, behind the gateway's Authentik, wildcard certificate
 and CrowdSec, or with the phone apps (docs/gaps.md, item 50).
+
+### openNutrition 0.3.2 over 0.3.1's data (2026-12-09)
+
+Both on their pinned images with Postgres 19.0 and the stack's settings,
+under Podman 4.9.3 in a test host, each as the stack's account on a
+read-only root with no capability.
+
+- Under 0.3.1 from empty, it applied 19 migrations and the seed loaded 363
+  USDA foods and 14 NIH labels. The admin, an invite, the partner's account
+  by it, a diary entry, a weigh-in and a pairing code redeemed for a token
+  were each made.
+- 0.3.1 stopped in 0.26 s with exit 143. 0.3.2 over its data was healthy
+  in 1.6 s with 22 migrations, its three new ones applied. Each table kept
+  its rows, the admin's session answered 200 and the token's summary was
+  byte for byte the one 0.3.1 gave. The token on `/api/v1/me` answered 403
+  and the summary without it 401. A sign-up with no invite was refused,
+  403 `invite_required`.
+- A preflight from openGym's origin answered 204 with that origin allowed,
+  and from another, or from `OPENGYM_URL`'s own, 204 with none. A search
+  for apples found 8 foods. The seed run again left 363.
+- In memory the app took 106 MB and its Postgres 33 MB. The database's
+  data took 50 MB.
+- 0.3.1 again over 0.3.2's data was healthy in 1.7 s, and the session, the
+  diary, the token's summary and a new weigh-in each answered as before.
+
+Read, not run: with `INTEGRATION_ORIGINS` and `OPENGYM_URL` both unset,
+0.3.2 allows every http(s) origin on the pairing code and the summary
+(`originAllowed` in `src/server/http.ts`), where 0.3.1 allowed none.
+`validate.sh` asks for both. Its other changes, a country on Open Food
+Facts' searches, a meal plan, a list of frequent foods and two Chinese
+locales, add no setting and no host.
+
+Not run: on the VM, beside openGym or behind the gateway (docs/gaps.md,
+item 50).
 
 ## The household ledger
 

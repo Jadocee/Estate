@@ -859,6 +859,28 @@ elif need curl; then
   fi
 fi
 
+# Aurral's onboarding, which makes an administrator for whoever finishes it
+# while Aurral has none, is Traefik's to answer, 418 from aurral-refused,
+# whatever its case and whether or not Aurral runs: the media VM onboards it
+# on its own port before it serves anyone.
+if [[ -z "${VM_MEDIA_HOST:-}" ]]; then
+  skip "Aurral's refused onboarding: VM_MEDIA_HOST is empty, so no media route is rendered"
+elif need curl; then
+  au_wrong=()
+  for au_probe in "POST /api/onboarding/complete" "GET /API/Onboarding/"; do
+    read -r au_method au_path <<<"${au_probe}"
+    au_args=(-X "${au_method}")
+    [[ "${au_method}" == POST ]] && au_args+=(-H 'Content-Type: application/json' -d '{}')
+    code="$(http 8 -k --resolve "music.${DOMAIN}:443:${PI_LAN_IP}" "${au_args[@]}" "https://music.${DOMAIN}${au_path}")"
+    [[ "${code}" == 418 ]] || au_wrong+=("${au_method} ${au_path} -> ${code}")
+  done
+  if (( ${#au_wrong[@]} == 0 )); then
+    pass "Traefik refuses Aurral's onboarding at music.${DOMAIN} in any case (418, asked from ${PI_LAN_IP})"
+  else
+    bad "music.${DOMAIN} answered ${au_wrong[*]}, not Traefik's 418: aurral-refused is not loaded, or not ahead of Aurral's route"
+  fi
+fi
+
 # Ghostfolio's token sign-in, POST /api/v1/auth/anonymous, signs in as any
 # account whose security token is given, around the account's own Authentik
 # sign-in, and the anonymous sign-up and the routes that issue a new token
@@ -1653,7 +1675,7 @@ fi
 # context, whose requests carry their query strings and the tokens in them,
 # nor bans by hand, the one below among them, and an allowlist holding the
 # engine whitelist's ranges and CROWDSEC_ALLOWLIST's. An enrolment turns both
-# options on unless told not to (cliconsole/console.go at v1.8.2). Its --check
+# options on unless told not to (cliconsole/console.go at v1.8.3). Its --check
 # says what differs, so the comparison is written once.
 cscheck="$("${ROOT}/scripts/crowdsec-setup.sh" --check 2>&1)"
 case $? in

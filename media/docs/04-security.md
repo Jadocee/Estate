@@ -25,9 +25,9 @@ directory declares it.
 | Forward chain: `media-vpn` sends the tunnel's UDP only | a leak even with gluetun's firewall flushed | smoke test, with a probe beside gluetun on `media_vpn` |
 | DNS through the tunnel | lookups leaving from the home address | smoke test: the namespace resolves via 127.0.0.1 |
 | No outbound exception for the Pi | a resolver outside the tunnel | `validate.sh` refuses a resolver in `FIREWALL_OUTBOUND_SUBNETS` |
-| `media_direct`: internet only | a compromised Jellyfin or Seerr reaching the NAS, the router, Proxmox | `validate.sh` reads that what it sends out of `LAN_IF` ends in a drop of every private address, with nothing accepted ahead of it but DNS to `DNS_SERVERS`, the internet and Jellyfin's 443 to the Pi. Smoke test: a probe cannot open the Pi's port 80 |
+| `media_direct`: internet only | a compromised Jellyfin or Seerr reaching the NAS, the router, Proxmox | `validate.sh` reads that what it sends out of `LAN_IF` ends in a drop of every private address, with nothing accepted ahead of it but DNS to `DNS_SERVERS`, the internet and Jellyfin's and Aurral's 443 to the Pi. Smoke test: a probe cannot open the Pi's port 80 |
 | `podman0`, the bridge of Podman's own network: `DNS_SERVERS` and the internet, as `media_direct`, but no container | a container run by hand reaching the router, the NAS, Proxmox, the Pi or the stack's containers | `validate.sh` reads its drop of every private address, with nothing ahead of it but DNS to `DNS_SERVERS` and the internet, and its drop of all else it sends. Run with `podman0` stood in for in scratch namespaces, not on the VM (docs/records.md) |
-| Authentik's three ways in: 443 on the Pi, from Jellyfin's fixed address on `media_direct` and Homarr's and qui's on `media_ingress` | any other container reaching Traefik. The exception drifting to a container Podman addressed, or outliving the service it was for | `validate.sh` ties each fixed address to the firewall, and each address in `172.30.0.0/16` that nft lists in it (as an address, a prefix or a range short of the whole `/16`, not a raw payload match) to a service. Tested with the neighbours refused |
+| Authentik's four ways in: 443 on the Pi, from Jellyfin's and Aurral's fixed addresses on `media_direct` and Homarr's and qui's on `media_ingress` | any other container reaching Traefik. The exception drifting to a container Podman addressed, or outliving the service it was for | `validate.sh` ties each fixed address to the firewall, and each address in `172.30.0.0/16` that nft lists in it (as an address, a prefix or a range short of the whole `/16`, not a raw payload match) to a service. Tested with the neighbours refused |
 | Jellyfin accounts come from Authentik, gated by group | a local Jellyfin account that skips the second factor, beyond the one administrator and Janitorr's. Another provider enabled in the plugin. A local `sso-` account an Authentik user would sign in as. An `sso-` account that takes a password, or a linked one an empty password. An Authentik user outside the groups | `jellyfin-sso.sh --check` in the smoke test. The round trip in docs/records.md |
 | `media_ingress`, `media_apps`, `media_db` | egress from what needs none | `validate.sh` reads an unconditional drop of what each sends out of `LAN_IF`, with nothing ahead of it but Homarr's and qui's 443 to the Pi, each from its fixed address. Smoke test, one probe per network. On `media_ingress`, the Pi's 443 refused to any other address |
 | `media_vpn`: the tunnel alone | a container beside gluetun, or gluetun itself, sending anything but the tunnel | `validate.sh` reads the drop of all it sends, with nothing ahead of it but UDP to a public address on `VPN_ENDPOINT_PORT`. Smoke test, the second kill switch's probe |
@@ -42,10 +42,15 @@ directory declares it.
 | SABnzbd's login and port seeded before its first start, its key from `.env` | a SABnzbd with no login, which counts every private address as local and shows its key to whoever opens its page, a container on `media_apps` among them, and one on 8080, qBittorrent's port in their namespace | `seed.sh --check`, `make downloads CHECK=1`. Smoke test: an anonymous queue is refused, the page asks for the login, the key opens the API |
 | SABnzbd's news servers over TLS, `ssl_verify` 3, no script folder, refused extensions failing a download | the provider account's password over a connection to whoever answers, a category script run on what a stranger posted, a program delivered inside a release | `make downloads CHECK=1`: each setting compared, and the server tested with the password it holds |
 | slskd's settings in a read-only rendered file, `remote_configuration` and `remote_file_management` off | anyone who reaches its page changing its settings, the commands its integrations run on every event among them, or deleting files | `validate.sh` reads the rendered file. `make downloads CHECK=1` reads what slskd runs with |
-| slskd's login `ARR_USER`'s, its one API key soularr's, readwrite, from soularr's fixed address alone | its default login (slskd and slskd) and a key any container could use. readwrite reads neither its options nor the server's state | `validate.sh`: the key's holder, role and address. Smoke test: anonymous 401, soularr's key from the VM 401, the login 200 |
+| slskd's login `ARR_USER`'s, soularr's API key readwrite, each key from its holder's fixed address alone | its default login (slskd and slskd) and a key any container could use. readwrite reads neither its options nor the server's state | `validate.sh`: the key's holder, role and address. Smoke test: anonymous 401, soularr's key from the VM 401, the login 200 |
 | slskd shares nothing, and its Soulseek listener is refused on `media_apps` | seeding on Soulseek, against the household's rule, and a peer protocol open to every container beside it | `downloads.sh --expected` on the template, `--check` on what slskd runs with. Smoke test: 50300 from `media_apps` |
 | soularr's web interface off, as `PUID` on a read-only root, on `media_apps` alone | its default page handing out `config.ini` (both keys in it) and replacing it with whatever is posted, all without a login | `validate.sh`. Smoke test: nothing answers on 8265 inside it |
 | soularr fetches only the album's audio files of the type it chose | a shared folder's programs and scripts arriving with an album | `validate.sh`: `download_filtering` on, no extension allow list |
+| slskd's key for Aurral an administrator's, from Aurral's fixed address alone, and not soularr's | a key any container could use, or one that revoked both at once. The role reads slskd's download folder, which Aurral needs, and adds a restart and a Soulseek login or logout. Its settings and disk stay out of reach, as for any key | `validate.sh`: the key's holder, role and address, and that it differs from soularr's |
+| Aurral's onboarding completed by `aurral.sh --onboard` before Aurral first serves anyone, on a one-off that publishes no port, and refused by the gateway at `music.${DOMAIN}` | its onboarding making an administrator, with every source's key, of whoever completes it first, and its folder browser answering anyone until then | smoke test: Aurral answers that no onboarding is required. The gateway's `validate.sh` holds its refusal and its smoke test asks it |
+| Aurral's image without cloudflared | a share link opening a Cloudflare tunnel to Aurral from the internet, past the gateway | the image's build fails while the program is there. Smoke test: none in the running container |
+| Aurral's API answers `music.${DOMAIN}` alone, its folder browser opens `/data` alone, Lidarr's root and its plugin are read-only, `gateway-admins` alone administer it through Authentik, only the Pi may name the client and proxy sign-in is off | a page at music.aurral.org acting with a household member's session, `/config` and every key in it listed, Lidarr's files or the plugin's code rewritten, a forged address escaping its sign-in limit or a forged header signing someone in | `validate.sh` reads the service |
+| Aurral's yt-dlp source, aurral.org's accounts and its local network bypass off | downloads from YouTube from the home address, a relay to Aurral past the gateway and everyone arriving through the Pi skipping its sign-in | `aurral.sh --check` in the smoke test |
 | The provider's preshared key, where it gives one, from a root-owned file | a recording of today's tunnel read once Curve25519 falls to a quantum computer | `validate.sh`: the bind and no environment copy. Smoke test: the file is `.env`'s, root's and 0600, and a tunnel without one is noted |
 | Lidarr's plugin folder an empty, read-only tmpfs | anything holding Lidarr's API key, Homarr, Unpackerr and Decluttarr among them, installing a plugin from GitHub that Lidarr would run, with the whole library writable, at its next start | `validate.sh` fails the tmpfs missing or writable |
 | Tdarr's `auth` on, node key from `.env`, `admin` made from the key | a first registration that makes whoever reaches Tdarr first its administrator | smoke test: its data API refuses anonymous calls |
@@ -97,23 +102,24 @@ ships without a login, and with none hands its API key to anyone who opens it:
 `downloads.sh` gives it the same login once the `firstrun` step has adopted
 that key, and `make smoke` fails until it is done.
 
-qBittorrent, Seerr, Jellyfin, Jellystat, autobrr, Dispatcharr and qui have
-logins of their own, each made from `.env`. autobrr's and qui's are made
-before either serves anyone, SABnzbd's is seeded before its first start and
-slskd's comes from its rendered file. Jellyfin's administrator is made as
-Jellyfin first starts. Seerr's owner and Jellystat's and Dispatcharr's first
-accounts are made by the `firstrun` step, which follows the `jellyfin` step,
-since Seerr's setup signs in as Jellyfin's administrator and Jellystat's needs
-Jellyfin's key. Between the `stack` step and it, minutes on a first install,
-each of those setups answers whoever reaches it first. For Seerr that is
-anyone on the LAN or WireGuard, through `chain-internal`, and for Jellystat
-and Dispatcharr someone on an administrator's address signed in to Authentik,
-through `chain-admin`, as well as any container that reaches them.
-`make smoke` fails a setup still open. Homarr signs its users in through
-Authentik itself, as qui does once its client's secret is derived here. The
-gateway closes the gap from its side as well, by refusing WireGuard peers
-everything on `VM_MEDIA_HOST`, SSH included, as on every other address at
-home, so they reach the stack through Traefik and nothing else.
+qBittorrent, Seerr, Jellyfin, Jellystat, autobrr, Dispatcharr, qui and
+Aurral have logins of their own, each made from `.env`. autobrr's, qui's and
+Aurral's are made before any of the three serves anyone, SABnzbd's is seeded
+before its first start and slskd's comes from its rendered file. Jellyfin's
+administrator is made as Jellyfin first starts. Seerr's owner and
+Jellystat's and Dispatcharr's first accounts are made by the `firstrun`
+step, which follows the `jellyfin` step, since Seerr's setup signs in as
+Jellyfin's administrator and Jellystat's needs Jellyfin's key. Between the
+`stack` step and it, minutes on a first install, each of those setups
+answers whoever reaches it first. For Seerr that is anyone on the LAN or
+WireGuard, through `chain-internal`, and for Jellystat and Dispatcharr
+someone on an administrator's address signed in to Authentik, through
+`chain-admin`, as well as any container that reaches them. `make smoke`
+fails a setup still open. Homarr signs its users in through Authentik
+itself, as qui and Aurral do once their clients' secrets are derived here.
+The gateway closes the gap from its side as well, by refusing WireGuard
+peers everything on `VM_MEDIA_HOST`, SSH included, as on every other address
+at home, so they reach the stack through Traefik and nothing else.
 
 ## Jellyfin's single sign-on
 
@@ -385,6 +391,15 @@ gateway's `WG_ADMIN_SUBNET`, ask for Authentik.
   its grace period, once you confirm its preview. Its Auto-cleanup deletes
   the same without asking. An extract Unpackerr made, waiting for its \*arr,
   is such a file. Neither reaches the library, which qui does not mount.
+- **Aurral's administrators read every source's key.** Aurral answers its
+  administrator's settings with qBittorrent's password and the keys of
+  Prowlarr, SABnzbd and slskd, as stored. Its administrators are
+  `gateway-admins`, through Authentik, and `AURRAL_ADMIN_USER`.
+- **Aurral signs people in itself.** Its route has no forward auth, as
+  Jellyfin's has none, so its pages, sign-in and Subsonic API answer the LAN
+  and every WireGuard peer behind Aurral's own login alone.
+- **Aurral's key for slskd can restart it** or log it out of Soulseek, since
+  slskd grants those with the download folder Aurral needs.
 - **Images come from their publishers.** Every tag is exact, and a pin is
   moved by a decision (`make check-tags` reports drift). A publisher that
   re-pushes a tag is trusted to have pushed what it says.

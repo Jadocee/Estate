@@ -172,8 +172,6 @@ are on VLAN 1 like every other port.
   declared by `uptime-kuma.sh` behind `chain-admin`. Since 2.5.12 each
   expression runs in a sandbox of its own. The image built here changes only the
   status page's files. Kuma's next release should carry the fixes.
-- **CrowdSec v1.8.2 carries a flaw in `x/net/html`**, a denial of service at
-  worst, which its next release fixes.
 - **Twelve of the Pi's 17 images lack fixes upstream has not built.** Trivy
   found them on 2026-12-06, each pin its tag's newest build of the newest
   release, Uptime Kuma's and CrowdSec's among them. None lies on a path from

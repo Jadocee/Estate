@@ -118,6 +118,15 @@ under `qui:`, so a change to them in qui's Settings fails `make smoke`
 until `make downloads` puts it back. Everything else in qui is the
 household's own.
 
+Aurral's sources are `make aurral`'s, from `.env`: qBittorrent, Prowlarr,
+SABnzbd and slskd with their profiles on, and its Lidarr plugin with
+`music`. A change to them in Aurral's Settings fails `make smoke` until
+`make aurral` puts it back, as does turning on yt-dlp's source, aurral.org's
+accounts or the local network bypass there. Everything else in Aurral, its
+discovery, playlists, flows and users among them, is the household's own. A
+key that changes in `.env`, Prowlarr's or Lidarr's, reaches Aurral at the
+next `make reload`, whose `aurral` step follows `downloads`.
+
 Profilarr's database stays at the commit `make downloads` cloned, and its
 daily sync repeats that commit's profiles. A newer one is pulled in
 Profilarr's UI, which the next sync carries into Sonarr and Radarr.
@@ -367,6 +376,15 @@ stacks hang in their start.
 | `make reload` notes that autobrr refused `AUTOBRR_USER` with `AUTOBRR_PASSWORD`, so no key was made | autobrr's account was made before them, or its password was changed in autobrr: put its own name and password in `.env` and `make reload`, or make a key in autobrr's **Settings > API keys** with the four scopes the note names and put it in `AUTOBRR_API_KEY` |
 | `make reload` says Jellyfin refused `JELLYFIN_ADMIN_USER` with `JELLYFIN_ADMIN_PASSWORD` | `JELLYFIN_API_KEY` is empty or refused, and `.env` holds no administrator Jellyfin accepts: its wizard was completed by hand, or the password was changed in Jellyfin. Put the administrator's own in `.env`, or make a key in Dashboard, API Keys and put it in `JELLYFIN_API_KEY` |
 | Authentik refuses someone who asks for qui | Intended: qui's client admits `gateway-admins` alone, as `qbit.${DOMAIN}`'s forward auth does |
+| `make up`, `make restart` or `make update` stops, saying Aurral is not on this host yet | The `aurral` profile went into `COMPOSE_PROFILES` with no `make reload` since, so Aurral's image is not built or `CONFIG_ROOT/aurral` not made. `make reload` does both, then onboards Aurral before it serves |
+| `make up`, `make restart`, `make update` or the `stack` step stops, saying where onboarding stands in Aurral's database could not be read | The image's `node` could not open `CONFIG_ROOT/aurral/aurral.db`, and the lines below the message say why. Aurral is left as it is until that is fixed |
+| `make smoke` says Aurral offers its onboarding | Aurral started on an empty or reset database outside `make up`, `make restart`, `make update` and the `stack` step, which complete it first. `sudo make up` stops Aurral, completes the onboarding on a one-off and starts it again. Until then the gateway refuses the onboarding to everyone |
+| `make aurral` or `make smoke` says slskd does not name its download folder to Aurral | slskd holds Aurral's key without the administrator role. Put `role: administrator` back in `config/templates/slskd/slskd.yml.tmpl`, then `make reload`: slskd reads the rendered file again within seconds |
+| `make aurral` or `make smoke` notes that slskd is not logged in to Soulseek | slskd's first start, or Soulseek's server refused its account, which `make smoke` names (docs/03-services.md, slskd). Aurral's Soulseek downloads wait for it, and nothing else does |
+| `make aurral` says Aurral refused `AURRAL_API_KEY` | Aurral runs with a key other than the one in `.env`, as after a change to `.env` with no restart since: `make up` gives it `.env`'s |
+| `make aurral` says Aurral has no Lidarr plugin | `config/static/aurral/plugins/lidarr` is missing from the checkout or not mounted: `git status` shows the first, and `make up` mounts it |
+| Aurral's sign-in through Authentik fails as it comes back to Aurral | `AURRAL_SSO_CLIENT_SECRET` is not the gateway's `AURRAL_OIDC_CLIENT_SECRET`: `SSO_SEED` here is not the gateway's `MEDIA_SSO_SEED`, or one secret was set by hand. The gateway's `make validate` compares them |
+| Authentik refuses someone who asks for Aurral | Intended for anyone in none of `jellyfin-users`, `jellyfin-admins` and `gateway-admins`, the groups Aurral's client admits. The gateway's `make invite` adds a person to one |
 | `make up`, `make restart`, `make update`, `make reload`, `make restore` or `make dashboard` stops, saying where onboarding stands in Homarr's database could not be read | The image's `node` could not read `CONFIG_ROOT/homarr/db/db.sqlite` as `PUID`: the reason is above the line. The command stops there, before the units are installed, and starts or updates no service at all. `database is locked` is Homarr writing for longer than the five seconds the read waits: run the command again. Otherwise `sudo ls -ln ${CONFIG_ROOT}/homarr/db` shows the owner |
 | `make dashboard` says Homarr's onboarding is at its group step, or that the database has no `homarr-converge` | Homarr started before its bootstrap, and someone onboarded it on its own page. Nothing in it is kept outside the declaration: `sudo rm -r ${CONFIG_ROOT}/homarr`, then `make dashboard` |
 | `make dashboard` says Homarr cannot read Authentik's discovery document | As for Jellyfin's single sign-on above, after the same wait, with Homarr's `172.30.2.75` as the address the firewall must admit to the Pi's 443, and a name that does not resolve meaning the `extra_hosts` pin is missing. The line names which |

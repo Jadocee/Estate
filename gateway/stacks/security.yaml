@@ -1,6 +1,6 @@
 services:
   crowdsec:
-    image: docker.io/crowdsecurity/crowdsec:v1.8.2@sha256:65b74942f7e7ed5c60fde4ac15fc4ba715904c398c8b16dd451f4907d90347d4
+    image: docker.io/crowdsecurity/crowdsec:v1.8.3@sha256:37c8e8120838a18e1e27e1cd175764018143121972f3934ae801129fcc3c3c42
     container_name: gw-crowdsec
     restart: unless-stopped
     depends_on:
@@ -42,7 +42,7 @@ services:
       DISABLE_PARSERS: crowdsecurity/whitelists
       # whitelist-good-actors, which crowdsecurity/linux also pulls in, spares
       # any source whose PTR ends in a search-engine crawler's domain, and
-      # v1.8.2 reads that PTR without confirming it forward
+      # v1.8.3 reads that PTR without confirming it forward
       # (pkg/parser/enrich_dns.go:26), so a caller that sets its own PTR is
       # never banned. Nothing is published, so no crawler reaches Traefik and
       # the whitelist could spare only a spoofer (AGENTS.md §5).
@@ -51,7 +51,7 @@ services:
       BOUNCER_KEY_firewall: ${CROWDSEC_FIREWALL_BOUNCER_KEY:?CROWDSEC_FIREWALL_BOUNCER_KEY must be set in .env}
       # No ENROLL_KEY. The entrypoint enrols again at every start, under set -e
       # and with context sharing on (docker_start.sh and cscli console enroll
-      # at v1.8.2): a console that refuses the key or errors keeps the LAPI and
+      # at v1.8.3): a console that refuses the key or errors keeps the LAPI and
       # AppSec down, and every alert it is sent carries its requests' query
       # strings. crowdsec-setup.sh enrols once instead, from CROWDSEC_ENROL_KEY
       # in .env (docs/03-security.md). The enrolment lasts in

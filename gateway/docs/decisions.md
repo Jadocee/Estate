@@ -3255,7 +3255,7 @@ removing it.
 **Why.** Traefik replaces `X-Forwarded-For` and `X-Real-Ip` with the address it
 was reached from, since no entry point trusts another's, but passes any other
 header as sent. openNutrition, behind `TRUST_PROXY`, reads `CF-Connecting-IP`
-before either (`clientIp` in `src/server/http.ts` at 0.3.1), so a caller naming
+before either (`clientIp` in `src/server/http.ts` at 0.3.2), so a caller naming
 a new address each time passed its throttles on sign-in, sign-up and the
 pairing code. No Cloudflare stands in front of this gateway, so no request
 carries the header honestly. Through Traefik v3.8.1, with the header emptied,
@@ -3592,7 +3592,7 @@ or followed by `/`.
 
 **Why.** openNutrition's AI would send the couple's meal photos and words to a
 model's provider. The VM sets `AI_PROVIDER=none`, but the admin's AI settings
-are kept in its database and outrank it (`loadAiConfig` at 0.3.1), so one save
+are kept in its database and outrank it (`loadAiConfig` at 0.3.2), so one save
 there would undo it. The sign-in by one-time code for another device serves the
 phone apps, none of which passes forward auth, and would mint a session on a
 code typed in a browser that had.
@@ -3699,12 +3699,72 @@ library's qBittorrent tile opens qui already.
 signs every member in to qBittorrent as its administrator. Showing it in the
 library gives two tiles that open the same page.
 
+### Aurral is at `music.${DOMAIN}` on `chain-internal`, with its onboarding refused (2026-12-08)
+
+`aurral`, Aurral's router at `music.${DOMAIN}`, is on `chain-internal` with no
+forward auth and forwards to `${VM_MEDIA_HOST}:3001`. `aurral-refused`, on
+Traefik's `noop@internal` and `chain-internal` at priority 500, answers 418 to
+`/api/onboarding` and everything under it, in any case and with or without a
+trailing slash. `aurral-subsonic` takes `/rest` and everything under it, in any
+case, for the same service and chain, and writes no access log. Uptime Kuma's
+`aurral` monitor asks Aurral's `/api/health/live` while `MEDIA_PROFILES` names
+`aurral`, for both routers.
+
+**Why.** Aurral faces the household, as Jellyfin does. It signs people in
+itself, through Authentik or its one local account, and its apps and Subsonic
+players reach `/rest` with Aurral's credentials, which forward auth would
+refuse. Its onboarding makes an administrator of whoever completes it while
+Aurral has none, and links Aurral to an aurral.org account
+(`backend/routes/onboarding.ts` at v3.3.0). The media VM completes it on
+Aurral's own port before Aurral serves, so no page here needs it, and a database
+reset there never offers it through the gateway. A Subsonic player signs every
+call with its password in the query, as `p=` in the clear or `enc:` and its hex,
+or as `t=`, its MD5 with the salt in `s=`, so an access log would hold it once
+for each song and cover, in the log, its archive and Vector's copies. A wrong
+password answers 200 with the error in the body (`backend/routes/subsonic.ts` at
+v3.3.0), so CrowdSec could not tell a guess from a song in those lines anyway.
+
+**What a naive change would break.** Dropping `aurral-refused`: a reset Aurral
+hands its administration, every source's key with it, to the first visitor. A
+rule without `(?i)` or `(/|$)`: a spelling in another case reaches Aurral, or a
+path of Aurral's own that starts the same is refused. Folding `aurral-subsonic`
+into `aurral`, or giving it an access log: each player's password lands in every
+copy of the log. `make validate` walks refused spellings and Aurral's own pages,
+API, sign-in and Subsonic API against the routers, holds `/rest` in any case to
+`aurral-subsonic` and `/restore` away from it, and fails it with an access log.
+`make smoke` asks two spellings from the Pi.
+
+### Aurral signs in through its own OpenID client (2026-12-08)
+
+`access.yaml` declares the client `aurral`: confidential, the one redirect URI
+`https://music.${DOMAIN}/sso/callback` matched strictly, the `openid` and
+`profile` scopes and `AURRAL_OIDC_CLIENT_SECRET`, derived from `MEDIA_SSO_SEED`.
+Its application, in the Media group, is bound to `jellyfin-users`,
+`jellyfin-admins` and `gateway-admins`.
+
+**Why.** Aurral asks for `openid` and `profile` with PKCE and a nonce, sends its
+secret by HTTP Basic and reads the groups claim again at each sign-in
+(`backend/services/oidcAuth.ts` at v3.3.0). It needs no address, so it gets no
+e-mail scope. It admits the household's media groups, as its own
+`OIDC_ALLOWED_GROUPS` does, and makes `gateway-admins` its administrators, who
+read every source's key in its settings. It keys an account on the issuer and
+the subject, so a member who shares a name with its local account gets one of
+their own. `make validate` compares the client with the media VM's Aurral: the
+ID and secret, the issuer's slug, the return address, the groups it admits, its
+administrators and its default role.
+
+**What a naive change would break.** The application bound to fewer groups than
+Aurral admits: Authentik turns those members away. Bound to more: Aurral turns
+them away after Authentik's sign-in. A second redirect URI: a code could be
+returned elsewhere. An administrator group beyond `gateway-admins`: its members
+read every key Aurral holds.
+
 ### The personal apps sign in through OpenID clients of their own (2026-12-02)
 
 The personal VM's Actual, Ghostfolio, Wallos, linkding, Nametag and openGym sit
 behind forward auth and sign in through OpenID clients of their own: `actual`,
 `ghostfolio`, `wallos`, `linkding`, `nametag` and `opengym`. openNutrition has
-no OpenID sign-in at 0.3.1, so its forward-auth application, `openNutrition`,
+no OpenID sign-in at 0.3.2, so its forward-auth application, `openNutrition`,
 shown in the library, is the gateway's only part in its sign-in, and behind it
 each partner keeps an account of openNutrition's own.
 
@@ -3824,8 +3884,8 @@ access log off globally blinds CrowdSec, and loses the record, for every route.
 ### Actual's, Ghostfolio's and Inbox Zero's routers write no access log (2026-12-01)
 
 The routers `actual`, `ghostfolio` and `inbox-zero` set
-`observability.accessLogs: false`, as `nametag` (2026-12-02) and
-`opennutrition` (2026-12-08) do.
+`observability.accessLogs: false`, as `nametag` (2026-12-02), `opennutrition`
+(2026-12-08) and `aurral-subsonic` (2026-12-08) do.
 
 **Why.** Each sign-in to Actual or Ghostfolio ends at a URL carrying a session:
 Actual's at `/openid-cb?token=<session token>`, a token that by default never
@@ -4331,7 +4391,7 @@ but not apt's gpgv path.
 
 ### CrowdSec's pin (2026-10-30)
 
-CrowdSec is pinned at v1.8.2, by tag and digest.
+CrowdSec is pinned at v1.8.3, by tag and digest.
 
 **Why.** Every option this stack sets is unchanged in name, default and
 mechanism at the tag: the image's configuration, the `_busy_timeout=100000` DSN,
@@ -4349,8 +4409,11 @@ address, and delta pulls on `/v1/decisions/stream` are keyed on a per-bouncer
 cursor. The new settings stay at their defaults, which keep the earlier
 behaviour or bound what had no bound: a decision-stream page of 30000, no limit
 on concurrent streams and a queue of 256 alerts before the postoverflows, past
-which an alert is dropped and counted instead of stalling the pipeline. The
-latest run is in docs/records.md, under CrowdSec v1.8.2.
+which an alert is dropped and counted instead of stalling the pipeline. v1.8.3
+moved Go's profiler off the metrics port, `0.0.0.0:6060`, which Traefik reaches
+on `gw_security`, to loopback alone (`servePprof`, `cmd/crowdsec/pprof.go`), and
+carries `x/net` 0.63.0, past a denial of service in its HTML parser. The latest
+run is in docs/records.md, under CrowdSec v1.8.3.
 
 **What a naive change would break.** Take `make backup` before `make up` for a
 bump that migrates the schema, so a snapshot from before the migration exists
@@ -4371,7 +4434,7 @@ CrowdSec's remediation policy is the image's own `profiles.yaml`, frozen in
 alone, with `rsync --ignore-existing` (`docker_start.sh`). An image bump that
 changes them never reaches an existing install, and an edit inside the volume,
 or `cscli simulation enable`, stands with nothing here to see it.
-`profiles.yaml` and `simulation.yaml` are byte-identical from v1.6.4 to v1.8.2,
+`profiles.yaml` and `simulation.yaml` are byte-identical from v1.6.4 to v1.8.3,
 so no install has missed a change. Community-blocklist decisions carry the
 Central API's durations, and `make ban` defaults to 24 h.
 
@@ -4941,16 +5004,27 @@ Traefik keeps every query parameter in `RequestPath` by default
 (`queryParameters` in `pkg/observability/types/logs.go`, copied in
 `pkg/middlewares/accesslog/logger.go`). Jellyfin's web client opens its
 websocket with `?api_key=` and its access token. Traefik's JSON writes `&` as
-`&`, because logrus escapes HTML by default, so that is a separator too.
+`\u0026`, because logrus escapes HTML by default, so that is a separator too.
 Actual's sign-in ends at `/openid-cb?token=`, which the `token` names cover.
 Ghostfolio's ends at `/<language>/auth/<JWT>`, a token it honours for 180 days,
 in the path, so `remote_redacted` also blanks `/auth/eyJ…`, a JWT opening with
 the encoding of `{"`, and leaves `/api/v1/auth/anonymous` and
 `/en/authors/eyJunk` whole. Both routers write no access log at all (Actual's,
-Ghostfolio's and Inbox Zero's routers write no access log). Wallos signs out
-with `?id_token_hint=` and its ID token, a JWT carrying the user's name, address
-and groups, which is why any name holding `token` is blanked, while
-`q=tokenomics` stays whole.
+Ghostfolio's and Inbox Zero's routers write no access log), nor does
+`aurral-subsonic` (Aurral is at `music.${DOMAIN}` on `chain-internal`, with its
+onboarding refused). Wallos signs out with `?id_token_hint=` and its ID token, a
+JWT carrying the user's name, address and groups, which is why any name holding
+`token` is blanked, while `q=tokenomics` stays whole.
+
+Aurral's Subsonic clients sign every call to `/rest/` in the query string, with
+`p=`, the password in the clear or as `enc:` and its hex, or with `t=`, the MD5
+of the password and the salt in `s=`, against which a guess can be tested
+offline. The names are too short to blank everywhere, where `p=2` is a page and
+`t=week` a period, so `p` and `t` are blanked only on lines holding `/rest/`.
+OpenSubsonic's `apiKey=` is blanked everywhere already. `aurral-subsonic` writes
+no access log, so this is the second line, for the day a router logs them. The
+gateway's `validate.sh` runs the program in Vector's image on a line for each of
+these and on their look-alikes, whenever that image is pulled.
 
 **What a naive change would break.** Adding Loki and an agent for a household's
 log volume trades real memory for a search box. The durability claim is per

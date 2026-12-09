@@ -118,13 +118,13 @@ fi
 
 # CrowdSec registers BOUNCER_KEY_traefik and BOUNCER_KEY_firewall when it
 # starts, but only under a name it does not already hold (register_bouncer in
-# its docker_start.sh at v1.8.2). A database kept from an earlier install, or a
+# its docker_start.sh at v1.8.3). A database kept from an earlier install, or a
 # key changed in .env since, leaves the old key registered and the one in .env
 # refused. This bouncer then exits on 403, and AppSec answers Traefik's plugin
 # 401, which the plugin turns into a 403 for every public request from outside
 # the trusted ranges. So each key is tried, and a refused one is registered
 # again. HEAD keeps the try harmless: the LAPI checks the key and returns before
-# it records an address, a pull or a stream cursor (api_key.go at v1.8.2).
+# it records an address, a pull or a stream cursor (api_key.go at v1.8.3).
 lapi_status() {
   local key="${1//\\/\\\\}"
   key="${key//\"/\\\"}"
@@ -149,7 +149,7 @@ converge_key() {  # converge_key NAME VARIABLE
     { echo "${out}" >&2; return 1; }
   # The key reaches the container through podman exec's environment, which
   # keeps it out of podman's argv. cscli takes it only as --key (clibouncer/
-  # add.go at v1.8.2), as CrowdSec's own entrypoint passes it, so for the
+  # add.go at v1.8.3), as CrowdSec's own entrypoint passes it, so for the
   # moment cscli runs it is in an argv that every local account can read in
   # the host's /proc. That happens only when a key is registered again, and
   # the key reads decisions. It cannot change them (AGENTS.md §5).

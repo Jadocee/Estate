@@ -21,7 +21,7 @@ import secrets
 import sys
 
 CLIENTS = {
-    "media": ("jellyfin", "homarr", "qui"),
+    "media": ("jellyfin", "homarr", "qui", "aurral"),
     "personal": ("actual", "ghostfolio", "wallos", "linkding", "nametag", "opengym"),
 }
 LABEL = b"estate-sso-v1/"

@@ -71,21 +71,24 @@ it).
 
 Not run: on Proxmox. Against GitHub with a real token.
 
-### Renovate at its pin, 45.20.6 (2026-12-08)
+### Renovate at its pin, 45.23.2 (2026-12-09)
 
-Its 10 commits since 45.20.1 were read: five newer base images and updates
-to its tests' and build's own tools, with no change to what it does. The
-three files cited here are byte for byte 45.20.1's. It was taken before the
-three days the estate waits for a release. Under Podman 4.9.3 it validated
-`renovate.json5` strictly, as a global and as a repository configuration.
-The lookup of this tree ran on 45.20.5, the day's release before it, whose
-image took 1.30 GB: it exited 0 after 58 seconds, at most 607 MiB and 13
-processes, sampled each second. It read 119 dependencies in 62 files,
-looked 105 of them up and returned no branch. It proposed two moves, itself
-to 45.20.6, taken here, and the gateway's Postgres 19 major, which the
-estate holds back. Lookups since 2026-11-19 peaked between 563 and 732 MiB.
+Its 12 commits since 45.20.6 were read: three newer base images, a
+monorepo group, changes to the `gitlabci-include`, `mise` and `npm`
+managers and to vulnerability alerts, none of which the estate uses, and a
+guard that keeps a pull request from automerging in the run that opens it,
+where the estate automerges nothing. The five files cited here are byte for
+byte 45.20.6's. It was taken before the three days the estate waits for a
+release. Under Podman 4.9.3 it validated `renovate.json5` strictly, as a
+global and as a repository configuration. Its image took 1.3 GB. The lookup
+of this tree on 45.23.2 itself, with the local platform, exited 0 after 55
+seconds, at most 631 MB and 14 processes, sampled each second. It read 120
+dependencies in 63 files and looked 106 of them up. It proposed four moves:
+itself to 45.23.2, taken here, the VMs' cloud image, taken here, the
+gateway's Postgres 19 major, which the estate holds back, and Wallos 6.0.1,
+a major published that day, taken here before its three days.
 
-Not run: on this VM. Against GitHub. A lookup on 45.20.6 itself.
+Not run: on this VM. Against GitHub.
 
 ### The firewall, walked (2026-11-30)
 

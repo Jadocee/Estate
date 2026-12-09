@@ -710,7 +710,7 @@ checkout, with its `.env`, sits beside this one.
 
 | Seed here | In the VM's `.env` | Its clients |
 |---|---|---|
-| `MEDIA_SSO_SEED` | media: `SSO_SEED` | `jellyfin`, `homarr` and `qui` |
+| `MEDIA_SSO_SEED` | media: `SSO_SEED` | `jellyfin`, `homarr`, `qui` and `aurral` |
 | `PERSONAL_SSO_SEED` | personal: `SSO_SEED` | `actual`, `ghostfolio`, `wallos`, `linkding`, `nametag` and `opengym` |
 
 To rotate one client's secret, set the same new value by hand in both files,
@@ -1190,12 +1190,15 @@ the old Pi becomes the spare.
 
 `BACKUP_DEST` is on the Pi, so the backups survive a bad upgrade but not the SD
 card. Set both of these and `schedule.sh` installs `gateway-backup-push.timer`,
-which encrypts each night's backup and copies it off at 03:45:
+which encrypts each night's backup and copies it off at 03:45. The estate's
+[docs/backups.md](../../docs/backups.md) counts this copy against the 3-2-1
+rule and walks through a Backblaze B2 bucket, its lifecycle rules and a key for
+each host:
 
 ```bash
 # .env
-BACKUP_AGE_RECIPIENT=age1pq1...           # the public half, see above
-BACKUP_OFFBOX_REMOTE=b2:house/gateway     # a remote named in root's rclone.conf, and a path
+BACKUP_AGE_RECIPIENT=age1pq1...                  # the public half, see above
+BACKUP_OFFBOX_REMOTE=b2:house-backups/gateway    # a remote named in root's rclone.conf, and a path
 ```
 
 ```bash
@@ -1410,7 +1413,7 @@ retention prune removes that record with its own generation rather than leaving
 state behind. Getting one back:
 
 ```bash
-rclone copyto b2:house/gateway/20260101-030000.tar.age ./20260101-030000.tar.age
+rclone copyto b2:house-backups/gateway/20260101-030000.tar.age ./20260101-030000.tar.age
 age -d -i ~/.age/gateway.key 20260101-030000.tar.age | tar xf -
 sudo ./scripts/restore.sh --drill --from ./20260101-030000
 ```
@@ -1662,8 +1665,8 @@ ahead of the code.
      `paste`, `convert` and `watch`, on `chain-household`. At
      `mediahub.<domain>`, Homarr's own sign-in then decides who gets a board.
    - Jellyfin's OpenID client, `jellyfin`, whose secret is
-     `JELLYFIN_OIDC_CLIENT_SECRET`, derived from `MEDIA_SSO_SEED` as Homarr's
-     and qui's are: media/docs/02-install.md takes it from there.
+     `JELLYFIN_OIDC_CLIENT_SECRET`, derived from `MEDIA_SSO_SEED` as Homarr's,
+     qui's and Aurral's are: media/docs/02-install.md takes it from there.
    - Homarr's OpenID client, `homarr`, whose secret is
      `HOMARR_OIDC_CLIENT_SECRET`, bound to `jellyfin-users` and
      `gateway-admins`, the groups Homarr gives boards to: the media VM's
@@ -1672,6 +1675,10 @@ ahead of the code.
      bound to `gateway-admins` alone and hidden from the library, where the
      qBittorrent tile opens qui at `qbit.<domain>`: the media VM's
      docs/02-install.md takes it from there as well.
+   - Aurral's OpenID client, `aurral`, whose secret is
+     `AURRAL_OIDC_CLIENT_SECRET`, bound to `jellyfin-users`, `jellyfin-admins`
+     and `gateway-admins`, the last Aurral's administrators, for the music app
+     at `music.<domain>`: the media VM's docs/02-install.md takes it from there.
    - passkeys on the sign-in page: one enrolled as a second factor signs in
      alone from the username field's autofill, its device asking for its
      PIN or biometric (docs/03-security.md, Passkeys).

@@ -26,6 +26,11 @@
 # src/outpost/proxy/application/handlers/mod.rs at 2026.11.0), so rd is
 # blanked as well: a search typed signed out would leave the house in it. The
 # OAuth state that follows carries the same URL, and state is blanked already.
+# A Subsonic client signs each call to Aurral's /rest/ with p=, the password
+# in the clear or as enc:<its hex>, or with t=, the MD5 of the password and the
+# salt in s=, which a guess can be tested against offline (getParameter and
+# decodePassword in backend/routes/subsonic.ts at v3.3.0). Those names are too
+# short to blank everywhere, so p and t are blanked on lines that hold /rest/.
 transforms:
   remote_redacted:
     type: remap
@@ -38,6 +43,11 @@ transforms:
           string!(m.name) + "REDACTED"
         }
         .message = replace(.message, r'/auth/eyJ[A-Za-z0-9_.-]*', "/auth/REDACTED")
+        if contains(.message, "/rest/") {
+          .message = replace_with(.message, r'(?P<name>(?:[?&]|\\u0026)[pt]=)[^&#\s"\\]*') -> |m| {
+            string!(m.name) + "REDACTED"
+          }
+        }
       }
 
 sinks:

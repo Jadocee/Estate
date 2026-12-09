@@ -298,15 +298,23 @@ backend (docs/gaps.md, item 27). pve-firewall 6.0.7's changes were read on
 
 ## The services
 
-### Jellyfin 12.4 (2026-12-02)
+### Jellyfin 12.4 (2026-12-09)
 
-Its new build, on a test host's Docker with the stack's flags. Its libexpat,
-SQLite library and tzdata had moved, and jellyfin-ffmpeg8 8.1.3 was kept
-with its chromaprint muxer.
+Its build `12.4ubu2604-ls63` of 2026-12-08, under Podman 4.9.3 with the
+stack's flags. Against `ls62` its Kerberos, libexpat, SQLite, nghttp2,
+util-linux and CA certificates had moved, and Mesa had gone from 26.0.8 to
+26.2.4 on LLVM 22, with its VA-API drivers added. jellyfin-ffmpeg 8.1.3
+was kept.
 
-- From an empty `/config`, it was healthy in 8 seconds by the stack's check,
-  its 61 migrations applied and every file under `/config` `PUID`'s. It ran
-  as `PUID` and logged nothing as an error.
+- From an empty `/config`, it passed the stack's check in 1 second, while
+  its own check still said degraded, and logged its start complete in 6.3
+  seconds, its 61 migrations applied and every file under `/config`
+  `PUID`'s. It ran as `PUID`, logged nothing as an error, and stopped in
+  3.6 s with exit 0.
+- Over the `/config` that `ls62` had made from empty, it was healthy in
+  1.4 s and logged its start complete in 4.4 seconds, with no migration
+  left to apply. Every file stayed `PUID`'s, it logged nothing as an error,
+  and it stopped in 3.4 s with exit 0.
 - With Intro Skipper 12.0.8.0 in its plugins, on 2026-11-27, the plugin
   loaded, its `meta.json` written as Active with targetAbi 12.4.0.0.
 
@@ -792,6 +800,84 @@ roots.
 Not run: Soulseek's sign-in or a search, an album through soularr into
 Lidarr, a real Usenet provider or indexer and Homarr's SABnzbd integration
 (docs/gaps.md, items 50 and 51).
+
+### Aurral 3.3.0 (2026-12-08)
+
+Under Podman in the sandbox, Aurral's image built from images/aurral and run
+as the stack runs it: as `PUID` on a read-only root with `/tmp` a tmpfs, no
+capability, and its plugin and Lidarr's root read-only. Beside it on a
+network of their own, each on its pin, ran qBittorrent, Prowlarr, Lidarr,
+SABnzbd, slskd and Jellyfin, with a stand-in name server for the stack's
+names.
+
+- The build removed cloudflared, and failed as it should with the program
+  moved within upstream's image and with a second copy on `PATH`. Aurral
+  marked its share tunnel unavailable and ran on.
+
+- Where onboarding stands read `absent`, `open` and `done` in turn from
+  Aurral's live database, its write-ahead log in use. `aurral.sh --onboard`
+  completed the onboarding on a one-off that published nothing, as
+  `AURRAL_ADMIN_USER`, and a second run changed nothing. Aurral then said no
+  onboarding was required, refused `/api/onboarding/complete` and signed the
+  account in by password.
+
+- From empty, the converge gave Aurral qBittorrent with its login and the
+  category `aurral`, Prowlarr, SABnzbd and slskd, and each test passed
+  through Aurral, qBittorrent's login with its CSRF check among them. A
+  second run changed nothing, as Aurral answers its administrator with each
+  secret as stored. Drift planted in Aurral's settings, and each profile
+  turned off and on again, were converged back, and `--check` named each
+  without changing it.
+
+- slskd 0.26.2 refused a readwrite key 403 at `/api/v0/options`, and
+  Aurral's test said the download folder was denied, which `make aurral`
+  failed with its remedy. Once slskd had reloaded the file with the
+  administrator's role, the test passed. That key read the options with
+  every secret masked, and slskd's YAML and debug views answered 401. slskd
+  not logged in to Soulseek was a note.
+
+- The Lidarr plugin loaded from its read-only mount, and its test passed
+  once Lidarr had a root folder. Unmounted, it failed `make aurral` by name.
+
+- A preflight from music.aurral.org was refused and one from Aurral's own
+  origin allowed. The folder browser refused a path outside `/data`. With
+  Authentik unreachable, Aurral stayed up and its password sign-in worked.
+
+- A finished download on another mount, as `/data/torrents/aurral` is to the
+  library, moved by copy and delete. The healthcheck passed, and writes to
+  the read-only mounts were refused.
+
+- The `jellyfin` step added `/data/media/aurral` to the library holding
+  `/data/media/music`, and a second run changed nothing. With no such
+  library it said so and added nothing, and with the profile off it did
+  nothing.
+
+- `make validate` failed each of five faults planted in the files: slskd's
+  key for Aurral readwrite, and Aurral's service with another origin,
+  Lidarr's root writable, all of `/data` mounted or its plugin writable.
+
+- Three fixes after review. `aurral.sh --onboard` with the image missing,
+  then with `CONFIG_ROOT/aurral` missing, stopped with the message to run
+  `make reload`. The converge, against a stand-in for Aurral's API with
+  qBittorrent's login empty, failed qBittorrent once and no longer asked
+  Aurral to test it. The `env` step, on a `.env` with `SSO_SEED` and no
+  Aurral keys, set `AURRAL_SSO_CLIENT_ID` to `aurral` beside the secret it
+  derived. Before the fix it left the secret alone, which `make validate`
+  refuses without its ID.
+
+- Its trusted proxy. Aurral's own `clientAddress` middleware, run in its
+  image over requests from the Pi and from a neighbour's address, each with a
+  forged `X-Forwarded-For`, took the forged client from both with
+  `TRUST_PROXY` unset. With it set to the Pi's address, it took the client
+  from the Pi's requests, IPv4-mapped as Node gives them, and the peer itself
+  from the neighbour's, and trusted only the Pi's `X-Forwarded-Proto`. `make
+  validate` failed `TRUST_PROXY` dropped and `AUTH_PROXY_HEADER` added.
+
+Not run: a sign-in through Authentik's client `aurral`, an album fetched
+through any client into Aurral's library, a Soulseek login and Aurral's
+discovery against the internet's music data (docs/gaps.md, item 56).
+Aurral's import of Jellyfin's play history needs Jellyfin's Playback
+Reporting plugin, which this VM does not install (docs/decisions.md).
 
 ### Every service's tasks (2026-11-16)
 

@@ -70,7 +70,7 @@ if mode == "seed":
 else:
     alerts = json.load(open(sys.argv[3])) or []
     metrics = json.load(open(sys.argv[4])) or {}
-    # An alert's kind says who raised it (cscli alerts list --kind at v1.8.2):
+    # An alert's kind says who raised it (cscli alerts list --kind at v1.8.3):
     # the agent's scenarios, AppSec's rules (waf), or a decision made by hand
     # or pulled from the Central API or a blocklist, which are no detection.
     elsewhere = {"cscli", "console", "capi", "papi", "lists"}

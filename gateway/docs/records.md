@@ -89,6 +89,36 @@ box Debian 13 with systemd 257.13 and Podman 5.4.2.
 - Not run: a whole install of any host, or the services that need the internet.
   Nor has a box run on a cgroup2 machine, where every limit applies.
 
+### The sandbox's checks and its copy off the box (2026-12-08)
+
+On the machine of the entry above.
+
+- `build` installed shellcheck-py 0.11.0.1, the pin `.github/workflows/ci.yml`
+  gives, and its ShellCheck 0.11.0 ran in the box. The box also held `chattr`
+  and age-keygen 1.4.0, the latter off `PATH`.
+- `check shellcheck estate` ran `tests/shellcheck.sh` over every script and
+  `tools/estate.py check`. Its first run failed on two semicolons in the
+  Containerfile's new comment, since reworded.
+- `check gateway` passed under `--strict`, 119 OK, with Vector's redaction run
+  on sample lines in the pulled image. Read, not run: without that image the
+  check leaves a note `--strict` fails, so `tests/validate.sh --pull` and
+  `check` now pull Vector as well.
+- `offbox personal` and `offbox gateway` each ran on an isolated box, against a
+  backup made by hand. Each push encrypted to the box's key, uploaded and said
+  it could not delete the probe it wrote. `make backup-verify` read each copy
+  back whole, each decrypted to its archive, and root's own `rm` of the personal
+  copy was refused.
+- Pointed at a directory that can delete, the personal push uploaded and then
+  failed, exit 1, naming its page.
+- After `down` and `up` the copies had gone with the tmpfs, and the key and the
+  remote had stayed. A push before `offbox` ran again failed its probe, and
+  `backup-verify` found no copy. After `offbox`, `--force` pushed again and the
+  copy verified.
+- `offbox --off` put the fixture's values back and took the remote, the key and
+  the mount away.
+- Not run: against B2, or a key scoped by prefix as `../docs/backups.md` §3
+  gives one.
+
 ### A stop, a purge and a reinstall (2026-10-24)
 
 `scripts/gateway-ctl.sh`, behind `make stop`, `make start`, `make purge` and
@@ -456,12 +486,12 @@ OpenSSH running and root's `authorized_keys` a link into `/etc/pve`: 78 of 78.
   The files follow Proxmox's own writer (proxmox-section-config), which
   writes each property as a tab, its name and its value, in order of name.
 
-### The LAN VMs' script (2026-12-07)
+### The LAN VMs' script (2026-12-09)
 
 `tests/proxmox-vm.sh` ran `scripts/proxmox-vm.sh` against stand-ins for `qm`,
 `pvesh` and `pvesm` that booted the pinned cloud image,
-debian-13-generic-amd64-20261130-2678, under QEMU on q35 with OVMF and Secure
-Boot's keys enrolled: 100 of 100.
+debian-13-generic-amd64-20261208-2686, under QEMU on q35 with OVMF and Secure
+Boot's keys enrolled: 101 of 101.
 
 - Refused before anything was touched: an unknown VM, root as the operator,
   `--convert` for the media VM, an address past 255, a /31, a default route
@@ -477,7 +507,10 @@ Boot's keys enrolled: 100 of 100.
   and Ed25519 keys, written after the account was made, as cloud-init 25.1 drops
   a key of a type it does not know, ML-DSA-44's among them, without a word.
 - The apps VM was made in 3 minutes as apps/docs/01-proxmox.md sizes it, with
-  every line of its config the script sets. cloud-init was then off, its drive
+  every line of its config the script sets. The script returned once it had
+  started the VM again, and sshd answered 36 seconds later. A first run on
+  this image, which logged in at once, had every login reset by the guest
+  before sshd listened, so the test now waits for sshd's banner. cloud-init was then off, its drive
   and snippets were gone and Start at boot was on. The script printed the
   ML-DSA-44 and Ed25519 host keys.
 - The operator logged in with the ML-DSA-44 key over ML-KEM, the VM signing with
@@ -884,12 +917,47 @@ Traefik v3.8.1 on a file holding `opennutrition-integration` and
 - Not run: the refusals and the preflight through the Pi
   (personal/docs/gaps.md, item 50).
 
-### The outpost's `rd` in the off-box log (2026-11-30)
+### Aurral's routes and client (2026-12-08)
 
-Read at Authentik 2026.8.7: the outpost sends a visitor with no session to
-`start?rd=` with the whole URL asked for, and carries it again in the OAuth
-state. Vector 0.62.0 ran the off-box program over sample lines: `rd`, `code` and
-`state` came out `REDACTED`, while `ard=` and `q=` came out whole.
+`../tests/validate.sh gateway` with the media checkout beside it, clean and with
+faults planted in the files. The clean run passed, the refusal walking fourteen
+requests at `music.${DOMAIN}`.
+
+- `aurral-refused` on Aurral's own service in place of `noop@internal` failed
+  the six onboarding requests by name. The rule without `(/|$)` failed
+  `/api/onboardingx`, a path of Aurral's own, and without `(?i)` failed `POST
+  /API/Onboarding/Complete/`, which then reached Aurral.
+
+- The media VM's Aurral with another issuer, another return address, a group the
+  client does not admit, `jellyfin-admins` among its administrators and every
+  member an administrator by default failed, each named in one line.
+
+- `AURRAL_SSO_CLIENT_SECRET` in the media `.env` that differed from
+  `AURRAL_OIDC_CLIENT_SECRET` failed.
+
+- After review, `aurral-subsonic` with its access log on failed once by name,
+  `PathPrefix(`/rest/`)` in its place failed `/REST/getCoverArt.view` and
+  `/rest` reaching `aurral`, and `(?i)^/rest` without `(/|$)` failed
+  `/restore` reaching `aurral-subsonic`.
+
+Not run: the blueprint's client applied to an Authentik, a sign-in through it
+and the routes on a running Traefik (the media VM's docs/gaps.md, item 56).
+Aurral itself ran on its pin (the media VM's docs/records.md).
+
+### What the off-box log blanks (2026-12-08)
+
+Read at Aurral v3.3.0: a Subsonic client signs each call to `/rest/` with `p=`
+or with `t=` and `s=` in the query string, which Traefik's access log keeps and
+`remote_redacted` shipped whole. `p` and `t` are now blanked on lines holding
+`/rest/`.
+
+- `../tests/validate.sh gateway` ran the program in Vector 0.63.0 over fifteen
+  sample lines, and passed. `p`, `t`, `apiKey`, `api_key`, `itoken`, `code`,
+  `state`, `token`, `id_token_hint`, `rd` and a Ghostfolio `/auth/` JWT came
+  out `REDACTED`. `p=2`, `t=week` and `p=3` off `/rest/`, `q=tokenomics`,
+  `ard=1` and `/api/v1/auth/anonymous` came out whole.
+- With `t` dropped from the `/rest/` rule it failed, naming the `t=` line. With
+  a brace missing from the program it failed, saying Vector refused it.
 
 ## The services
 
@@ -1051,6 +1119,27 @@ selfh.st's, through the same jsDelivr, and no tile here names an icon.
   each drew as the file intends.
 - Renovate's two tiles, on 2026-11-20, drew from a summary of the fixture's.
 - Not run: on the Pi, or in Safari.
+
+### CrowdSec v1.8.3 (2026-12-09)
+
+The image at the pin under Podman 4.9.3, with the estate's environment,
+acquisition, whitelist and `start.sh`:
+
+- Over the configuration and data v1.8.2 had made, holding a ban, on a network
+  with no way out, the LAPI and AppSec answered within 12 seconds. `start.sh`
+  named the version host's failure and the hub branch it chose. The ban was
+  served, both bouncers' keys were taken and a wrong one refused with 403, and
+  AppSec answered a request without a key with 401. No process was left a
+  zombie.
+- v1.8.2 answered `/debug/pprof/` with 200 on its metrics port, `0.0.0.0:6060`,
+  which Traefik reaches on `gw_security`. v1.8.3 answered 404 there, and served
+  the profiler on loopback alone, on port 6092.
+- From empty, with the hub reachable and the Central API off, the LAPI was up
+  in 14 seconds and AppSec loaded 218 in-band rules, as v1.8.2 did. AppSec
+  refused `/.env` with 403 and passed `/` with 200. Fifteen missing paths from
+  a DMZ address in Traefik's JSON log earned a ban of four hours.
+- It took 49 MB of memory, and stopped in 1.2 s with exit 0.
+- Not run: the Central API, a console, `crowdsec-setup.sh` or a Pi.
 
 ### CrowdSec v1.8.2 (2026-12-02)
 

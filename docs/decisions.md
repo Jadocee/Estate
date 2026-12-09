@@ -85,11 +85,12 @@ otherwise ([registry.md](registry.md)).
 
 ### Patched upstream images are kept (2026-11-06)
 
-Twelve of the thirteen images made here change upstream's image. Nine serve
-a file from the household's own origin that a page or job asked a third party
-for. The others run Valkey in Redis's place, Debian's current Chromium, or
-Inbox Zero on a read-only root. Each change is small, and its build asserts
-what it changes ([upstream.md](upstream.md)).
+Thirteen of the fourteen images made here change upstream's image. Nine
+serve a file from the household's own origin that a page or job asked a third
+party for. The others run Valkey in Redis's place, Debian's current Chromium
+or Inbox Zero on a read-only root, or leave out Aurral's tunnel program. Each
+change is small, and its build asserts what it changes
+([upstream.md](upstream.md)).
 
 **Why.** Apps that need no patch were weighed against the two that need the
 most, changedetection.io and BentoPDF. Each patch is small, and its build

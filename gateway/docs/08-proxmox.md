@@ -715,7 +715,9 @@ VM's `docs/records.md`: that is the number a lost SSD will cost.
 
 A Proxmox Backup Server would add deduplication, verification and a restore of
 single files, at the cost of one more machine to keep. Weekly dumps of a few
-system disks need neither.
+system disks need neither. How the dumps count against the 3-2-1 rule, and how
+two encrypted USB disks in rotation take them out of the house, is in the
+estate's [docs/backups.md](../../docs/backups.md) §4.
 
 ## 13. Without the host, and adding it later
 

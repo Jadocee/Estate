@@ -1953,7 +1953,7 @@ if "nametag" in services:
              " Postgres would refuse it")
 # openNutrition keeps accounts of its own behind forward auth, reads openGym's
 # server on its own network, and sends no meal photo to a model's provider
-# (src/server/config.ts and src/modules/integration/opengym.ts at 0.3.1).
+# (src/server/config.ts and src/modules/integration/opengym.ts at 0.3.2).
 PINS["opennutrition"] = {
     "APP_URL": (f"https://nutrition.{domain}", "its cookies, links and passkeys would name an address the route does"
                                                " not serve"),

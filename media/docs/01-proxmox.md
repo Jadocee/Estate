@@ -505,6 +505,9 @@ permission by permission:
   `s3:BypassGovernanceRetention`. The gateway's page gives it as JSON, with
   the reason for each.
 
+The estate's docs/backups.md, section 3, makes a B2 bucket, its lifecycle
+rules and a key for each host held to that host's prefix.
+
 Each push leaves its probe, `.media-delete-probe-<time>`. Retention is the
 provider's, set with another credential as lifecycle rules that expire old
 versions and the probes, since the push only ever adds. The read-back

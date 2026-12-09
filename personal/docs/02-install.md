@@ -530,7 +530,7 @@ openNutrition is a diary of what you eat: meals by barcode, search or a
 saved recipe, daily targets for energy and each nutrient, supplements and
 body weight. It is optional, under the profile `nutrition`, which
 `.env.example` ships on, with its Postgres beside it on a network of its own
-that reaches nothing. It has no OpenID sign-in at 0.3.1, so the gateway's
+that reaches nothing. It has no OpenID sign-in at 0.3.2, so the gateway's
 forward auth stands in front of it, for `personal` alone, and behind that
 each of you signs in to an account of your own there. Its AI features are
 off, and the gateway refuses its AI settings and its phone apps' sign-in,

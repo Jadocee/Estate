@@ -4,10 +4,10 @@
 #
 #   - registered with the Central API. The entrypoint registers at the first
 #     start alone, so one without egress leaves the credentials empty and the
-#     community blocklist off for good (docker_start.sh at v1.8.2)
+#     community blocklist off for good (docker_start.sh at v1.8.3)
 #   - neither alert context nor bans by hand sent to the Central API and a
 #     console, which an enrolment turns on unless told not to
-#     (cliconsole/console.go at v1.8.2). Context carries each request's path
+#     (cliconsole/console.go at v1.8.3). Context carries each request's path
 #     and query string, and the smoke test bans an address by hand every day
 #   - the LAPI allowlist gateway, holding the engine whitelist's ranges and
 #     CROWDSEC_ALLOWLIST's (allowlist_want, below). The whitelist
@@ -157,7 +157,7 @@ wait_lapi() {
 
 # A reload rereads the hub, the console's options and the Central API's
 # credentials, the LAPI's as well as the agent's, without a restart's gap
-# (reloadHandler, cmd/crowdsec/serve.go at v1.8.2. Run: the LAPI answered
+# (reloadHandler, cmd/crowdsec/serve.go at v1.8.3. Run: the LAPI answered
 # within a second, and AppSec within three). One that fails ends the process,
 # whose unit starts it again, so the wait sees that through as well.
 reload() {
@@ -296,7 +296,7 @@ for kind, items in sorted((json.load(sys.stdin) or {}).items()):
 
 # The hub's index, then every item installed, to the hub's newest, as the
 # entrypoint does at a start when its index is a day old (docker_start.sh at
-# v1.8.2), so the items move between restarts too (docs/decisions.md,
+# v1.8.3), so the items move between restarts too (docs/decisions.md,
 # CrowdSec's hub content floats). The two the estate taints, crowdsecurity/linux and
 # whitelist-good-actors, are left as they are, which upgrade warns of and
 # this does not repeat. Data files move on their own seven days' shelf life.
@@ -352,11 +352,11 @@ offline_parts() {
 
 # Whether the Central API counts this instance as enrolled in a console. The
 # login it takes saves a token where the LAPI looks for one
-# (cmd/crowdsec-cli/core/consolestatus at v1.8.2).
+# (cmd/crowdsec-cli/core/consolestatus at v1.8.3).
 enrolled() { holds 'enrolled in the console' "$(cs capi status 2>&1)"; }
 
 # Whether the LAPI said at its last start or reload that it is not enrolled
-# in a console (NewServer, pkg/apiserver/apiserver.go at v1.8.2). A line the
+# in a console (NewServer, pkg/apiserver/apiserver.go at v1.8.3). A line the
 # journal no longer holds counts as no: the Pi's journal is capped, and a
 # CrowdSec that has run for weeks would otherwise be reloaded every day.
 lapi_unenrolled() {
@@ -379,7 +379,7 @@ console_sync() {
 # Enrols this instance with CROWDSEC_ENROL_KEY by the Central API's own two
 # calls, a login with the credentials CrowdSec registered and the enrolment,
 # as cscli console enroll makes them (cliconsole/console.go and
-# pkg/apiclient/auth_service.go at v1.8.2). Not cscli itself: it takes the key
+# pkg/apiclient/auth_service.go at v1.8.3). Not cscli itself: it takes the key
 # on its command line, which every local account can read, and turns alert
 # context and bans by hand on. Here the key goes from .env to the request's
 # body through this process's environment, which only root can read. The

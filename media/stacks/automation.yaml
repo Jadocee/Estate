@@ -36,6 +36,7 @@ x-apps-hosts: &apps-hosts
     - "jellystat:172.30.3.18"
     - "homarr:172.30.3.19"
     - "soularr:172.30.3.20"
+    - "aurral:172.30.3.21"
 
 services:
   # Renders the configuration files whose content depends on which profiles
@@ -81,6 +82,7 @@ services:
       SLSKD_API_KEY: ${SLSKD_API_KEY:-}
       SLSKD_SOULSEEK_USERNAME: ${SLSKD_SOULSEEK_USERNAME:-}
       SLSKD_SOULSEEK_PASSWORD: ${SLSKD_SOULSEEK_PASSWORD:-}
+      AURRAL_SLSKD_API_KEY: ${AURRAL_SLSKD_API_KEY:-}
       SABNZBD_API_KEY: ${SABNZBD_API_KEY:-}
     volumes:
       - ../config/templates:/templates:ro
@@ -341,6 +343,7 @@ services:
       - "jellystat:172.30.3.18"
       - "homarr:172.30.3.19"
       - "soularr:172.30.3.20"
+      - "aurral:172.30.3.21"
     networks:
       # Fixed, outside the dynamic range, so the firewall's exception for its
       # single sign-on (its code exchange with Authentik on the Pi's 443) can

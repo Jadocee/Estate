@@ -1,16 +1,16 @@
 #!/bin/bash
 # CrowdSec's entrypoint on the gateway, run ahead of the image's own
-# (/docker_start.sh at v1.8.2), so that a start without the internet still
+# (/docker_start.sh at v1.8.3), so that a start without the internet still
 # brings up the LAPI, AppSec and the bans CrowdSec holds (docs/03-security.md,
 # CrowdSec). Two things at a start need the internet otherwise:
 #
 #   - each cscli install the entrypoint runs asks version.crowdsec.net which
 #     hub branch to use, unless cscli.hub_branch names one, and fails without
 #     an answer, which ends the entrypoint under its set -e
-#     (cmd/crowdsec-cli/core/require/branch.go at v1.8.2)
+#     (cmd/crowdsec-cli/core/require/branch.go at v1.8.3)
 #   - the LAPI logs in to the Central API unless the token it saved is still
 #     valid, and does not start when that login fails (NewAPIC,
-#     pkg/apiserver/apic.go at v1.8.2)
+#     pkg/apiserver/apic.go at v1.8.3)
 #
 # When either fails, this writes config.yaml.local, which cscli and CrowdSec
 # read over config.yaml: the hub branch the version host last named, and the

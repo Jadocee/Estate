@@ -54,6 +54,19 @@ web:
         key: "${SLSKD_API_KEY}"
         role: readwrite
         cidr: 172.30.3.20/32
+#% if aurral
+      # Aurral's, which searches and downloads for its library, from its
+      # fixed address on media_apps alone, as soularr's. An administrator's,
+      # since slskd names its download folder to that role alone
+      # (/api/v0/options), and without it Aurral cannot find the files of an
+      # album it fetched. The role adds a restart and a Soulseek login or
+      # logout, while the two settings at the top keep this file and the
+      # disk out of its reach, and slskd masks every secret it answers.
+      aurral:
+        key: "${AURRAL_SLSKD_API_KEY}"
+        role: administrator
+        cidr: 172.30.3.21/32
+#% end
 logger:
   # The journal keeps its log, as every other service's.
   no_disk: true
