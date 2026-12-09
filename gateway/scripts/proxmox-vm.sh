@@ -33,8 +33,8 @@
 # Debian's mirror, powers itself off for the host to see.
 set -euo pipefail
 
-IMAGE_URL="https://cloud.debian.org/images/cloud/trixie/20261130-2678/debian-13-generic-amd64-20261130-2678.qcow2"
-IMAGE_SHA512="34df5beb4e112480ee30c205083cc0890ca2b9f27471b15dcf183799c3c5a547ce0b5fa75fcf1447a353ba077a9da1fee2820ef147027a977c57ffc3f8fe7af0"
+IMAGE_URL="https://cloud.debian.org/images/cloud/trixie/20261208-2686/debian-13-generic-amd64-20261208-2686.qcow2"
+IMAGE_SHA512="2f6149e776a8d64b7d3d4625786ac51e0ce39804d1f8bfe4b6a38ad08b67d670d5812a2b1707294878312afad6dcce587b47d40b90954a467ad919204e9b2d78"
 IMAGE_DIR=/var/lib/vz/import
 SNIPPETS=local
 LAN_IF=ens18
