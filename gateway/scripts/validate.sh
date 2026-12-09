@@ -8107,13 +8107,14 @@ else
 fi
 
 # ---------------------------------------------------------------------------
-# Images built here: Uptime Kuma's alone (images/uptime-kuma), with its flag
-# font served by Kuma rather than asked of cdn.jsdelivr.net. Tagged
+# Images built here: Traefik's with the CrowdSec plugin inside
+# (images/traefik), and Uptime Kuma's with its flag font served by Kuma rather
+# than asked of cdn.jsdelivr.net (images/uptime-kuma). Each is tagged
 # gw-<service>:<the release its Dockerfile's upstream stage builds from>,
 # never pulled, since a registry's image of that name is no one's here, and
-# fetching nothing. Its health check is declared in the stack: a Podman build
-# writes OCI's format, which holds none, so the image loses upstream's. Every
-# profile is read.
+# fetches nothing that a sha256 in its Dockerfile does not pin. Its health
+# check is declared in the stack: a Podman build writes OCI's format, which
+# holds none, so the image loses upstream's. Every profile is read.
 # ---------------------------------------------------------------------------
 if command -v python3 >/dev/null; then
   built_rc=0
@@ -8125,7 +8126,7 @@ try:
     services = json.load(open(compose))["services"]
 except (OSError, ValueError, KeyError):
     sys.exit(print("UNREADABLE"))
-BUILT = {"uptime-kuma": "images/uptime-kuma"}
+BUILT = {"traefik": "images/traefik", "uptime-kuma": "images/uptime-kuma"}
 problems = []
 for name in sorted(set(BUILT) - set(services)):
     problems.append("BUILT in validate.sh names %s, which no stack declares" % name)
@@ -8133,7 +8134,7 @@ for name, svc in sorted(services.items()):
     image = str(svc.get("image") or "")
     if name not in BUILT:
         if svc.get("build"):
-            problems.append("%s is built here: Uptime Kuma's is the one image built on the Pi" % name)
+            problems.append("%s is built here, and BUILT in validate.sh names no Dockerfile for it" % name)
         elif image.startswith("gw-"):
             problems.append("%s runs %s, a name no upstream registry holds, and nothing builds it" % (name, image))
         continue
@@ -8158,8 +8159,9 @@ for name, svc in sorted(services.items()):
     if os.path.realpath(str((svc.get("build") or {}).get("context") or "")) != os.path.realpath(context):
         problems.append("%s is not built from %s" % (name, BUILT[name]))
     for line in re.findall(r"(?m)^ADD\b.*$", dockerfile):
-        problems.append("%s/Dockerfile adds a file, though it is built from upstream's image alone: %s"
-                        % (BUILT[name], line.strip()[:90]))
+        if not re.fullmatch(r"ADD --checksum=sha256:[0-9a-f]{64} https://\S+ /\S+", line.strip()):
+            problems.append("%s/Dockerfile adds a file no sha256 pins, or from no https address: %s"
+                            % (BUILT[name], line.strip()[:90]))
     hc = svc.get("healthcheck") or {}
     test = hc.get("test") or []
     first = str(test[0] if isinstance(test, list) else test).upper() if test else "NONE"
@@ -8170,7 +8172,7 @@ print("\n".join("FAIL " + p for p in problems) if problems else "OK")
 BUILTPY
 )" || built_rc=$?
   case "${built_rc}:${built}" in
-    0:OK) pass "Uptime Kuma's image is built here from images/uptime-kuma, tagged with the release it builds from, never pulled, fetching nothing, its health check declared in the stack. No other service is built" ;;
+    0:OK) pass "Traefik's and Uptime Kuma's images are built here from images/, each tagged with the release it builds from, never pulled, fetching only what a sha256 pins, its health check declared in the stack. No other service is built" ;;
     0:UNREADABLE*) bad "could not read every service from the stacks' model: the images built here are unverified, not passed" ;;
     0:*FAIL*)
       while IFS= read -r line; do
@@ -8181,6 +8183,60 @@ BUILTPY
   esac
 else
   note "python3 absent: the images built here NOT checked"
+fi
+
+# ---------------------------------------------------------------------------
+# Traefik's CrowdSec plugin is in its image (images/traefik), so a start
+# fetches nothing. The static configuration declares it under localPlugins,
+# by a module the Dockerfile fetches against a sha256, and declares no remote
+# plugin, which Traefik would ask plugins.traefik.io for at every start. A
+# plugin that fails to build stops Traefik, rather than leaving every router
+# that names it answering 404 (docs/decisions.md, The CrowdSec plugin is built
+# into Traefik's image).
+# ---------------------------------------------------------------------------
+if python3 -c 'import yaml' 2>/dev/null; then
+  tplugins_rc=0
+  tplugins="$(python3 - "${RENDERED}/traefik/traefik.yaml" "${ROOT}/images/traefik/Dockerfile" 2>&1 <<'TPLUGINSPY'
+import re, sys, yaml
+try:
+    exp = (yaml.safe_load(open(sys.argv[1])) or {}).get("experimental") or {}
+    dockerfile = open(sys.argv[2], encoding="utf-8").read()
+except (OSError, yaml.YAMLError) as exc:
+    sys.exit("could not read the rendered traefik.yaml or images/traefik/Dockerfile: %s" % exc)
+fetched = set(re.findall(r"(?m)^ADD --checksum=sha256:[0-9a-f]{64} "
+                         r"https://plugins\.traefik\.io/public/download/(\S+)/\$\{PLUGIN_VERSION\} /\S+$", dockerfile))
+if not re.search(r"(?m)^ARG PLUGIN_VERSION=v\d+\.\d+\.\d+$", dockerfile):
+    sys.exit("images/traefik/Dockerfile pins no exact PLUGIN_VERSION")
+problems = []
+if exp.get("plugins"):
+    problems.append("experimental.plugins declares %s, which Traefik fetches from plugins.traefik.io at every "
+                    "start: declare it under localPlugins and fetch it in images/traefik/Dockerfile"
+                    % ", ".join(sorted(exp["plugins"])))
+local = exp.get("localPlugins") or {}
+if "crowdsec" not in local:
+    problems.append("experimental.localPlugins declares no crowdsec, which every chain naming the crowdsec middleware needs")
+for name, desc in sorted(local.items()):
+    module = str((desc or {}).get("moduleName") or "")
+    if module not in fetched:
+        problems.append("localPlugins.%s names %s, which images/traefik/Dockerfile does not fetch"
+                        % (name, module or "no module"))
+if exp.get("abortOnPluginFailure") is not True:
+    problems.append("abortOnPluginFailure is not true, so a plugin that fails to build leaves every router "
+                    "that names it answering 404 while Traefik runs")
+print("\n".join("FAIL " + p for p in problems) if problems else "OK")
+TPLUGINSPY
+)" || tplugins_rc=$?
+  case "${tplugins_rc}:${tplugins}" in
+    0:OK) pass "Traefik's CrowdSec plugin is a local plugin in its image, fetched by images/traefik/Dockerfile against a sha256, so a start fetches nothing, and a plugin that fails to build stops Traefik" ;;
+    0:*FAIL*)
+      while IFS= read -r line; do
+        [[ "${line}" == FAIL* ]] && bad "Traefik's plugins: ${line#FAIL }"
+      done <<<"${tplugins}" ;;
+    *) bad "the check of Traefik's plugins did not run to completion: unverified, not passed:"
+       printf '%s\n' "${tplugins}" | sed 's/^/      /' ;;
+  esac
+else
+  note "PyYAML absent: Traefik's plugins NOT checked"
 fi
 
 # ---------------------------------------------------------------------------

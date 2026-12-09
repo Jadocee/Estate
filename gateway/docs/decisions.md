@@ -1219,8 +1219,7 @@ names these two itself, and a lookup leaves the container's own namespace by
 masquerade like other egress. `timeout:5` gives a silent first resolver time to
 fail over to the second. No container needs the `*.${DOMAIN}` rewrite, and
 Squid, the one consumer meant to use AdGuard, pins it with `dns_nameservers`. So
-neither Traefik's plugin fetch at every start nor CrowdSec's hub waits on
-AdGuard, its wizard or the standby.
+CrowdSec's hub waits on neither AdGuard, its wizard nor the standby.
 
 **What a naive change would break.** Removing the keys brings the failure back
 on every install without a standby, and ties every container to AdGuard's health
@@ -4144,14 +4143,15 @@ Traefik's CrowdSec plugin is
 
 **Why.** It is upstream's own module. A similar path once pinned here,
 `maxlanternier/...`, does not exist: it is 404 on the Go module proxy and absent
-from the Traefik catalogue, and a plugin Traefik cannot fetch stops it (Traefik
-refuses to start without its CrowdSec plugin). v1.8.1 is the floor, for three
-stream-mode faults that applied here, latent behind `lan-only`. A decision
-replaced within one poll by one of another type, a captcha raised to a ban say,
-was dropped, leaving the address unbanned for the new decision's whole term
-(#406). A decision of an unknown type let the address through (#403). Under
-Yaegi, the stream poll could wait up to twenty minutes behind the metrics ticker
-(#399). v1.8.3 fixes two more, latent here too: a client's own
+from the Traefik catalogue, and a module the catalogue does not serve fails the
+build of Traefik's image (The CrowdSec plugin is built into Traefik's image).
+v1.8.1 is the floor, for three stream-mode faults that applied here, latent
+behind `lan-only`. A decision replaced within one poll by one of another type, a
+captcha raised to a ban say, was dropped, leaving the address unbanned for the
+new decision's whole term (#406). A decision of an unknown type let the address
+through (#403). Under Yaegi, the stream poll could wait up to twenty minutes
+behind the metrics ticker (#399). v1.8.3 fixes two more, latent here too: a
+client's own
 `X-Crowdsec-Appsec-*` headers reached AppSec beside the plugin's (#456), and an
 `allow` decision refused its address. v1.8.4 sends AppSec the request target in
 origin form. v1.8.3 sent an absolute-form request's whole URL, which CrowdSec
@@ -4159,43 +4159,69 @@ v1.8.3 refuses as `malformed_uri` and files as a WAF alert against the caller.
 v1.8.4 also marks its ban and captcha pages `no-store, private`. The latest run
 is in docs/records.md, under The CrowdSec plugin v1.8.4.
 
-**What a naive change would break.** "Correcting" the spelling back stops
-Traefik at start (§8, `failed to create plugin builder`). Pinning a fork that
-exists loads someone else's code into every chain that names `crowdsec`.
+**What a naive change would break.** "Correcting" the spelling back fails the
+build of Traefik's image, and in `traefik.yaml` alone stops Traefik at start
+(§8, `failed to create plugin builder`). Pinning a fork that exists loads
+someone else's code into every chain that names `crowdsec`.
+
+### The CrowdSec plugin is built into Traefik's image (2026-12-09)
+
+Traefik runs as `gw-traefik:<release>`, built from `images/traefik` over
+upstream's image with the CrowdSec plugin's source at
+`/plugins-local/src/<module>`, and the static configuration declares it under
+`experimental.localPlugins`. No start fetches it.
+
+**Why.** Declared under `experimental.plugins`, the plugin was fetched at every
+start. Traefik's `Download` always asks the registry, sending the cached
+archive's hash and expecting 304 (`pkg/plugins/downloader.go`), and any failure
+calls `ResetAll`, which empties the cache (`pkg/plugins/plugins.go`). Every
+start needed the WAN, working DNS and `plugins.traefik.io`, and the likeliest
+start, after a power cut, is the one when the router may not have the WAN up
+yet. Pinning `hash:` did not remove the call. A local plugin is read from
+`./plugins-local/src/<module>` under Traefik's working directory, `/` in
+upstream's image (`localGoPath` in `pkg/plugins/plugins.go` at v3.8.1), and
+Yaegi builds it from source as it does a fetched one, so nothing is asked of
+the network (docs/records.md, under The CrowdSec plugin built into Traefik's
+image).
+
+The source is the archive the catalogue serves Traefik for the release, the one
+a fetch would have unpacked, which holds the tag's files with the dependencies
+vendored. `images/traefik/Dockerfile` fetches it once per build against a
+sha256, and fails unless its module, its manifest's import and the release its
+`version.go` reports are the ones pinned. The fetch moves from every start to
+the build. CI publishes the image, and a Pi without it builds it before the
+stack starts, when a failed fetch leaves the running Traefik as it was.
+`PLUGIN_VERSION` is the one place the release is written: `check-tags.sh` and
+Renovate read it there, and a move takes the new archive's sha256 with it.
+
+**What a naive change would break.** Declaring the plugin under
+`experimental.plugins` again brings back the fetch at every start, and with it a
+Traefik that will not start until the registry answers. Running upstream's image
+with this configuration stops Traefik at start (`failed to open the plugin
+manifest`). Moving `PLUGIN_VERSION` without the checksum fails the build.
+`make validate` holds the configuration to `localPlugins` alone, by a module the
+Dockerfile fetches, and the image to the checks every image built here has.
 
 ### Traefik refuses to start without its CrowdSec plugin (2026-10-03)
 
-`abortOnPluginFailure` is true, knowing that the plugin is fetched from
-`plugins.traefik.io` at every start.
+`abortOnPluginFailure` is true.
 
-**Why.** Traefik's `Download` always asks the registry, sending the cached
-archive's hash and expecting 304 (`pkg/plugins/downloader.go`), and any failure
-calls `ResetAll`, which empties the cache (`pkg/plugins/plugins.go`). The
-`traefik-plugins` volume therefore saves a download, not a dependency: every
-start needs the WAN, working DNS and the registry. The plugin builder is made
-once per process (`cmd/traefik/traefik.go`).
-
-At the default, `false`, a failure logs "Plugins are disabled", and every router
-whose chain names `crowdsec` fails to build and answers 404
-(`pkg/server/middleware/middlewares.go`). Such a router is broken, not
-unprotected. It stays so for the life of the process, even after the registry is
-back. With `true`, Traefik exits, and `restart: unless-stopped` retries until
-the fetch succeeds. It heals without anyone acting, and a running Traefik
-implies a loaded plugin. The price is every route while the registry is
-unreachable, `chain-internal`'s recovery tools included. That is a limit on §4's
-recovery property rather than a breach of it, since DNS, WireGuard and SSH do
-not pass through Traefik.
-
-The likeliest trigger is a power cut, when the Pi can start Traefik before the
-router has the WAN up. Pinning `hash:` does not remove the call.
-`experimental.localPlugins` from a pinned source would, and is not taken: it
-moves a supply-chain step into this repository, and has only been run in a test.
+**Why.** At the default, `false`, a plugin that fails to set up or build logs
+"Plugins are disabled", and every router whose chain names `crowdsec` fails to
+build and answers 404 (`pkg/server/middleware/middlewares.go`). Such a router is
+broken, not unprotected, and stays so for the life of the process, since the
+plugin builder is made once per process (`cmd/traefik/traefik.go`). With `true`,
+Traefik exits and says why, and a running Traefik implies a loaded plugin. With
+the plugin in the image (The CrowdSec plugin is built into Traefik's image), the
+failures left are the image's or the configuration's: an image without the
+plugin, or a module the image does not hold, which `make validate` refuses
+before a start. The price is every route while it is so, `chain-internal`'s
+recovery tools included. That is a limit on §4's recovery property rather than a
+breach of it, since DNS, WireGuard and SSH do not pass through Traefik.
 
 **What a naive change would break.** Setting `false` "so the recovery tools
-survive a registry outage" leaves every public route answering 404 once the
-registry is back, with nothing to say so until someone restarts Traefik.
-Deleting the plugin volume to "force a clean fetch" changes nothing, since the
-fetch happens anyway.
+survive" leaves every public route answering 404 while Traefik runs, with
+nothing but a log line to say so.
 
 ### The plugin keeps serving through failed LAPI polls (2026-10-03)
 
@@ -5540,7 +5566,8 @@ root image puts root in the one container that probes every address it is given.
 
 Uptime Kuma is rebuilt here as `gw-uptime-kuma:<version>-slim-rootless`, from
 `images/uptime-kuma` over upstream's `-slim-rootless` image, with its page's
-flag font served by Kuma. It is the gateway's one image built on the Pi.
+flag font served by Kuma. It and Traefik's are the gateway's images built on the
+Pi.
 
 **Why.** Kuma's page adds a font of country flags from `cdn.jsdelivr.net`
 wherever the system draws none, and the policy on `chain-status` refuses it
@@ -5562,8 +5589,9 @@ Windows browsers' flags as two letters, since the policy refuses the font from
 jsDelivr. Dropping the stack's health check leaves Kuma running unwatched,
 since `make smoke` and the stack's wait read only a check the container has.
 `make validate` holds the tag to the Dockerfile's, `pull_policy` to never, the
-context to `images/uptime-kuma`, the Dockerfile to no `ADD`, the service to a
-health check of its own and every other service to no build.
+context to `images/uptime-kuma`, the Dockerfile to no `ADD` a sha256 does not
+pin, the service to a health check of its own and every service but Traefik's to
+no build.
 
 ### Uptime Kuma is declared (2026-10-03)
 
@@ -6202,11 +6230,10 @@ whitelist unconditionally in `host-prep.sh` again restarts the LAPI at the first
 reload after every reboot, and during a WAN outage the restarted agent can fail
 its start and stop the reload at the bouncer step.
 
-Restarting every reader on each reload restarts Traefik, which fetches its
-plugin at every start (Traefik refuses to start without its CrowdSec plugin), so
-a reload during a WAN outage would take every route down with it. Running the
-firewall step unconditionally asks for `keep` on every reload, which teaches the
-operator to type it without reading.
+Restarting every reader on each reload restarts Traefik, dropping every
+connection it holds and every route for the seconds it takes to start, for a
+render that did not change. Running the firewall step unconditionally asks for
+`keep` on every reload, which teaches the operator to type it without reading.
 
 ### `setup.sh` makes no secrets over an earlier install's volumes (2026-10-03)
 

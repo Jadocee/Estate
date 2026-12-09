@@ -365,7 +365,7 @@ would refuse them anyway, since a `dst` ACL matches the resolved address.
 │   ├── backup.sh             volumes, Postgres dump, SQLite snapshots and manifest
 │   ├── backup-push.sh        encrypted off-box copy of the newest backup
 │   └── restore.sh            restore, and --drill to prove one works
-├── images/                   uptime-kuma/: upstream's image, serving its flag font itself rather than from a CDN
+├── images/                   traefik/: upstream's image with the CrowdSec plugin inside. uptime-kuma/: serving its flag font itself
 ├── AGENTS.md                 the briefing: what the gateway is and what must hold
 └── docs/                     detailed reference, indexed below
 ```
@@ -551,9 +551,9 @@ three days old. Its Host packages tile shows each of Debian's floors in
 Every image under `stacks/` publishes linux/arm64, and `make check-tags` reports
 any pin that does not. Unbound is `klutchell/unbound`, a multi-architecture
 build of each NLnet Labs release (docs/decisions.md, Unbound is
-`klutchell/unbound`). Uptime Kuma is built here from upstream's image, by
-`images/uptime-kuma/Dockerfile`. A 64-bit Raspberry Pi OS is required, since
-wg-easy and Authentik publish no 32-bit ARM image. On a 32-bit OS their pulls
-fail as `no match for platform in manifest: not found`, which reads like a wrong
-tag, so `setup.sh`'s preflight checks Podman's architecture before the first
-pull.
+`klutchell/unbound`). Traefik and Uptime Kuma are built here from upstream's
+images, by `images/traefik/Dockerfile` and `images/uptime-kuma/Dockerfile`. A
+64-bit Raspberry Pi OS is required, since wg-easy and Authentik publish no
+32-bit ARM image. On a 32-bit OS their pulls fail as `no match for platform in
+manifest: not found`, which reads like a wrong tag, so `setup.sh`'s preflight
+checks Podman's architecture before the first pull.

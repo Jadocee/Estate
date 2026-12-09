@@ -23,9 +23,8 @@ so it is never stale.
 | gateway | dozzle | `docker.io/amir20/dozzle` | `v11.6.1` | `sha256:9acf3d1fbaa7` | always | gateway/stacks/observability.yaml:3 |
 | gateway | dozzle-socket-proxy | `ghcr.io/tecnativa/docker-socket-proxy` | `v0.5.0` | `sha256:1f5038b54f06` | always | gateway/stacks/observability.yaml:382 |
 | gateway | homepage | `docker.io/gethomepage/homepage` | `v2.9.1` | `sha256:62d91aa40aaa` | always | gateway/stacks/observability.yaml:260 |
-| gateway | security-txt | `docker.io/library/busybox` | `1.38.0-musl` | `sha256:80e38f9a1b39` | always | gateway/stacks/core.yaml:215 |
+| gateway | security-txt | `docker.io/library/busybox` | `1.38.0-musl` | `sha256:80e38f9a1b39` | always | gateway/stacks/core.yaml:214 |
 | gateway | squid | `docker.io/ubuntu/squid` | `7.2-26.04_edge` | `sha256:d8e75e1a8f5a` | always | gateway/stacks/access.yaml:71 |
-| gateway | traefik | `docker.io/library/traefik` | `v3.8.1` | `sha256:e7db1d52872c` | always | gateway/stacks/core.yaml:129 |
 | gateway | unbound | `docker.io/klutchell/unbound` | `1.26.2` | `sha256:8443262fa41f` | always | gateway/stacks/dns.yaml:6 |
 | gateway | vector | `docker.io/timberio/vector` | `0.63.0-alpine` | `sha256:de96ff111a4a` | always | gateway/stacks/observability.yaml:136 |
 | gateway | wg-easy | `ghcr.io/wg-easy/wg-easy` | `15.5.0` | `sha256:071f79a639e9` | always | gateway/stacks/access.yaml:13 |
@@ -83,6 +82,7 @@ that name.
 
 | Directory | Service | Image | Built from | Upstream | Profiles |
 |---|---|---|---|---|---|
+| gateway | traefik | `gw-traefik:v3.8.1` | gateway/images/traefik | `docker.io/library/traefik:v3.8.1@sha256:e7db1d52872c35deece0a5094549bd49ff8f63f940b88b92b9fc6a48a80c729a` (gateway/images/traefik/Dockerfile:20) | always |
 | gateway | uptime-kuma | `gw-uptime-kuma:2.5.13-slim-rootless` | gateway/images/uptime-kuma | `docker.io/louislam/uptime-kuma:2.5.13-slim-rootless@sha256:fcd08ebd043fbd3ab05a5d58d908d64fe72d05afab67aa0616aa7e623c4bd227` (gateway/images/uptime-kuma/Dockerfile:11) | always |
 | media | aurral | `media-aurral:3.3.0` | media/images/aurral | `ghcr.io/lklynet/aurral:3.3.0@sha256:8804166fbf0131594d357c0474794d2428100dc9e5055d026bbc7c90e2343c32` (media/images/aurral/Dockerfile:11) | aurral |
 | media | bazarr | `media-bazarr:1.6.2` | media/images/bazarr | `ghcr.io/linuxserver/bazarr:1.6.2@sha256:0cefde35456b7091f6431186d125f70b979584f1761b88e06656384a8e53fada` (media/images/bazarr/Dockerfile:8) | subtitles |
@@ -163,10 +163,10 @@ from its Go module's source at that version, in `/usr/local/bin`.
 
 | Directory | Services pulled | Services built here |
 |---|---|---|
-| gateway | 20 | 1 |
+| gateway | 19 | 2 |
 | standby | 2 | 0 |
 | media | 23 | 6 |
 | apps | 4 | 4 |
 | personal | 14 | 6 |
 | renovate | 2 | 0 |
-| all | 65 | 17 |
+| all | 64 | 18 |

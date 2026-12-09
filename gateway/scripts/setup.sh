@@ -807,9 +807,9 @@ step_stack() {
   before="$(rendered_state)"
   state_before="$(reader_state)"
   as_root "${ROOT}/../tools/stack.sh" "${ROOT}" pull || return 1
-  # Uptime Kuma's image is made from images/uptime-kuma: pulled from the
-  # estate's registry where CI published it for exactly these files, else
-  # built here (tools/images.sh). Every time, not once: its tag names the
+  # Traefik's and Uptime Kuma's images are made from images/: pulled from
+  # the estate's registry where CI published them for exactly these files,
+  # else built here (tools/images.sh). Every time, not once: a tag names the
   # upstream release, not the Dockerfile, and a pull or a build that nothing
   # changed takes seconds.
   as_root "${ROOT}/../tools/images.sh" "${ROOT}" || return 1

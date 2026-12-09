@@ -1476,9 +1476,9 @@ checkout and each VM's directory beside it (below, and
 
 It also catches a pin that never existed: `ubuntu/squid:6.10-24.04_beta` was <!-- not a pin -->
 one, and would have failed at first pull. And it watches the one pin that is
-not an image, the CrowdSec Traefik plugin's `version:` in the static template,
-against `proxy.golang.org`, because a Go module tag the image loop never
-sees is a hold that goes stale in silence.
+not an image, the CrowdSec Traefik plugin's `PLUGIN_VERSION` in
+`images/traefik/Dockerfile`, against `proxy.golang.org`, because a Go module
+tag the image loop never sees is a hold that goes stale in silence.
 
 **AdGuard and Unbound are pinned in two repositories.** The standby runs the
 same tags, and a `stacks/dns.yaml` bump is half a change until

@@ -961,6 +961,34 @@ here, where one set serves every router. Every later run here used v3.8.1.
   template without the line failed it, and the message named the service.
 - Not run: HTTP/3, or the Pi.
 
+### The CrowdSec plugin built into Traefik's image (2026-12-09)
+
+`images/traefik/Dockerfile` at v3.8.1 and the plugin's v1.8.4, with the
+rendered `traefik.yaml`. Podman 4.9.3 on the test host refuses
+`ADD --checksum`, so its steps ran there with the archive copied in, and the
+`ADD` line ran under Podman 5.4.2, Debian 13's, in the sandbox.
+
+- The archive the catalogue serves Traefik hashed to the sha256 the `ADD` pins.
+  Under 5.4.2 the line fetched it with `PLUGIN_VERSION` filled into its
+  address, and the same line with one digit of the sum changed failed the
+  build with `checksum mismatch`.
+- The image held the plugin at `/plugins-local/src/<module>`, owned by root
+  and read-only to Traefik. Run with no network, Traefik logged
+  `Plugins loaded.`, built a router through the `crowdsec` middleware and made
+  no `/plugins-storage`.
+- In the sandbox's isolated gateway, which reaches no catalogue, `make reload`
+  took the image under the reference `tools/images.sh` names, and `gw-traefik`
+  read healthy. The pulled image with the plugin fetched at start had stayed at
+  `starting` there. `smoke.sh` found HTTPS served on 443, every refusal on its
+  route, AppSec answering Traefik's key with 214 virtual patches, and the
+  plugin pulling decisions from the LAPI 2 s earlier.
+- `validate.sh` passed the image and the plugin's declaration, and failed each
+  fault planted on a copy, naming it: the plugin under `experimental.plugins`,
+  a module the Dockerfile does not fetch, `abortOnPluginFailure` off and an
+  `ADD` with no sha256.
+- Not run: an arm64 build, CI publishing the image, the Pi, or a ban through
+  the plugin from an untrusted address.
+
 ### The CrowdSec plugin v1.8.4 (2026-12-09)
 
 Beside v1.8.3, each fetched from Traefik's catalogue by Traefik v3.8.1 with the

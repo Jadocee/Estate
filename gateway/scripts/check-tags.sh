@@ -515,15 +515,17 @@ for line in sys.stdin:
         if report(image, name, tag, newer, date_of, known, lambda c, tag=tag: version(c)[:1] != version(tag)[:1], "newer"):
             behind += 1
 
-# Plugin pins are not images. experimental.plugins.<name>.version in the Traefik
-# static template names a Go module tag that the loop above never sees, so a
-# newer plugin would otherwise never be reported and a hold on it would go
-# stale in silence. proxy.golang.org answers for any public module. Upper-case
-# letters in a module path are escaped as !x there.
-template = os.path.join("config", "templates", "traefik", "traefik.yaml.tmpl")
+# Plugin pins are not images. The address images/traefik/Dockerfile fetches
+# the CrowdSec plugin from names a Go module tag that the loop above never
+# sees, so a newer plugin would otherwise never be reported and a hold on it
+# would go stale in silence. proxy.golang.org answers for any public module.
+# Upper-case letters in a module path are escaped as !x there.
+template = os.path.join("images", "traefik", "Dockerfile")
 if os.path.exists(template):
     text = open(template).read()
-    for module, pinned in re.findall(r"moduleName:\s*(\S+)\s*\n\s*version:\s*(\S+)", text):
+    pinned_at = re.findall(r"(?m)^ARG PLUGIN_VERSION=(\S+)$", text)
+    modules = re.findall(r"(?m)^ADD\s.*https://plugins\.traefik\.io/public/download/(\S+)/\$\{PLUGIN_VERSION\}\s", text)
+    for module, pinned in zip(modules, pinned_at):
         escaped = re.sub(r"[A-Z]", lambda m: "!" + m.group(0).lower(), module)
         label = "plugin %s" % module.rsplit("/", 1)[-1]
         name = module.rsplit("/", 1)[-1]
