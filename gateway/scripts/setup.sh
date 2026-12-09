@@ -42,7 +42,7 @@ source "${ROOT}/../tools/progress.sh" ||
 # name|needs root|description
 STEPS=(
   "packages|yes|Podman and Debian's other packages at their floors (../tools/host-packages.sh)"
-  "env|no|Create .env from the example and generate the secrets it needs"
+  "env|no|Create .env: its secrets generated, its LAN and zone read from this host, and on a terminal the rest asked for"
   "sso|no|Each VM's seed, and every OpenID client's secret derived from it, where .env holds none (../tools/sso-secret.py)"
   "preflight|no|Check the tools, a 64-bit host, and that .env is private and describes this LAN"
   "validate|no|Run every pre-flight check (scripts/validate.sh)"
@@ -152,8 +152,201 @@ step_packages() {
   run as_root "${tool}" "${ROOT}"
 }
 
+# The values only the operator knows. The env step asks for each on a
+# terminal and checks it as validate.sh would, so a typo is asked again here
+# rather than failing the validate step.
+OPERATOR_KEYS=(DOMAIN ACME_EMAIL CF_DNS_API_TOKEN WG_HOST SECURITY_CONTACT)
+LAN_LEFT=0
+
+on_terminal() { [[ -t 0 && -t 1 ]]; }
+
+# A key's value as the stacks and scripts read it: its last line.
+env_value() { grep -E "^${1}=" "${2:-.env}" 2>/dev/null | tail -n 1 | cut -d= -f2-; }
+
+# As validate.sh's looks_placeholder: a reserved name, whole or a parent.
+placeholder() {
+  [[ "${1,,}" =~ (^|[.@])example\.(com|net|org)$ ]] && return 0
+  case "${1,,}" in *generate-with*|*replace-with*|*cloudflare-scoped-token*) return 0 ;; esac
+  return 1
+}
+
+# The operator's keys still empty, a placeholder or as the example ships them.
+env_unset() {
+  local key value left=()
+  for key in "${OPERATOR_KEYS[@]}"; do
+    value="$(env_value "${key}")"
+    if [[ -z "${value}" ]] || placeholder "${value}" ||
+       [[ "${value}" == "$(env_value "${key}" .env.example)" ]]; then
+      left+=("${key}")
+    fi
+  done
+  echo "${left[*]}"
+}
+
+check_DOMAIN() {
+  LC_ALL=C grep -qxE '([a-z0-9]([a-z0-9-]*[a-z0-9])?\.)+[a-z0-9]([a-z0-9-]*[a-z0-9])?' <<<"$1" ||
+    { echo "not a domain name: labels of letters, digits and inner hyphens, an IDN in its xn-- form"; return 1; }
+  placeholder "$1" && { echo "$1 is the example's: give the zone you hold on Cloudflare"; return 1; }
+  return 0
+}
+
+check_ACME_EMAIL() {
+  LC_ALL=C grep -qxE '[^@[:space:]"#]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}' <<<"$1" ||
+    { echo "not an email address"; return 1; }
+  placeholder "$1" && { echo "Let's Encrypt refuses an address at an example domain"; return 1; }
+  return 0
+}
+
+check_CF_DNS_API_TOKEN() {
+  LC_ALL=C grep -qxE '[A-Za-z0-9_-]{20,}' <<<"$1" && return 0
+  echo "not a Cloudflare API token, which is letters, digits, dashes and underscores"
+  return 1
+}
+
+check_WG_HOST() {
+  LC_ALL=C grep -qxE '([a-z0-9]([a-z0-9-]*[a-z0-9])?\.)+[a-z0-9]([a-z0-9-]*[a-z0-9])?' <<<"$1" ||
+    { echo "not a host name: labels of letters, digits and inner hyphens, an IDN in its xn-- form"; return 1; }
+  placeholder "$1" && { echo "$1 is the example's: give the name in your public zone"; return 1; }
+  if [[ -n "${GIVEN_DOMAIN:-}" && ( "$1" == "${GIVEN_DOMAIN}" || "$1" == *".${GIVEN_DOMAIN}" ) ]]; then
+    echo "$1 is inside DOMAIN, the private zone, which publishes no records: give a name in the public zone"
+    return 1
+  fi
+  return 0
+}
+
+check_SECURITY_CONTACT() {
+  LC_ALL=C grep -qxE 'mailto:[^@[:space:]<>]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}|tel:\+?[0-9][0-9.()-]*[0-9]|https://[A-Za-z0-9.-]+\.[A-Za-z]{2,}(:[0-9]+)?(/[^[:space:]]*)?' <<<"$1" ||
+    { echo "not a mailto:, tel: or https:// URI, which RFC 9116 asks of security.txt's Contact"; return 1; }
+  placeholder "$1" && { echo "$1 is the example's: give an address someone reads"; return 1; }
+  return 0
+}
+
+# One value, asked until it passes its check or is left empty, printed as
+# KEY=value. The question and a refusal go to the terminal. 2 is the end of
+# input, which leaves this value and the rest for later.
+ask() {
+  local key="$1" question="$2" default="${3:-}" mode="${4:-}" answer why
+  local -a opts=(-r)
+  [[ "${mode}" == hidden ]] && opts+=(-s)
+  while :; do
+    read "${opts[@]}" -p "    ${question}${default:+ [${default}]}: " answer || { echo >&2; return 2; }
+    [[ "${mode}" == hidden ]] && echo >&2
+    answer="${answer:-${default}}"
+    [[ -n "${answer}" ]] || return 0
+    [[ "${key}" == DOMAIN || "${key}" == WG_HOST ]] && answer="${answer,,}"
+    if why="$("check_${key}" "${answer}")"; then
+      printf '%s=%s\n' "${key}" "${answer}"
+      return 0
+    fi
+    echo "      ${why}" >&2
+  done
+}
+
+# Each operator's key still unset, asked for and written at once, so an
+# interrupted run keeps the answers given. Enter leaves one for later.
+env_ask() {
+  local key line rc domain email
+  domain="$(env_value DOMAIN)"; placeholder "${domain}" && domain=""
+  email="$(env_value ACME_EMAIL)"; placeholder "${email}" && email=""
+  echo "    The values only you know. Enter leaves one as the example gives it."
+  for key in $(env_unset); do
+    case "${key}" in
+      DOMAIN) line="$(ask DOMAIN "DOMAIN, the private zone on Cloudflare every service is named in")" ;;
+      ACME_EMAIL) line="$(ask ACME_EMAIL "ACME_EMAIL, Let's Encrypt's contact for the certificate")" ;;
+      CF_DNS_API_TOKEN) line="$(ask CF_DNS_API_TOKEN "CF_DNS_API_TOKEN, Cloudflare's token with DNS edit on DOMAIN's zone alone (not shown)" "" hidden)" ;;
+      WG_HOST) line="$(GIVEN_DOMAIN="${domain}" ask WG_HOST "WG_HOST, WireGuard's public name, outside DOMAIN")" ;;
+      SECURITY_CONTACT) line="$(ask SECURITY_CONTACT "SECURITY_CONTACT, security.txt's mailto: or https:// contact" "${email:+mailto:${email}}")" ;;
+    esac
+    rc=$?
+    if [[ -n "${line}" ]]; then
+      env_put .env "${key}" "${line#*=}" || return 1
+      [[ "${key}" == DOMAIN ]] && domain="${line#*=}"
+      [[ "${key}" == ACME_EMAIL ]] && email="${line#*=}"
+    fi
+    [[ ${rc} -eq 2 ]] && break
+  done
+  return 0
+}
+
+# The LAN, from this host's default route, in place of the example's, when the
+# route leaves by an interface on a private /24, as validate.sh and the
+# firewall hold LAN_SUBNET to be. PI_LAN_IP is the address the host has now, for the router to reserve,
+# and ADMIN_SUBNET moves with the LAN, at the example's .224/28. TZ is the
+# host's zone, unless that is UTC, which a Pi left unset reads as.
+env_detect() {
+  local dev via cidr found zone yes key value
+  read -r dev via < <(ip -4 route show default 2>/dev/null |
+    awk 'NR == 1 { for (i = 1; i < NF; i++) { if ($i == "dev") d = $(i + 1); if ($i == "via") v = $(i + 1) } print d, v }')
+  cidr="$(ip -4 -o addr show dev "${dev:-none}" scope global 2>/dev/null | awk 'NR == 1 {print $4}')"
+  if ! found="$(python3 -I - "${dev:-}" "${via:-}" "${cidr:-}" 2>/dev/null <<'LAN'
+import ipaddress, sys
+dev, via, cidr = sys.argv[1:4]
+host = ipaddress.ip_interface(cidr)
+lan = host.network
+private = [ipaddress.ip_network(n) for n in ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16")]
+if not dev or lan.prefixlen != 24 or ipaddress.ip_address(via) not in lan or \
+        not any(lan.subnet_of(p) for p in private):
+    sys.exit(1)
+print("LAN_IF=%s\nLAN_SUBNET=%s\nPI_LAN_IP=%s\nROUTER_IP=%s\nADMIN_SUBNET=%s/28"
+      % (dev, lan, host.ip, via, lan.network_address + 224))
+LAN
+)"; then
+    echo "    This host's default route is not by an interface on a private /24, so the LAN is left as the example gives it"
+    LAN_LEFT=1
+  else
+    echo "    This host's LAN, from its default route:"
+    sed 's/^/      /' <<<"${found}"
+    if on_terminal; then
+      read -r -p "    Use these? [Y/n] " yes || yes=n
+      [[ "${yes,,}" == n* ]] && LAN_LEFT=1
+    fi
+    if [[ ${LAN_LEFT} -eq 0 ]]; then
+      while IFS='=' read -r key value; do
+        env_put .env "${key}" "${value}" || return 1
+      done <<<"${found}"
+    fi
+  fi
+  zone="$(timedatectl show -p Timezone --value 2>/dev/null)"
+  if [[ -n "${zone}" && "${zone}" != UTC && "${zone}" != Etc/UTC && -e "/usr/share/zoneinfo/${zone}" &&
+        "${zone}" != "$(env_value TZ)" ]]; then
+    env_put .env TZ "${zone}" || return 1
+    echo "    TZ=${zone}, this host's zone, which every timer names"
+  fi
+  return 0
+}
+
+# What is still to set, said once, with the run paused there while anything
+# is. Otherwise the run carries on.
+env_left() {
+  local left
+  left="$(env_unset)"
+  [[ ${LAN_LEFT} -eq 1 ]] && left+="${left:+ }LAN_IF LAN_SUBNET PI_LAN_IP ROUTER_IP ADMIN_SUBNET"
+  cat <<ADMIN
+    ADMIN_SUBNET is $(env_value ADMIN_SUBNET). Reserve the machines you administer
+    from into it, outside the router's DHCP pool, or chain-admin answers them
+    with 403 (docs/01-install.md).
+ADMIN
+  if [[ -z "${left}" ]]; then
+    echo "    Every value only you know is set, so the install carries on."
+    return 0
+  fi
+  cat <<LEFT
+    Still to set in .env, because only you know them:
+      ${left}
+    Then carry on with ./scripts/setup.sh --from env, which asks on a terminal
+    for any still unset.
+LEFT
+  return 10   # stop the run: the operator has to edit .env before anything else
+}
+
 step_env() {
   if [[ -f .env ]]; then
+    if [[ ${DRY_RUN} -eq 0 && -n "$(env_unset)" ]] && on_terminal; then
+      echo "    .env exists, and these are still the example's: $(env_unset)"
+      env_ask || return 1
+      env_left
+      return
+    fi
     skip ".env already exists, not touching it"
     return 0
   fi
@@ -295,17 +488,14 @@ p.write_text(s)
     the apps VM's as APPS_PROFILES and the personal VM's as
     PERSONAL_PROFILES.
 
-    Still to do by hand, because only you know them:
-      DOMAIN, ACME_EMAIL, CF_DNS_API_TOKEN
-      LAN_IF, LAN_SUBNET, PI_LAN_IP, ROUTER_IP
-      WG_HOST
-
     Leave PROXMOX_HOST, each VM_*_HOST and the DMZ's two hosts empty until
     each runs. Set them then, and make reload (docs/08-proxmox.md §13).
-
-    Then re-run: ./scripts/setup.sh --from preflight
 NEXT
-  return 10   # stop the run: the operator has to edit .env before anything else
+  env_detect || return 1
+  if on_terminal; then
+    env_ask || return 1
+  fi
+  env_left
 }
 
 # Every client's secret comes from its VM's seed, so a client added to the
@@ -884,6 +1074,8 @@ Reload complete. What .env also names, and no script here can change:
               vpn step lists above. An administrator's own device, given an
               address inside a changed WG_ADMIN_SUBNET in wg-easy
 RELOADED
+elif [[ ${status} -eq 0 && -n "${ONLY}" ]]; then
+  echo "Step '${ONLY}' done."
 elif [[ ${status} -eq 0 ]]; then
   cat <<'DONE'
 

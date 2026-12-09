@@ -285,6 +285,33 @@ of 2026-12-05, on trixie, and bookworm's images only as Legacy.
   `trixie-backports` and its pin as before.
 - Not run: on a Pi, or in Raspberry Pi OS's own images of either release.
 
+### The env step's questions (2026-12-09)
+
+`setup.sh --only env` ran in a copy of the checkout with no `.env`, its Podman
+a stand-in that listed no volumes, on a host routed by `eth0` on a /24.
+
+- Driven prompt by prompt on a pseudo-terminal, the step showed the LAN it read
+  and took the five answers. The Cloudflare token appeared nowhere in what the
+  terminal showed, and was in `.env`, which stayed at mode 600. With every value
+  set, the run went on and ended `Step 'env' done.`
+- Fed all at once, it asked again after `Example.COM`, `not-an-email`, a token
+  of five letters and a `WG_HOST` inside `DOMAIN`, and `SECURITY_CONTACT`
+  defaulted to `mailto:` and `ACME_EMAIL`.
+- With no terminal it asked nothing, wrote the LAN and paused after `env`,
+  naming the five values still to set. Run again on a terminal over that
+  `.env`, it asked for those five alone, and with four left empty it paused
+  again, naming the four.
+- A stand-in `ip` giving a route by `end0` on 192.168.1.0/24 wrote
+  `PI_LAN_IP=192.168.1.57`, `ROUTER_IP=192.168.1.1` and
+  `ADMIN_SUBNET=192.168.1.224/28`. The host's own route, on 192.0.2.0/24, which
+  is not private, left the example's LAN and named its five keys as still to
+  set.
+- `validate.sh` on the `.env` the terminal run wrote passed every check of
+  the five values and of the LAN's addresses. Seven firewall checks failed,
+  each because 192.0.2.0/24 is not a private range, which the step now refuses.
+- Not run: on a Pi, where `timedatectl` gives the zone, or through `make setup`
+  to its end.
+
 ### Health checks at two minutes (2026-12-09)
 
 The gateway's stack in an isolated sandbox box with 4 vCPUs on Podman 5.4.2,
