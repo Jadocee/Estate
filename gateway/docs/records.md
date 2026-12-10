@@ -663,12 +663,12 @@ OpenSSH running and root's `authorized_keys` a link into `/etc/pve`: 108 of
   The files follow Proxmox's own writer (proxmox-section-config), which
   writes each property as a tab, its name and its value, in order of name.
 
-### The LAN VMs' script (2026-12-09)
+### The LAN VMs' script (2026-12-10)
 
 `tests/proxmox-vm.sh` ran `scripts/proxmox-vm.sh` against stand-ins for `qm`,
 `pvesh` and `pvesm` that booted the pinned cloud image,
 debian-13-generic-amd64-20261208-2686, under QEMU on q35 with OVMF and Secure
-Boot's keys enrolled: 101 of 101.
+Boot's keys enrolled, but for the media VM with its card: 146 of 146.
 
 - Refused before anything was touched: an unknown VM, root as the operator,
   `--convert` for the media VM, an address past 255, a /31, a default route
@@ -683,13 +683,24 @@ Boot's keys enrolled: 101 of 101.
   router advertisements. The account's `authorized_keys` held root's ML-DSA-44
   and Ed25519 keys, written after the account was made, as cloud-init 25.1 drops
   a key of a type it does not know, ML-DSA-44's among them, without a word.
+- The media VM's options, refused before anything was touched: `--gpu` and
+  `--data-disk` for the apps VM, a library disk by a name that can change at
+  boot, a partition as the disk and a card at an address `lspci` would not
+  print, on no display card or by a maker the stacks do not serve. Refused on
+  the host with no VM made: a card still on its own driver (the refusal naming
+  `proxmox-host.sh --gpu` and the reboot), a card another VM has and a library
+  disk that is absent, a partition, mounted by the host, holding its LVM, open
+  as an encrypted volume or another VM's.
+- `--render` for the media VM with NVIDIA's card: the user data kept nouveau off
+  the card from the first boot, `blacklist nouveau` and `modeset=0`. With
+  Intel's card or none it left nouveau alone.
 - The apps VM was made in 3 minutes as apps/docs/01-proxmox.md sizes it, with
   every line of its config the script sets. The script returned once it had
-  started the VM again, and sshd answered 36 seconds later. A first run on
-  this image, which logged in at once, had every login reset by the guest
-  before sshd listened, so the test now waits for sshd's banner. cloud-init was then off, its drive
-  and snippets were gone and Start at boot was on. The script printed the
-  ML-DSA-44 and Ed25519 host keys.
+  started the VM again, and sshd answered 35 seconds later. A first run on this
+  image, which logged in at once, had every login reset by the guest before sshd
+  listened, so the test now waits for sshd's banner. cloud-init was then off,
+  its drive and snippets were gone and Start at boot was on. The script printed
+  the ML-DSA-44 and Ed25519 host keys.
 - The operator logged in with the ML-DSA-44 key over ML-KEM, the VM signing with
   ML-DSA-44. Inside were the hostname, the fixed address, its route and
   resolver, cloud-init off by its marker, no debian account, a UEFI boot and
@@ -700,7 +711,18 @@ Boot's keys enrolled: 101 of 101.
   and the script exited 1, naming the log to read and how to start again. It
   left the VM stopped with its drive and snippets, Start at boot off, and showed
   no password.
-- Not run: on a Proxmox host (docs/gaps.md, item 56).
+- The media VM with NVIDIA's card at `01:00` and a 20 GiB library disk, the card
+  a stand-in in the host's config alone: VM 102 was made in 4 minutes as
+  media/docs/01-proxmox.md sizes it, with EFI and no keys enrolled, the card as
+  `hostpci0` with PCI Express, the disk as `scsi1` out of backups with its own
+  I/O thread and Start at boot off until the card is proven. sshd answered 30
+  seconds after the script returned. Inside, `blacklist nouveau` was in the
+  initramfs the VM booted, Secure Boot was off and the disk was a `/dev/sd`
+  device. media's `scripts/storage.sh` partitioned it, mounted `media` at
+  `DATA_ROOT` and `backup` at `BACKUP_DEST`'s parent, both ext4, and its check
+  passed. After a reboot, `fstab` mounted both again.
+- Not run: on a Proxmox host (docs/gaps.md, item 56), or with a card passed
+  through.
 
 ### The Proxmox pages (2026-11-07)
 
