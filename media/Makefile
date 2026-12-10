@@ -5,7 +5,8 @@ STACK := ../tools/stack.sh .
 
 .PHONY: help setup purge reinstall packages reload validate up down restart pull build update logs ps smoke heal \
         backup backup-push backup-verify drill restore firewall firewall-check proxmox-firewall check-tags downloads seeding aurral jellyfin firstrun plugins sso dashboard transcode \
-        tunnel-key
+        storage gpu \
+        dispatcharr-db tunnel-key
 
 help:
 	@grep -E '^[a-z-]+:.*?## .*$$' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  \033[36m%-16s\033[0m %s\n", $$1, $$2}'
@@ -27,6 +28,7 @@ up: validate tunnel-key ## Start everything COMPOSE_PROFILES enables, stop what 
 	@sudo ./scripts/qui-account.sh
 	@sudo ./scripts/autobrr-account.sh
 	@sudo ./scripts/aurral.sh --onboard
+	@sudo ./scripts/dispatcharr-db.sh
 	$(STACK) up
 
 down: ## Stop the stack, keeping all state
@@ -39,8 +41,15 @@ restart: tunnel-key ## Recreate every container
 	@sudo ./scripts/qui-account.sh
 	@sudo ./scripts/autobrr-account.sh
 	@sudo ./scripts/aurral.sh --onboard
+	@sudo ./scripts/dispatcharr-db.sh
 	$(STACK) install
 	$(STACK) restart
+
+# Dispatcharr's Postgres starts only once its directory exists, which this
+# makes, carrying the all-in-one image's database into it first. up,
+# restart and update run it, so a host takes the move with any of them.
+dispatcharr-db: ## Carry Dispatcharr's database to its own Postgres (DROP_OLD=1 removes what the carry kept)
+	@sudo ./scripts/dispatcharr-db.sh $(if $(filter 1,$(DROP_OLD)),--drop-old)
 
 pull: ## Pull the pinned images
 	$(STACK) pull
@@ -53,6 +62,7 @@ update: validate tunnel-key pull build ## Pull and build, then recreate whatever
 	@sudo ./scripts/qui-account.sh
 	@sudo ./scripts/autobrr-account.sh
 	@sudo ./scripts/aurral.sh --onboard
+	@sudo ./scripts/dispatcharr-db.sh
 	$(STACK) up
 
 # gluetun reads its key from the file host-prep.sh writes, which the host step
@@ -107,6 +117,12 @@ downloads: ## Converge the download side's wiring to config/static/downloads/dow
 
 seeding: ## Converge qBittorrent's share limit: by default, no seeding
 	@./scripts/qbittorrent-seeding.sh
+
+storage: ## Partition a blank library disk, or take one labelled media, and mount it for DATA_ROOT and BACKUP_DEST
+	@sudo ./scripts/storage.sh
+
+gpu: ## Install the passed-through card's driver, NVIDIA's toolkit or the firmware, and set GPU and COMPOSE_FILE
+	@sudo ./scripts/gpu.sh
 
 jellyfin: ## Jellyfin's first run: its wizard, administrator, libraries, JELLYFIN_API_KEY and Janitorr's account
 	@sudo ./scripts/jellyfin-setup.sh

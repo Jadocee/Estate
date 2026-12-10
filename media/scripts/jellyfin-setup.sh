@@ -10,6 +10,8 @@
 #                  JELLYFIN_ADMIN_PASSWORD, generated where empty and written
 #                  into .env before Jellyfin is given it, sets the metadata's
 #                  country and language from .env, and completes the wizard.
+#                  A wizard a stopped run began, its account taking .env's
+#                  password, carries on. One begun by hand is refused.
 #                  That account is the one local administrator, the way in
 #                  while Authentik is down (docs/03-services.md, Jellyfin).
 #   the libraries  Movies, Shows and Music at /data/media/movies,
@@ -138,24 +140,42 @@ def wizard():
         password = "".join(secrets.choice(alnum) for _ in range(32))
         write_env("JELLYFIN_ADMIN_PASSWORD", password)
         say("SET", "JELLYFIN_ADMIN_PASSWORD in .env, generated for the administrator %s" % admin)
+    # The account first, so a wizard begun by hand is refused before any of
+    # its settings are changed.
+    call("GET", "/Startup/User")
+    resumed = False
+    try:
+        call("POST", "/Startup/User", {"Name": admin, "Password": password})
+    except urllib.error.HTTPError as exc:
+        if exc.code != 403:
+            raise
+        # A run of this step that stopped before the wizard completed has
+        # given the account .env's password already, and Jellyfin accepts it.
+        try:
+            check = call("POST", "/Users/AuthenticateByName", {"Username": admin, "Pw": password},
+                         auth=CLIENT.replace("estate-jellyfin-setup", "estate-wizard-check"))
+        except urllib.error.HTTPError as again:
+            if again.code != 401:
+                raise
+            raise SystemExit("Jellyfin's first account already has a password, and its wizard is not complete:"
+                             " someone began the wizard by hand. Finish it at https://media.<DOMAIN>, then put"
+                             " that account in JELLYFIN_ADMIN_USER and JELLYFIN_ADMIN_PASSWORD")
+        call("POST", "/Sessions/Logout", token=check["AccessToken"])
+        resumed = True
+        say("OK", "Jellyfin's first account %s signs in with JELLYFIN_ADMIN_PASSWORD, from a run that stopped before"
+            " the wizard completed, so this one carries on" % admin)
     conf = call("GET", "/Startup/Configuration") or {}
     if env["COUNTRY"]:
         conf["MetadataCountryCode"] = env["COUNTRY"]
     if env["LANGUAGE"]:
         conf["PreferredMetadataLanguage"] = env["LANGUAGE"]
     call("POST", "/Startup/Configuration", conf)
-    call("GET", "/Startup/User")
-    try:
-        call("POST", "/Startup/User", {"Name": admin, "Password": password})
-    except urllib.error.HTTPError as exc:
-        if exc.code == 403:
-            raise SystemExit("Jellyfin's first account already has a password, and its wizard is not complete:"
-                             " someone began the wizard by hand. Finish it at https://media.<DOMAIN>, then put"
-                             " that account in JELLYFIN_ADMIN_USER and JELLYFIN_ADMIN_PASSWORD")
-        raise
-    say("SET", "Jellyfin's administrator %s, and the metadata in %s, %s" % (
-        admin, conf.get("PreferredMetadataLanguage") or "Jellyfin's default language",
-        conf.get("MetadataCountryCode") or "Jellyfin's default country"))
+    metadata = "%s, %s" % (conf.get("PreferredMetadataLanguage") or "Jellyfin's default language",
+                           conf.get("MetadataCountryCode") or "Jellyfin's default country")
+    if resumed:
+        say("SET", "the metadata in %s, as the wizard carries on" % metadata)
+    else:
+        say("SET", "Jellyfin's administrator %s, and the metadata in %s" % (admin, metadata))
     return admin, password
 
 

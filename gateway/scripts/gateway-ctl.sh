@@ -319,7 +319,7 @@ remove_all() {
   as_root systemctl daemon-reload
   as_root systemctl reset-failed 'gateway-*' 2>/dev/null || true
   as_root rm -rf /var/lib/gateway-alert /var/lib/gateway-heartbeat /var/lib/gateway-smoke \
-    /var/lib/gateway-adguard-theme
+    /var/lib/gateway-adguard-theme /var/lib/gateway-pg-upgrade
   as_root find "${ROOT}/config/rendered" -mindepth 1 ! -type d ! -name .gitkeep -delete
   as_root find "${ROOT}/config/rendered" -mindepth 1 -type d -empty -delete
   note "$(count "${units}" "unit file") and links removed"

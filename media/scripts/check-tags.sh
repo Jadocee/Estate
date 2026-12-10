@@ -84,7 +84,7 @@ CREATED = "org.opencontainers.image.created"
 # personal/ holds its pins and renovate.json5 its majors. The reason is also
 # beside the pin in its stack file and in AGENTS.md section 5.
 HELD = {
-    "docker.io/library/postgres": ("19.", "a major is a pg_upgrade once there is data, not a tag"),
+    "docker.io/library/postgres": ("19.", "a major moves once its data is carried to a new cluster, not with a tag"),
     "docker.io/santiagosayshey/profilarr": ("v1.", "V2 is published but upstream calls it a closed beta"),
 }
 
@@ -95,7 +95,9 @@ WITH = {
     "ghcr.io/haveagitgat/tdarr": "move the media-tdarr tag in stacks/automation.yaml with it, and fetch in"
                                  " images/tdarr/Dockerfile the Monaco release its page asks for",
     "ghcr.io/linuxserver/bazarr": "move the media-bazarr tag in stacks/vpn.yaml with it",
-    "ghcr.io/dispatcharr/dispatcharr": "move the media-dispatcharr tag in stacks/vpn.yaml with it",
+    "ghcr.io/dispatcharr/dispatcharr": "move both of its pins in stacks/vpn.yaml together, and read docker/entrypoint.celery.sh"
+                                       " and docker/uwsgi.modular.ini at the new tag for a change to what"
+                                       " stacks/vpn.yaml gives them",
     "ghcr.io/flaresolverr/flaresolverr": "move the media-flaresolverr tag in stacks/vpn.yaml with it",
     "ghcr.io/lklynet/aurral": "move the media-aurral tag in stacks/library.yaml with it, and read the notes of"
                               " the release for a change to the settings, the onboarding or the Lidarr plugin API"

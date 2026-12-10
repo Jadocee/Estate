@@ -92,7 +92,7 @@ NOW = datetime.datetime.now(datetime.timezone.utc).replace(microsecond=0)
 # reported like any other, and one beyond it is shown and not counted. The
 # reason is also beside the pin in its stack file and in docs/decisions.md.
 HELD = {
-    "docker.io/library/postgres": ("19.", "a major is a pg_upgrade once there is data, not a tag"),
+    "docker.io/library/postgres": ("19.", "a major moves once its data is carried to a new cluster, not with a tag"),
     "docker.io/library/node": ("26.", "the household job is built and tested on Node 26, an LTS line from"
                                       " 2026-10-28, in maintenance from 2027-10-20"),
 }

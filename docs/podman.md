@@ -134,9 +134,10 @@ Debian 13's Podman under systemd.
   registry, `docker.io/` for Docker Hub, and `tools/estate.py digests` fails
   one that does not. A pin names its digest as well, so a reload during an
   internet outage still runs.
-- **NVIDIA's card** reaches Jellyfin through CDI. The host step has
-  `nvidia-ctk` write `/etc/cdi/nvidia.yaml`, and the unit names the device
-  from it.
+- **NVIDIA's card** reaches Jellyfin through CDI. The toolkit's
+  `nvidia-cdi-refresh` writes `/var/run/cdi/nvidia.yaml` at each boot and
+  after each driver upgrade, and the unit, started after it, names the
+  device from it.
 - **Podman's packages are Debian's**, at floors like the rest
   (`tools/host-packages.txt`). As root, `tools/host-packages.sh --check`,
   which `make smoke` runs, asks `podman info` whether the runtime, conmon,

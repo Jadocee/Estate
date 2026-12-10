@@ -59,6 +59,8 @@ skip() {
 
 # shellcheck source=scripts/lib.sh
 source "${ROOT}/scripts/lib.sh"
+# shellcheck source=scripts/pg-lib.sh
+source "${ROOT}/scripts/pg-lib.sh"
 require_root
 load_env "${ROOT}/.env"
 # timeout runs a program, never a shell function, so under it this names
@@ -743,11 +745,15 @@ AGHPY
           esac
         done <<<"${verdict}"
       fi
-      # The robot vacuum's rules and the work network's rules and client, which
-      # make reload writes from IOT_VACUUM_HOST, WORK_SUBNET, vacuum.txt and
-      # work.txt: held as those give them, and applied (docs/09-iot.md §8.3,
-      # docs/10-work-devices.md §7). A check that says nothing while either is
-      # named failed.
+      # What make reload applies from .env: the topics ADGUARD_BLOCK names,
+      # their lists and the blocked services, with Facebook, Reddit and X
+      # resolving unless it names them (docs/decisions.md, The household's
+      # blocked topics follow .env), and the rules for the robot vacuum, the
+      # television and the work network, with the work network's client, from
+      # IOT_VACUUM_HOST, TV_HOST, WORK_SUBNET and their names files: held as
+      # those give them, and applied (docs/09-iot.md §6 and §8.3,
+      # docs/10-work-devices.md §7). The topics are always checked, so a check
+      # that says nothing failed.
       said=0
       while IFS= read -r line; do
         case "${line}" in
@@ -756,8 +762,8 @@ AGHPY
           note*) note "AdGuard: ${line#note  }"; said=1 ;;
         esac
       done < <(ADGUARD_URL="http://${agh_ip}:3000" ./scripts/adguard-filters.sh --check 2>/dev/null)
-      if [[ ${said} -eq 0 && -n "${IOT_VACUUM_HOST:-}${WORK_SUBNET:-}" ]]; then
-        bad "AdGuard: the rules for the vacuum and the work network were not checked: ./scripts/adguard-filters.sh --check says why"
+      if [[ ${said} -eq 0 ]]; then
+        bad "AdGuard: the topics, the blocked services and the rules for the appliances and the work network were not checked: ./scripts/adguard-filters.sh --check says why"
       fi
       # Its look, under the names of the release it runs, which make adguard
       # writes again after an update (scripts/adguard-setup.sh). The settings
@@ -2343,11 +2349,14 @@ except (ValueError, KeyError, TypeError, AttributeError):
     pass
 ' | sort -u | grep .)"
 # Sets ak_code, ak_where, ak_cookie and its session id ak_sid from the outpost's
-# answer for host $1, sending cookie $2 when given.
+# answer for host $1, sending cookie $2 when given. The host goes in Host too:
+# Authentik takes X-Forwarded-Host only from TRUSTED_PROXY_CIDRS, Traefik's
+# address, and this host's bridge address is not among them, so the outpost
+# reads Host instead (packages/ak-axum/src/extract/host.rs at 2026.11.0).
 outpost_ask() {
   local cookie=() head signed
   [[ -n "${2:-}" ]] && cookie=(-H "Cookie: $2")
-  head="$(curl -sS -o /dev/null -D - --max-time 8 "${cookie[@]}" -H "X-Forwarded-Proto: https" \
+  head="$(curl -sS -o /dev/null -D - --max-time 8 "${cookie[@]}" -H "Host: $1" -H "X-Forwarded-Proto: https" \
             -H "X-Forwarded-Host: $1" -H "X-Forwarded-Uri: /" -H "X-Forwarded-Method: GET" \
             "http://${ak_ip}:9000/outpost.goauthentik.io/auth/traefik" 2>/dev/null | tr -d '\r')"
   ak_code="$(awk 'NR == 1 {print $2}' <<<"${head}")"
@@ -2873,6 +2882,27 @@ fi
     pass "the secret files under /etc/selfhost-gateway/secrets are root's, readable by their container's group alone"
   fi
 }
+
+# Authentik's Postgres: the major the stack pins, started through start.sh,
+# whose settings it holds, and any cluster an upgrade kept beside it
+# (config/static/postgres/start.sh, scripts/pg-upgrade.sh).
+pg_want="$(pm image inspect --format '{{range .Config.Env}}{{println .}}{{end}}' "$(pg_image)" 2>/dev/null |
+           sed -n 's/^PG_MAJOR=//p')"
+pg_have="$(pm exec gw-authentik-postgres psql -X -tAq -U authentik -d authentik -c \
+           "select current_setting('server_version_num')::int / 10000 || ' ' || current_setting('wal_compression') || ' ' || current_setting('jit')" \
+           2>/dev/null)"
+if [[ -z "${pg_have}" ]]; then
+  bad "Authentik's Postgres did not answer a query: ../tools/stack.sh . logs authentik-postgres"
+elif [[ "${pg_have}" != "${pg_want} lz4 off" ]]; then
+  bad "Authentik's Postgres runs as '${pg_have}', not '${pg_want} lz4 off': the pinned major, started through start.sh. make up"
+else
+  pass "Authentik's Postgres runs ${pg_want}, the major the stack pins, with start.sh's settings"
+fi
+pg_kept="$(find "$(volume_path gw_authentik_db 2>/dev/null)" -mindepth 1 -maxdepth 1 -regex '.*/[0-9]+' \
+           ! -name "${pg_want:-x}" -printf '%f ' 2>/dev/null)"
+if [[ -n "${pg_kept}" ]]; then
+  note "gw_authentik_db keeps PostgreSQL ${pg_kept% }'s cluster from an upgrade. Once Authentik works: make pg-upgrade DROP_OLD=1"
+fi
 
 # --- the operating system -----------------------------------------------------
 # The system, security updates, sudo and SSH's policy, as

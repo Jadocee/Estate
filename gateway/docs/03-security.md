@@ -44,7 +44,8 @@ holds, and a DMZ host refused there is still logged on every other route it
 tries.
 
 The bouncer is `github.com/maxlerebourg/crowdsec-bouncer-traefik-plugin`,
-loaded via `experimental.plugins` and mounted into `chain-authenticated`,
+built into `gw-traefik`'s image, loaded via `experimental.localPlugins` and
+mounted into `chain-authenticated`,
 `chain-identity` and `chain-identity-admin` as the **first** middleware, so a
 banned address is dropped before Authentik, rate limiting or any backend is
 touched. Nothing is published, so every household caller sits in
@@ -91,14 +92,16 @@ inspected nothing through no fault of the request, so the request passes. An
 engine that is **up and answering 500** has also inspected nothing, but
 something is wrong that the operator should see, so the request is refused.
 
-The module path is worth checking if you ever edit it. Traefik downloads the
-plugin at every start, and `traefik.yaml` sets `abortOnPluginFailure: true`, so
-a path it cannot fetch stops Traefik, which systemd restarts until the fetch
-succeeds ([failure-modes.md](failure-modes.md)). At Traefik's default, `false`,
-Traefik would log "Plugins are disabled" and keep running, and every router
-whose chain names `crowdsec` would fail to build and answer 404
-(`cmd/traefik/traefik.go` at the pinned release). The routes would break rather
-than serve without the bouncer. `chain-internal`, its variant for Jellyfin and
+The module path is worth checking if you ever edit it. The plugin's source is
+in Traefik's image, fetched once by `images/traefik/Dockerfile` against a
+sha256, so a start fetches nothing ([decisions.md](decisions.md), The CrowdSec
+plugin is built into Traefik's image). `traefik.yaml` sets
+`abortOnPluginFailure: true`, so a plugin Traefik cannot find or build stops it
+([failure-modes.md](failure-modes.md)). At Traefik's default, `false`, Traefik
+would log "Plugins are disabled" and keep running, and every router whose chain
+names `crowdsec` would fail to build and answer 404 (`cmd/traefik/traefik.go` at
+the pinned release). The routes would break rather than serve without the
+bouncer. `chain-internal`, its variant for Jellyfin and
 `chain-recovery` deliberately omit it: LAN and VPN sources are already
 constrained by `ipAllowList`, and banning yourself from the Traefik dashboard is
 an unpleasant way to learn about `crowdsecMode`.

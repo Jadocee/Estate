@@ -285,6 +285,43 @@ of 2026-12-05, on trixie, and bookworm's images only as Legacy.
   `trixie-backports` and its pin as before.
 - Not run: on a Pi, or in Raspberry Pi OS's own images of either release.
 
+### Raspberry Pi's keyring and apt's lock (2026-12-09)
+
+The gateway's Pi, on trixie with Raspberry Pi's keyring 2021.1.1+rpt1, ran
+`make setup`. apt refused Raspberry Pi's archive, whose key that keyring binds
+by SHA-1, which apt 3.0.4's own policy refuses from 2026-02-01
+(`/usr/share/apt/default-sequoia.config`). The step then failed on dpkg's lock,
+which another apt held. Raspberry Pi's 2025.1+rpt1 binds the same key,
+`CF8A1AF502A2AA2D763BAE7E82B129927FA3303E`, by SHA-512. Its trixie images of
+2026-12-05 and 2026-12-09 ship it, and its archive keeps every keyring since
+2016.
+
+- In Debian 13's container, apt 3.0.4, with 2021.1.1+rpt1 installed and a
+  trixie source for the archive: `apt-get update` printed the Pi's error and
+  `--check` failed the keyring. With another process holding dpkg's lock for 15
+  seconds, `--sources` installed 2025.1+rpt1 from its URL at the SHA-256 the
+  script holds, saying once which process it waited on and for how long. The
+  next `apt-get update` took the archive's lists, and `--check` passed it. A
+  second run changed nothing.
+- `sqv`, under apt's policy, refused the archive's signature with the 2021 key
+  alone and accepted it with 2025.1+rpt1's, beside the 2021 file the upgrade
+  leaves in `/etc/apt/trusted.gpg.d`.
+- apt's own `DPkg::Lock::Timeout` waits for dpkg's lock but prints its waiting
+  line once a second, so the step waits itself and keeps apt's at 60 seconds.
+- On the Pi, the process holding the lock was `apt full-upgrade -y`, started
+  the day before with no terminal. The step now refuses at once a holder older
+  than an hour, naming its command and what to look at. In the container, with
+  the limit lowered to 5 seconds, a holder of 1 second was waited for and one
+  of 8 seconds was refused at once.
+- Killing that upgrade leaves packages unpacked or half configured, which apt
+  will not build on. In Debian 13's container, with `hello` unpacked by
+  `dpkg --unpack` and not configured, `--check` failed it by name and the step
+  refused, printing `dpkg --configure -a` and `apt full-upgrade`, and wrote no
+  source. `--sources` still ran. After `dpkg --configure -a`, `--check` no
+  longer named it. In `tests/sandbox.sh fresh`, every host's packages step
+  passed the check on a clean box.
+- Not run: on a Pi.
+
 ### The env step's questions (2026-12-09)
 
 `setup.sh --only env` ran in a copy of the checkout with no `.env`, its Podman
@@ -537,11 +574,49 @@ the first and `IOT_VACUUM_HOST` set beside it.
   after which the run removed the block and the client.
 - Not run: against SVLive on a Windows laptop.
 
-### The Proxmox host's script (2026-12-07)
+### The household's blocked topics (2026-12-09)
+
+AdGuard Home v1.0.2 at its pinned digest, with a stand-in serving the topics'
+lists and Badware risks as downloaded that day, and a DNS stub. `TV_HOST`,
+`IOT_VACUUM_HOST` and `WORK_SUBNET` were set, the operator's own rules held
+`||operator-own.example^` and `@@||samsungads.com^`, and Roblox was blocked on a
+schedule pausing it early on Sundays.
+
+- With `.env.example`'s `tiktok,dating,gambling`, `adguard-filters.sh --rules`
+  added the three lists, set ten services in Roblox's place with the schedule
+  kept, and wrote the television's block beside the vacuum's and the work
+  network's. `check_host` found each service's own address refused,
+  `tiktok.com`, `tinder.com` and `betano.com` among them, and `facebook.com`,
+  `reddit.com` and `x.com` answered. The television was refused its 19 names
+  despite the exception for `samsungads.com`, and nobody else was touched. A
+  second run changed nothing, and `--check` passed.
+- Four faults at once, each failed by `--check`: Roblox ticked on the page, the
+  dating list disabled, the television's block edited and an exception for
+  `tiktok.com` among the operator's rules. The next run put the first three
+  right and failed on the fourth, naming the exception, which is the operator's
+  to remove.
+- A schedule pausing the services at the time of the run: `--check` and the
+  reload each noted the five addresses that no list holds, `tiktok.com` among
+  them, and passed.
+- `ADGUARD_BLOCK` moved through `tiktok,dating`, `adult,roblox`,
+  `tiktok,fortnite` and empty, then left `.env`. Each move disabled the lists of
+  the topics no longer named and added or enabled the rest. `fortnite`, which
+  v1.0.2's catalogue lacks, changed nothing, and the run named the catalogue's
+  groups. Left out, the value was `.env.example`'s.
+- Offline, `topics.tsv` with a list `filters.tsv` also names, a row short of its
+  columns and a topic twice were each refused. `make validate` refused `TV_HOST`
+  at the Pi's address, at the vacuum's, outside both subnets and inside
+  `ADMIN_SUBNET`, noted it on the IoT network, and refused
+  `ADGUARD_BLOCK=tiktok,TikTok`.
+- Not run: against a Samsung television, on the Pi or with the lists from their
+  own hosts.
+
+### The Proxmox host's script (2026-12-10)
 
 `tests/proxmox-host.sh` ran `scripts/proxmox-host.sh` in a Debian 13 container
 dressed as a fresh Proxmox VE 9 host, its enterprise repositories on, trixie's
-OpenSSH running and root's `authorized_keys` a link into `/etc/pve`: 78 of 78.
+OpenSSH running and root's `authorized_keys` a link into `/etc/pve`: 108 of
+108.
 
 - With no key for root it exited 1, naming `ssh-copy-id`, and wrote no policy.
   It had turned the enterprise repositories off, in deb822 files and a `.list`,
@@ -568,17 +643,32 @@ OpenSSH running and root's `authorized_keys` a link into `/etc/pve`: 78 of 78.
   second run changed nothing, a run without the URL kept the target, and
   `--check` found it. Given another URL, `--check` failed and a run replaced
   the secret alone.
+- `--gpu` against a sysfs of stand-in devices: the GTX 1070 Ti's two
+  functions as the boot display, a SATA controller and a USB controller.
+  Refused with nothing changed: an address `lspci` never prints, the SATA
+  controller's, the IOMMU off and the USB controller in the card's group.
+  Given `01:00`, it wrote both functions' IDs to `vfio-pci` ahead of
+  `nouveau`, `nvidia` and the sound driver, vfio's modules,
+  `iommu=pt initcall_blacklist=sysfb_init` in GRUB's drop-in, and ran
+  `update-initramfs` and `update-grub`, saying to reboot and that the screen
+  goes dark. A second run changed nothing. `--check` failed the functions
+  before the reboot, as the file was newer than the boot, and a kernel
+  without `iommu=pt`, then passed after it. It failed `nouveau` holding the
+  card after a later boot and the framebuffer's option lost. On a host
+  booted by `proxmox-boot-tool`, the options went to `/etc/kernel/cmdline`,
+  refreshed by it, with no GRUB file.
 - Not run: on a Proxmox host. `pveversion` was a stand-in, `/etc/pve` an
   ordinary directory and `pvesh` absent, so no test notification was sent.
+  No card was bound to `vfio-pci` by a real boot.
   The files follow Proxmox's own writer (proxmox-section-config), which
   writes each property as a tab, its name and its value, in order of name.
 
-### The LAN VMs' script (2026-12-09)
+### The LAN VMs' script (2026-12-10)
 
 `tests/proxmox-vm.sh` ran `scripts/proxmox-vm.sh` against stand-ins for `qm`,
 `pvesh` and `pvesm` that booted the pinned cloud image,
 debian-13-generic-amd64-20261208-2686, under QEMU on q35 with OVMF and Secure
-Boot's keys enrolled: 101 of 101.
+Boot's keys enrolled, but for the media VM with its card: 146 of 146.
 
 - Refused before anything was touched: an unknown VM, root as the operator,
   `--convert` for the media VM, an address past 255, a /31, a default route
@@ -593,13 +683,24 @@ Boot's keys enrolled: 101 of 101.
   router advertisements. The account's `authorized_keys` held root's ML-DSA-44
   and Ed25519 keys, written after the account was made, as cloud-init 25.1 drops
   a key of a type it does not know, ML-DSA-44's among them, without a word.
+- The media VM's options, refused before anything was touched: `--gpu` and
+  `--data-disk` for the apps VM, a library disk by a name that can change at
+  boot, a partition as the disk and a card at an address `lspci` would not
+  print, on no display card or by a maker the stacks do not serve. Refused on
+  the host with no VM made: a card still on its own driver (the refusal naming
+  `proxmox-host.sh --gpu` and the reboot), a card another VM has and a library
+  disk that is absent, a partition, mounted by the host, holding its LVM, open
+  as an encrypted volume or another VM's.
+- `--render` for the media VM with NVIDIA's card: the user data kept nouveau off
+  the card from the first boot, `blacklist nouveau` and `modeset=0`. With
+  Intel's card or none it left nouveau alone.
 - The apps VM was made in 3 minutes as apps/docs/01-proxmox.md sizes it, with
   every line of its config the script sets. The script returned once it had
-  started the VM again, and sshd answered 36 seconds later. A first run on
-  this image, which logged in at once, had every login reset by the guest
-  before sshd listened, so the test now waits for sshd's banner. cloud-init was then off, its drive
-  and snippets were gone and Start at boot was on. The script printed the
-  ML-DSA-44 and Ed25519 host keys.
+  started the VM again, and sshd answered 35 seconds later. A first run on this
+  image, which logged in at once, had every login reset by the guest before sshd
+  listened, so the test now waits for sshd's banner. cloud-init was then off,
+  its drive and snippets were gone and Start at boot was on. The script printed
+  the ML-DSA-44 and Ed25519 host keys.
 - The operator logged in with the ML-DSA-44 key over ML-KEM, the VM signing with
   ML-DSA-44. Inside were the hostname, the fixed address, its route and
   resolver, cloud-init off by its marker, no debian account, a UEFI boot and
@@ -610,7 +711,18 @@ Boot's keys enrolled: 101 of 101.
   and the script exited 1, naming the log to read and how to start again. It
   left the VM stopped with its drive and snippets, Start at boot off, and showed
   no password.
-- Not run: on a Proxmox host (docs/gaps.md, item 56).
+- The media VM with NVIDIA's card at `01:00` and a 20 GiB library disk, the card
+  a stand-in in the host's config alone: VM 102 was made in 4 minutes as
+  media/docs/01-proxmox.md sizes it, with EFI and no keys enrolled, the card as
+  `hostpci0` with PCI Express, the disk as `scsi1` out of backups with its own
+  I/O thread and Start at boot off until the card is proven. sshd answered 30
+  seconds after the script returned. Inside, `blacklist nouveau` was in the
+  initramfs the VM booted, Secure Boot was off and the disk was a `/dev/sd`
+  device. media's `scripts/storage.sh` partitioned it, mounted `media` at
+  `DATA_ROOT` and `backup` at `BACKUP_DEST`'s parent, both ext4, and its check
+  passed. After a reboot, `fstab` mounted both again.
+- Not run: on a Proxmox host (docs/gaps.md, item 56), or with a card passed
+  through.
 
 ### The Proxmox pages (2026-11-07)
 
@@ -618,6 +730,8 @@ docs/08-proxmox.md was read against Proxmox VE 9.2, its manuals at 9.2.13 and
 qemu-server at its commit of 2026-11-05. A restore comments out a drive marked
 `backup=0`. `qmrestore` takes a storage volume ID. Every `qm`, `qmrestore` and
 `pvesm` option the pages use exists. 9.2's nftables firewall is still opt-in.
+`sysfb_init` is still a `device_initcall` in Linux 7.4-rc1, so
+`initcall_blacklist=sysfb_init` still names it on Proxmox VE 9.2's kernel.
 Not run: any of it on a Proxmox host.
 
 ## Authentik
@@ -924,6 +1038,34 @@ here, where one set serves every router. Every later run here used v3.8.1.
   template without the line failed it, and the message named the service.
 - Not run: HTTP/3, or the Pi.
 
+### The CrowdSec plugin built into Traefik's image (2026-12-09)
+
+`images/traefik/Dockerfile` at v3.8.1 and the plugin's v1.8.4, with the
+rendered `traefik.yaml`. Podman 4.9.3 on the test host refuses
+`ADD --checksum`, so its steps ran there with the archive copied in, and the
+`ADD` line ran under Podman 5.4.2, Debian 13's, in the sandbox.
+
+- The archive the catalogue serves Traefik hashed to the sha256 the `ADD` pins.
+  Under 5.4.2 the line fetched it with `PLUGIN_VERSION` filled into its
+  address, and the same line with one digit of the sum changed failed the
+  build with `checksum mismatch`.
+- The image held the plugin at `/plugins-local/src/<module>`, owned by root
+  and read-only to Traefik. Run with no network, Traefik logged
+  `Plugins loaded.`, built a router through the `crowdsec` middleware and made
+  no `/plugins-storage`.
+- In the sandbox's isolated gateway, which reaches no catalogue, `make reload`
+  took the image under the reference `tools/images.sh` names, and `gw-traefik`
+  read healthy. The pulled image with the plugin fetched at start had stayed at
+  `starting` there. `smoke.sh` found HTTPS served on 443, every refusal on its
+  route, AppSec answering Traefik's key with 214 virtual patches, and the
+  plugin pulling decisions from the LAPI 2 s earlier.
+- `validate.sh` passed the image and the plugin's declaration, and failed each
+  fault planted on a copy, naming it: the plugin under `experimental.plugins`,
+  a module the Dockerfile does not fetch, `abortOnPluginFailure` off and an
+  `ADD` with no sha256.
+- Not run: an arm64 build, CI publishing the image, the Pi, or a ban through
+  the plugin from an untrusted address.
+
 ### The CrowdSec plugin v1.8.4 (2026-12-09)
 
 Beside v1.8.3, each fetched from Traefik's catalogue by Traefik v3.8.1 with the
@@ -1073,9 +1215,12 @@ requests at `music.${DOMAIN}`.
   `/rest` reaching `aurral`, and `(?i)^/rest` without `(/|$)` failed
   `/restore` reaching `aurral-subsonic`.
 
-Not run: the blueprint's client applied to an Authentik, a sign-in through it
-and the routes on a running Traefik (the media VM's docs/gaps.md, item 56).
-Aurral itself ran on its pin (the media VM's docs/records.md).
+On 2026-12-09, the blueprint's client was applied to Authentik 2026.11.0 and
+the routes ran on Traefik, with Aurral beside them on its pin. A member of each
+group and one of none signed in, and signing out opened the client's
+end-session page. `make validate` failed Aurral's sign-out page emptied and
+pointed at another client's (the media VM's docs/records.md, Aurral's sign-in
+through Authentik).
 
 ### What the off-box log blanks (2026-12-08)
 
@@ -1091,6 +1236,23 @@ or with `t=` and `s=` in the query string, which Traefik's access log keeps and
   `ard=1` and `/api/v1/auth/anonymous` came out whole.
 - With `t` dropped from the `/rest/` rule it failed, naming the `t=` line. With
   a brace missing from the program it failed, saying Vector refused it.
+
+### The access log's rotation under logrotate's unit (2026-12-09)
+
+In the sandbox's gateway, Debian 13 under systemd with logrotate 3.22.0, after
+`./scripts/setup.sh --reload --only schedule` wrote
+`/etc/logrotate.d/gateway-traefik`. The state file was set to show
+`access.log` last rotated on 1 December, and `systemctl start logrotate.service`
+ran the rotation as the timer does, with the unit's `MemoryDenyWriteExecute` and
+`RestrictNamespaces` both on.
+
+- The unit finished with `Result=success`. The postrotate's `podman inspect`
+  and `podman kill --signal=USR1 gw-traefik` both ran, and the journal held no
+  `gateway-logrotate` line.
+- `access.log` became `access.log.1` on the same inode, with its 26 lines.
+  Traefik wrote the next request to the new `access.log` within the second.
+- Not run: the Pi, or a rotation while Podman was wedged, which
+  docs/failure-modes.md covers.
 
 ## The services
 
@@ -1145,15 +1307,56 @@ failed once, on the rebuild with the standby's file, at its first lookup with no
 upstream, then passed six times in six on each build. It was taken before the
 three days the estate waits for a release.
 
-### Postgres 18's rebuild (2026-12-08)
+### PostgreSQL 19 on the Pi (2026-12-09)
 
-The tag `18-alpine`'s rebuild (`sha256:4239b4eefbca` in
-`sha256:0115267ab5a5`'s place) keeps 18.7 and moves to Alpine 3.25.0 and ICU
-78.3. As uid 1000 with no capability, it opened data the build before it made:
-a table of 20,000 rows, each name with a non-ASCII letter, and its index read
-back whole, the index's check with `amcheck` clean and no collation warning.
-The database's collation is the C library's, so no version was recorded either
-side and ICU's move touched nothing. Not run: Authentik over it, or the Pi.
+19.0 (`sha256:5486f5ec5895`) under Authentik 2026.11.0 in a box, its database
+carried from 18.7 by `pg-upgrade.sh`, with `config/static/postgres/start.sh` as
+its entrypoint. The box held Authentik as setup made it from empty: 241 tables,
+4 users, 46 applications and 17 flows.
+
+- `make up` stopped Authentik, dumped 18's cluster with 18 itself, replayed the
+  dump into a new 19 cluster in one transaction, gathered statistics, found
+  every table's row count equal and moved the cluster into place. Authentik
+  started on 19, the flows kept their titles, and `make smoke` said
+  `Authentik's Postgres runs 19, the major the stack pins, with start.sh's
+  settings`. A second `make up` changed nothing and said 18's cluster was kept.
+  `make pg-upgrade DROP_OLD=1` removed it and its dump, named the clusters set
+  aside, which it left, and changed nothing when run again.
+- 19 applied by `../tools/stack.sh . up authentik-postgres` alone was refused
+  by start.sh, `/var/lib/postgresql/18/docker holds PostgreSQL 18's cluster and
+  /var/lib/postgresql/19/docker none`, with nothing written. `make up` then
+  read 18's cluster through a one-off container of the 18 image, carried it as
+  above and left no container behind.
+- A TERM during the replay (exit 143) and a replay planted to fail (exit 1)
+  each removed the staging cluster and the one-off container, left 18's
+  cluster as it was and started Authentik on it again, which they said. Both
+  had first said that Authentik could not be started, when it had been:
+  `pm_ctl`'s bare `return`, run from the trap, passed on the trap's own status.
+  `tools/podman.sh` now returns the command's.
+- The pin reverted to 18 beside 19's cluster was refused by `pg-upgrade.sh` and
+  by start.sh, and no cluster was made. With 19's cluster renamed `19.aside`,
+  18 started on its own data, and the next pin of 19 carried it again, passing
+  over `19.aside`. Under this machine's Podman, 17.12, whose `PGDATA` is
+  `/var/lib/postgresql/data`, was refused beside 19's cluster too.
+- A backup taken on 18, its `MANIFEST` naming `postgres_major=18`, drilled into
+  19: 241 tables, 4 users, 46 applications and 17 flows.
+- pgbench at scale 20, four clients for 90 seconds, on 19.0 with four CPUs of a
+  16 GB machine and 12% planned for: 4,099.9 transactions a second and 446 MB
+  of WAL at the image's defaults, against 4,176.9 and 205 MB under start.sh.
+  Neither run reached a checkpoint, so the WAL saved is lz4's compression of
+  full page images. start.sh logged `16087 MiB, 12% planned for:
+  shared_buffers 482MB, effective_cache_size 1447MB, maintenance_work_mem
+  120MB, work_mem 14MB`, and Postgres reported each value. A share of `abc`
+  fell back to 10% with a warning, and `postgres --version` and `pg_dump
+  --version` passed straight through.
+- `make smoke`'s outpost check had answered 404 for all 36 forward-auth hosts
+  since Authentik 2026.11.0, on the Pi too. Authentik takes `X-Forwarded-Host`
+  only from `TRUSTED_PROXY_CIDRS`, which holds Traefik's address alone
+  (`packages/ak-axum/src/extract/host.rs`), so the check now sends the host in
+  `Host` as well, and all 36 were sent to sign in.
+
+Not run: the Pi, a memory limit under cgroup v2, which this machine's cgroups
+do not give a container, or a database larger than the box's.
 
 ### Dozzle v11.6.1 (2026-12-06)
 
@@ -1194,13 +1397,16 @@ archived, the limit `docker_logs` has.
   archive once for each of Vector's repeated asks: 85 times at 0.59.0, 128 at
   0.60.0 and 69 in the run that proved the fix. With it, once.
 
-### Squid (2026-12-07)
+### Squid (2026-12-09)
 
-- The tag's build of 2026-12-07 against the pin's of 2026-12-05, under Podman
-  4.9.3: Squid 7.7 in both, the chisel manifest the same byte for byte, and
-  every one of the 5,352 paths alike but `.rock/metadata.yaml`, which carries
-  the build's date. `squid-gnutls -k parse` read the rendered `gateway.conf`
-  alike in each.
+- The tag's build of 2026-12-09 against the pin's of 2026-12-07, under Podman
+  4.9.3, taken before the three days the estate waits: Squid 7.7 in both. Of
+  4,763 files, 28 differ. They are Ubuntu's security builds of glibc
+  (2.43-2ubuntu2.8), libzstd1 (1.5.7+dfsg-3ubuntu0.1) and libdbi-perl
+  (1.647-1ubuntu0.26.04.6), Pebble v1.33.4 for v1.33.3, the chisel manifest
+  and `.rock/metadata.yaml`. `squid-gnutls -k parse` read the rendered
+  `gateway.conf` in each and exited 0, and under Pebble, with
+  `PEBBLE_VERBOSE`, the new build started Squid.
 - On 2026-12-02, with its logs on stderr, on Docker 29.9.2, each request's line
   reached the container's log once and Pebble's restart repeated none. Squid's
   stop lines arrived once. `cache-report.sh` read its copy.
@@ -1391,3 +1597,33 @@ The audit is `../docs/estate-audit-2026-12-06.md`. What ran for it:
   (docs/gaps.md, item 44).
 - On 2026-12-03, `tools/estate.py workflows` refused each of 13 plants.
 - Not run: on any host.
+
+### The estate rechecked (2026-12-09)
+
+- `tests/sandbox.sh check`: all eight runs passed with no FAIL, the gateway's
+  three among them.
+- `tests/sandbox.sh fresh` over all six hosts: 71 steps passed and none
+  failed, as on 2026-12-07 (each directory's records). It skipped the gateway's
+  firewall step, which asks a question a box cannot answer, and the apps VM's
+  host step, which needs IPv6.
+- Trivy 0.77.0 over the four images on the Pi's boundary, each its tag's
+  newest digest of its newest release, as `check-tags.sh` read them that day:
+  - Traefik and CrowdSec, 7 HIGH each in Alpine's OpenSSL and BusyBox. Their
+    binaries, `traefik`, `crowdsec` and `cscli`, are static and load neither.
+  - Authentik, 64 HIGH and 1 CRITICAL in Debian's packages. The CRITICAL is
+    libxml2's, with no fix, and no SAML source or provider here hands it XML
+    from outside.
+  - wg-easy, 60 HIGH in its Node libraries and `amneziawg-go`, as the audit
+    found them.
+
+  None lies on a path from outside (docs/gaps.md, item 44). The Omada
+  controller's are the apps VM's (its gaps, item 33).
+- No credential in the tree or its history. A search for private keys and for
+  GitHub, AWS, GitLab and Slack tokens found only the templates that build
+  Apple's key from `.env` and the patterns that check a token's form. No
+  `.env` or key file is tracked.
+- GitHub's rulesets read as on 2026-12-06 (docs/gaps.md, item 52).
+- `actions/checkout` at its newest tag, v7.0.1, by the same commit. Debian's
+  41 floors at the archive's newest builds (`tools/estate.py floors`).
+- Not run: on any host, or Trivy over the other images, which Renovate's VM
+  scans weekly.

@@ -310,7 +310,7 @@ would refuse them anyway, since a `dst` ACL matches the resolved address.
 │   │   └── bouncer/          host firewall bouncer configuration
 │   ├── static/               bind-mounted or installed verbatim, no substitution
 │   │   ├── unbound/          byte-identical on the standby, as its gateway.conf
-│   │   ├── adguard/          the default DNS blocklists, one per line, with theme/, AdGuard's liquid glass
+│   │   ├── adguard/          the default DNS blocklists, one per line, the topics ADGUARD_BLOCK may name, the appliances' and work network's names, and theme/, AdGuard's liquid glass
 │   │   ├── keepalived/       dns-health.sh, the probes, byte-identical on the standby
 │   │   ├── authentik/        blueprints for every route's access, the OpenID clients, invitations, the second factor and sign-in by Apple, Google and GitHub, with PurpleCoral's look in look.yaml, look.css and brand/, which Authentik serves itself
 │   │   ├── socket-proxy/     docker-socket-proxy's own template and the block that confines CONTAINERS=1, with the policies of the dashboard and Dozzle
@@ -331,6 +331,8 @@ would refuse them anyway, since a `dst` ACL matches the resolved address.
 │   ├── personal-profile.sh   Nametag or openNutrition on this side: its profile in PERSONAL_PROFILES, then a reload
 │   ├── uptime-kuma.sh        Uptime Kuma compared with its declared monitors, and converged on them
 │   ├── lib.sh                shared .env parsing and rendering helpers
+│   ├── pg-lib.sh             Authentik's Postgres helpers, for restore.sh, pg-upgrade.sh and smoke.sh
+│   ├── pg-upgrade.sh         Authentik's database carried to the Postgres major the stack pins
 │   ├── render.sh             the one substitution list, host and container
 │   ├── trusted-admin.sh      trusted_admin's LAN half, for every script that renders the firewall
 │   ├── host-prep.sh          networks, volumes, sysctls and Podman's settings
@@ -359,11 +361,11 @@ would refuse them anyway, since a `dst` ACL matches the resolved address.
 │   ├── check-tags.sh         registry drift for every pinned image, with --min-age DAYS and --json
 │   ├── cache-report.sh       who uses Squid, and what the cache saves
 │   ├── adguard-setup.sh      AdGuard's wizard completed from the host, its settings and look held
-│   ├── adguard-filters.sh    apply the default blocklists and the vacuum's and work network's rules, idempotently
+│   ├── adguard-filters.sh    apply the default blocklists, ADGUARD_BLOCK's topics and the vacuum's, television's and work network's rules, idempotently
 │   ├── backup.sh             volumes, Postgres dump, SQLite snapshots and manifest
 │   ├── backup-push.sh        encrypted off-box copy of the newest backup
 │   └── restore.sh            restore, and --drill to prove one works
-├── images/                   uptime-kuma/: upstream's image, serving its flag font itself rather than from a CDN
+├── images/                   traefik/: upstream's image with the CrowdSec plugin inside. uptime-kuma/: serving its flag font itself
 ├── AGENTS.md                 the briefing: what the gateway is and what must hold
 └── docs/                     detailed reference, indexed below
 ```
@@ -549,9 +551,9 @@ three days old. Its Host packages tile shows each of Debian's floors in
 Every image under `stacks/` publishes linux/arm64, and `make check-tags` reports
 any pin that does not. Unbound is `klutchell/unbound`, a multi-architecture
 build of each NLnet Labs release (docs/decisions.md, Unbound is
-`klutchell/unbound`). Uptime Kuma is built here from upstream's image, by
-`images/uptime-kuma/Dockerfile`. A 64-bit Raspberry Pi OS is required, since
-wg-easy and Authentik publish no 32-bit ARM image. On a 32-bit OS their pulls
-fail as `no match for platform in manifest: not found`, which reads like a wrong
-tag, so `setup.sh`'s preflight checks Podman's architecture before the first
-pull.
+`klutchell/unbound`). Traefik and Uptime Kuma are built here from upstream's
+images, by `images/traefik/Dockerfile` and `images/uptime-kuma/Dockerfile`. A
+64-bit Raspberry Pi OS is required, since wg-easy and Authentik publish no
+32-bit ARM image. On a 32-bit OS their pulls fail as `no match for platform in
+manifest: not found`, which reads like a wrong tag, so `setup.sh`'s preflight
+checks Podman's architecture before the first pull.

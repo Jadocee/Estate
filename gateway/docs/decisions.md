@@ -1219,8 +1219,7 @@ names these two itself, and a lookup leaves the container's own namespace by
 masquerade like other egress. `timeout:5` gives a silent first resolver time to
 fail over to the second. No container needs the `*.${DOMAIN}` rewrite, and
 Squid, the one consumer meant to use AdGuard, pins it with `dns_nameservers`. So
-neither Traefik's plugin fetch at every start nor CrowdSec's hub waits on
-AdGuard, its wizard or the standby.
+CrowdSec's hub waits on neither AdGuard, its wizard nor the standby.
 
 **What a naive change would break.** Removing the keys brings the failure back
 on every install without a standby, and ties every container to AdGuard's health
@@ -1314,6 +1313,9 @@ the port Traefik routes to. A wizard already finished on 80 is repaired in
 network rules and ignores the cosmetic ones, so they cost memory and download
 time at every refresh for little the DNS lists do not already block.
 `client-check.sh`'s probe names rely on HaGeZi Multi and the AdGuard DNS filter.
+uBlock Origin's Badware risks is in the set as AdGuard's registry builds it,
+`filter_50`, which holds the rules AdGuard applies and no other (One more
+blocklist, of eleven measured).
 
 **What a naive change would break.** Adding them for "more blocking" buys mostly
 rules AdGuard skips. An AdGuard that took them keeps them until they are deleted
@@ -1332,7 +1334,9 @@ DNS filter counts as present at either of its addresses, AdGuard's own
 `filter_1` and the list's source address, so a `filter_1` deleted beside a copy
 held at the source address is not added back. That copy is the one list the
 script disables, and only while `filter_1` is enabled too. An enforcing sync
-would silently undo a deliberate change on the next run.
+would silently undo a deliberate change on the next run. The topics' lists in
+`topics.tsv` are the exception, and follow `ADGUARD_BLOCK` (The household's
+blocked topics follow `.env`).
 
 The standby sync is an enforcing sync, deliberately and in one direction. For
 the settings docs/07-standby.md §5 lists, the Pi's rewrites, rules, allowlists,
@@ -1381,6 +1385,90 @@ adds 34,094 domains, a stricter tier that breaks more sites. Lists that block
 whole services, dynamic DNS, URL shorteners or abused top-level domains block
 what a household may use. DNS rebinding protection can catch the household's own
 names, as HaGeZi warns.
+
+### One more blocklist, of eleven measured (2026-12-09)
+
+uBlock Origin's Badware risks, in the DNS form AdGuard's registry builds of it,
+`filter_50`.
+
+**Why.** Eleven candidates were measured on 2026-12-09 against the union of the
+eighteen lists then in `filters.tsv`, 1,413,463 names. Badware risks blocks 461
+names that union lets through, of sites that push harmful downloads or scams, in
+3,571 rules. It is uBlock Origin's own list, kept in AdGuard's registry as the
+rules AdGuard Home applies, so it is no browser list.
+
+**What a naive change would break.** Each of the other ten costs more than it
+gives.
+
+- The Big List of Hacked Malware Web Sites, `filter_9`, 12,572 new names, has
+  not changed since 2021, so it refuses sites long since cleaned.
+- The Curben phishing list, `filter_30`, adds no name.
+- ShadowWhisperer's Tracking adds 57,463 names and is strict enough to break
+  sites.
+- The Smart-TV blocklist, `filter_7`, refuses Samsung's sign-in and update
+  hosts, `www.samsungotn.net` among them, to every device. The television's
+  own rules refuse what it sends instead (The television's refusals are its
+  own).
+- The native tracker lists of Apple, Microsoft, Xiaomi and Amazon, 68, 316, 219
+  and 105 new names, can each break its maker's services on the household's
+  devices.
+- Dandelion Sprout's push notification list, `filter_39`, 240 new names, and
+  AdGuard's pop-up hosts list, `filter_59`, 34, block annoyances, not harm.
+
+### The household's blocked topics follow `.env` (2026-12-09)
+
+`ADGUARD_BLOCK` names what AdGuard blocks for the whole household beyond its
+blocklists, comma-separated, and `.env.example` ships `tiktok,dating,gambling`.
+A word that is a topic of `config/static/adguard/topics.tsv`, `tiktok`,
+`dating`, `gambling` or `adult`, blocks that topic's services in AdGuard's own
+catalogue and adds the topic's list for the names the catalogue misses. Any
+other word is a service or a group of that catalogue, as its Blocked services
+page lists them, such as `roblox` or `ai`.
+
+`adguard-filters.sh` applies it at the filters step of setup and of every
+reload. The household's blocked services become exactly what it gives, and the
+page's schedule is kept. A topic's list is added and enabled while the topic is
+named, and disabled, never deleted, once it is not. The script proves the result
+with `check_host`: each blocked service's own address refused, and Facebook's,
+Reddit's and X's resolving unless the value names them. `make smoke` holds
+AdGuard to it daily. The latest run is in docs/records.md, under The household's
+blocked topics.
+
+**Why.** The catalogue is AdGuard's own maintained record of each service's
+addresses, and what it blocks shows on the page the operator looks at. It is
+narrow, though: four dating apps and five gambling operators. Each topic's list
+covers the rest, measured on 2026-12-09 against the default set:
+ShadowWhisperer's Dating List 1,425 names that set lets through, HaGeZi's
+Gambling medium 110,443 and its NSFW 102,577, and HaGeZi's TikTok Extended
+Tracker 372 that the catalogue's TikTok rules miss, TikTok's US and EU hosts
+among them. None of the four blocks a name of Facebook, Instagram, Reddit, X or
+YouTube, but one typo of Facebook's address in the NSFW list. The default's
+three lists add about 118,000 rules, some 24 MiB of AdGuard's memory. Gambling's
+full tier would add 699,519, about 140 MiB.
+
+AdGuard asks its lists before its blocked services and stops at the first that
+decides (`internal/filtering/filtering.go`), so a name both hold is the list's,
+and an exception rule stops a service too. The page's schedule pauses the
+services alone: `tiktok.com` resolves while it does, and the lists' names stay
+refused. The check notes a name the schedule lets through, judged as AdGuard
+judges the schedule, and fails one an exception lets through at any time.
+AdGuard refuses a request that names one unknown service whole, with 422
+(`internal/filtering/blocked.go`), so every word is resolved against the
+catalogue before anything changes, and a mistyped word changes nothing.
+
+The services follow `.env` exactly, unlike `filters.tsv`, because one line is
+the household's whole choice, and a choice kept on the page alone is lost at a
+rebuild. The standby sync carries the services, which its guard compares, and
+not the lists, so the standby blocks the topics by their services alone while it
+holds `${DNS_VIP}`. The work network's client has blocked services off, and its
+exception lifts the lists, so no topic reaches a work device.
+
+**What a naive change would break.** A service ticked on the page is unticked at
+the next reload, so a lasting change goes in `ADGUARD_BLOCK`. A topic's list
+named in `filters.tsv` too would follow no `.env` value, and the script refuses
+it. Gambling's full tier in the medium's place costs the Pi 140 MiB. Applying
+the words before resolving them would turn one typo into a refusal of the whole
+request, after the lists had already moved.
 
 ### AdGuard wears the household's liquid glass (2026-12-01)
 
@@ -1973,52 +2061,65 @@ base URL, and Authentik, once set up, does not start without one
 run another Authentik than the one pinned, unseen. Without the IPv4 listeners, a
 Pi booted without IPv6 has no Authentik.
 
-### Postgres at 18, mounted at `/var/lib/postgresql` (2026-10-03)
+### Postgres 19, carried between majors by `pg-upgrade.sh` (2026-12-09)
 
-Postgres runs at 18, with its volume mounted at `/var/lib/postgresql`.
+Postgres runs at 19, with its volume mounted at `/var/lib/postgresql`. A new
+major reaches the data through `scripts/pg-upgrade.sh`, which setup's stack step
+runs, and `make up`, `make restart` and `make update` before they start
+anything. Every start goes through `config/static/postgres/start.sh`
+(../../docs/decisions.md, Every Postgres starts through one start script).
 
-**Why.** The major was chosen while nothing was deployed, the one time a major
-costs a tag rather than a migration. Authentik documents PostgreSQL 14 to 18,
-and upstream develops against `postgres:18`, though its production compose ships
-16, so this is inside the supported range and ahead of the stock install.
-Authentik applies every migration to a fresh 18 cluster, and a 16 dump of that
-schema replays into 18 through `restore.sh --drill`. PostgreSQL 19.0 came out on
-2026-11-19, and Authentik 2026.11.0 still documents 14 to 18
-(website/docs/install-config/configuration/configuration.mdx), so the Pi stays
-at 18 while the VMs' databases run 19.
+**Why.** Authentik 2026.11.0 documents PostgreSQL 14 to 18
+(website/docs/install-config/configuration/configuration.mdx), but nothing in
+its code sets a ceiling: Django 5.2.20 asks for 14 or newer, and Authentik
+checks no version of its own. On 19.0 it applied every migration to an empty
+cluster and every blueprint, and an 18 install carried to 19 kept every row
+and signed in as before (docs/records.md, PostgreSQL 19 on the Pi). None of
+19's incompatibilities reaches it: no RADIUS, MD5 password, `btree_gist` index
+on `inet` or `standard_conforming_strings` off. The estate then runs one major,
+the VMs' and the Pi's alike.
 
-The image changed its layout at 18. `PGDATA` is `/var/lib/postgresql/18/docker`,
-and the entrypoint refuses to start with anything mounted at
-`/var/lib/postgresql/data`, empty or not, so the volume goes on the parent,
-which also lets a later major sit beside this one. `restore.sh` reads the mount
-as well as the image from the stack, and `validate.sh` fails a pairing of the
-two that disagrees.
+The image changed its layout at 18. `PGDATA` is
+`/var/lib/postgresql/<major>/docker`, and the entrypoint refuses to start with
+anything mounted at `/var/lib/postgresql/data`, empty or not, so the volume
+goes on the parent, which lets each major's cluster sit beside the last.
+`restore.sh` reads the mount as well as the image from the stack, and
+`validate.sh` fails a pairing of the two that disagrees.
+
+`pg-upgrade.sh` does nothing while the newest cluster on `gw_authentik_db` is
+the pinned image's major. When the image is newer, it stops Authentik's server
+and worker, dumps the old cluster with its own major's image, replays the dump
+in one transaction into a new cluster made under `<major>/upgrade` on no
+network, and compares every table's row count with the old cluster's. Only then
+does it move the new cluster to `<major>/docker`, where the image looks, so a
+run stopped at any point leaves the old cluster in use, and the units it stopped
+start again on it. The old cluster and the dump, in
+`/var/lib/gateway-pg-upgrade`, stay until `make pg-upgrade DROP_OLD=1`, and
+`make smoke` notes them meanwhile. A dump and replay, not `pg_upgrade`: that
+needs both majors' binaries in one image, which upstream's are not, and the
+replay is the path `restore.sh --drill` proves every week. It also rebuilds
+every index, so no release's call for a `REINDEX` outlives the move.
 
 New clusters initdb with data checksums on. On an SD card that is the point: a
 damaged heap page fails `pg_dump` with `invalid page in block`, which fails
 `gateway-backup.service` and alerts, where 16's default dumped the same page
-with exit 0. 18.7's notes ask for a `REINDEX` of btree indexes on unbounded
-`bpchar` columns, of `gist_trgm_ops` indexes and of any GIN index a multi-pass
-`VACUUM` may have left pointing at the wrong sections, and Authentik's schema
-holds none of the three.
+with exit 0.
 
-**What a naive change would break.** Mounting the volume back at `.../data`
-stops Postgres starting at all. Reverting only the tag is worse, because it is
-silent. An image older than 18 with the mount on the parent puts its own
-`VOLUME /var/lib/postgresql/data` on an anonymous volume and initdbs an empty
-cluster there. Authentik migrates it, makes `akadmin` from the bootstrap
-password, records its setup and applies the blueprints, and it looks like a
-working install with every household account gone. A dump of it passes the
-drill, and the real cluster sits untouched under `18/docker`.
+**What a naive change would break.** Moving the tag and starting the stack by
+hand, past `pg-upgrade.sh`, used to initdb an empty cluster beside the full one.
+Authentik migrated it, made `akadmin` from the bootstrap password and applied
+the blueprints, and it looked like a working install with every household
+account gone, while a dump of it passed the drill. `start.sh` now refuses that
+start and names the cluster it found. Putting the old tag back after the move
+is refused too, by both scripts, since it would serve the data as it stood
+before the upgrade: going back is the procedure in docs/failure-modes.md.
+Mounting the volume back at `.../data` stops Postgres starting at all.
 
 The move is one-way once there is data. `pg_dump` 18 emits
-`SET transaction_timeout = 0;` unconditionally and 16 rejects it, so no dump
-taken under 18 replays into 16. `backup.sh` records `postgres_major` in the
-`MANIFEST`, and `restore.sh` refuses a dump from a newer major before it stops
-anything. The next major is `make backup`, the bump, then `make restore FROM=…`,
-which is the path the drill already proves every week. `pg_upgrade --link`
-becomes possible from 18, but needs an image carrying both majors' binaries and
-matching checksum settings, and nothing here tests it.
+`SET transaction_timeout = 0;` unconditionally and 16 rejects it, and a newer
+major's dump is not promised to replay into an older one. `backup.sh` records
+`postgres_major` in the `MANIFEST`, and `restore.sh` refuses a dump from a
+newer major before it stops anything.
 
 ### Redis is removed (2026-10-03)
 
@@ -2030,8 +2131,8 @@ service. A container whose every option is ignored by the software beside it is
 §6's failure exactly: indistinguishable from one that works, and costing a
 health check, a volume, a `depends_on` and memory on the Pi. Upstream notes
 Postgres carries roughly 50% more connections after the change. This deployment
-runs `postgres:18-alpine` at its defaults, and nothing here sizes
-`max_connections`, which is the thing to watch.
+keeps `max_connections` at Postgres's own 100 (Every Postgres starts through one
+start script, in ../../docs/decisions.md), which is the thing to watch.
 
 **What a naive change would break.** Re-adding it "because the docs used to say
 so" restores a dependency the identity provider cannot see.
@@ -3749,15 +3850,23 @@ e-mail scope. It admits the household's media groups, as its own
 `OIDC_ALLOWED_GROUPS` does, and makes `gateway-admins` its administrators, who
 read every source's key in its settings. It keys an account on the issuer and
 the subject, so a member who shares a name with its local account gets one of
-their own. `make validate` compares the client with the media VM's Aurral: the
-ID and secret, the issuer's slug, the return address, the groups it admits, its
-administrators and its default role.
+their own. Signing out of Aurral ends its own session, then opens the client's
+end-session page, `/application/o/aurral/end-session/`. Authentik answers with
+`default-provider-invalidation-flow`, which says the member has left Aurral and
+offers to end the PurpleCoral session as well. `make validate` compares the
+client with the media VM's Aurral: the ID and secret, the issuer's slug, the
+return address, the sign-out page, the groups it admits, its administrators and
+its default role. A member in each group, and one in none, signed in through
+the gateway's routes on Authentik's pin (media/docs/records.md, Aurral's
+sign-in through Authentik).
 
 **What a naive change would break.** The application bound to fewer groups than
 Aurral admits: Authentik turns those members away. Bound to more: Aurral turns
 them away after Authentik's sign-in. A second redirect URI: a code could be
 returned elsewhere. An administrator group beyond `gateway-admins`: its members
-read every key Aurral holds.
+read every key Aurral holds. No sign-out page, or another client's: signing out
+of Aurral leaves Authentik's session unmentioned, and the next sign-in passes
+through it unasked.
 
 ### The personal apps sign in through OpenID clients of their own (2026-12-02)
 
@@ -4131,14 +4240,15 @@ Traefik's CrowdSec plugin is
 
 **Why.** It is upstream's own module. A similar path once pinned here,
 `maxlanternier/...`, does not exist: it is 404 on the Go module proxy and absent
-from the Traefik catalogue, and a plugin Traefik cannot fetch stops it (Traefik
-refuses to start without its CrowdSec plugin). v1.8.1 is the floor, for three
-stream-mode faults that applied here, latent behind `lan-only`. A decision
-replaced within one poll by one of another type, a captcha raised to a ban say,
-was dropped, leaving the address unbanned for the new decision's whole term
-(#406). A decision of an unknown type let the address through (#403). Under
-Yaegi, the stream poll could wait up to twenty minutes behind the metrics ticker
-(#399). v1.8.3 fixes two more, latent here too: a client's own
+from the Traefik catalogue, and a module the catalogue does not serve fails the
+build of Traefik's image (The CrowdSec plugin is built into Traefik's image).
+v1.8.1 is the floor, for three stream-mode faults that applied here, latent
+behind `lan-only`. A decision replaced within one poll by one of another type, a
+captcha raised to a ban say, was dropped, leaving the address unbanned for the
+new decision's whole term (#406). A decision of an unknown type let the address
+through (#403). Under Yaegi, the stream poll could wait up to twenty minutes
+behind the metrics ticker (#399). v1.8.3 fixes two more, latent here too: a
+client's own
 `X-Crowdsec-Appsec-*` headers reached AppSec beside the plugin's (#456), and an
 `allow` decision refused its address. v1.8.4 sends AppSec the request target in
 origin form. v1.8.3 sent an absolute-form request's whole URL, which CrowdSec
@@ -4146,43 +4256,69 @@ v1.8.3 refuses as `malformed_uri` and files as a WAF alert against the caller.
 v1.8.4 also marks its ban and captcha pages `no-store, private`. The latest run
 is in docs/records.md, under The CrowdSec plugin v1.8.4.
 
-**What a naive change would break.** "Correcting" the spelling back stops
-Traefik at start (§8, `failed to create plugin builder`). Pinning a fork that
-exists loads someone else's code into every chain that names `crowdsec`.
+**What a naive change would break.** "Correcting" the spelling back fails the
+build of Traefik's image, and in `traefik.yaml` alone stops Traefik at start
+(§8, `failed to create plugin builder`). Pinning a fork that exists loads
+someone else's code into every chain that names `crowdsec`.
+
+### The CrowdSec plugin is built into Traefik's image (2026-12-09)
+
+Traefik runs as `gw-traefik:<release>`, built from `images/traefik` over
+upstream's image with the CrowdSec plugin's source at
+`/plugins-local/src/<module>`, and the static configuration declares it under
+`experimental.localPlugins`. No start fetches it.
+
+**Why.** Declared under `experimental.plugins`, the plugin was fetched at every
+start. Traefik's `Download` always asks the registry, sending the cached
+archive's hash and expecting 304 (`pkg/plugins/downloader.go`), and any failure
+calls `ResetAll`, which empties the cache (`pkg/plugins/plugins.go`). Every
+start needed the WAN, working DNS and `plugins.traefik.io`, and the likeliest
+start, after a power cut, is the one when the router may not have the WAN up
+yet. Pinning `hash:` did not remove the call. A local plugin is read from
+`./plugins-local/src/<module>` under Traefik's working directory, `/` in
+upstream's image (`localGoPath` in `pkg/plugins/plugins.go` at v3.8.1), and
+Yaegi builds it from source as it does a fetched one, so nothing is asked of
+the network (docs/records.md, under The CrowdSec plugin built into Traefik's
+image).
+
+The source is the archive the catalogue serves Traefik for the release, the one
+a fetch would have unpacked, which holds the tag's files with the dependencies
+vendored. `images/traefik/Dockerfile` fetches it once per build against a
+sha256, and fails unless its module, its manifest's import and the release its
+`version.go` reports are the ones pinned. The fetch moves from every start to
+the build. CI publishes the image, and a Pi without it builds it before the
+stack starts, when a failed fetch leaves the running Traefik as it was.
+`PLUGIN_VERSION` is the one place the release is written: `check-tags.sh` and
+Renovate read it there, and a move takes the new archive's sha256 with it.
+
+**What a naive change would break.** Declaring the plugin under
+`experimental.plugins` again brings back the fetch at every start, and with it a
+Traefik that will not start until the registry answers. Running upstream's image
+with this configuration stops Traefik at start (`failed to open the plugin
+manifest`). Moving `PLUGIN_VERSION` without the checksum fails the build.
+`make validate` holds the configuration to `localPlugins` alone, by a module the
+Dockerfile fetches, and the image to the checks every image built here has.
 
 ### Traefik refuses to start without its CrowdSec plugin (2026-10-03)
 
-`abortOnPluginFailure` is true, knowing that the plugin is fetched from
-`plugins.traefik.io` at every start.
+`abortOnPluginFailure` is true.
 
-**Why.** Traefik's `Download` always asks the registry, sending the cached
-archive's hash and expecting 304 (`pkg/plugins/downloader.go`), and any failure
-calls `ResetAll`, which empties the cache (`pkg/plugins/plugins.go`). The
-`traefik-plugins` volume therefore saves a download, not a dependency: every
-start needs the WAN, working DNS and the registry. The plugin builder is made
-once per process (`cmd/traefik/traefik.go`).
-
-At the default, `false`, a failure logs "Plugins are disabled", and every router
-whose chain names `crowdsec` fails to build and answers 404
-(`pkg/server/middleware/middlewares.go`). Such a router is broken, not
-unprotected. It stays so for the life of the process, even after the registry is
-back. With `true`, Traefik exits, and `restart: unless-stopped` retries until
-the fetch succeeds. It heals without anyone acting, and a running Traefik
-implies a loaded plugin. The price is every route while the registry is
-unreachable, `chain-internal`'s recovery tools included. That is a limit on §4's
-recovery property rather than a breach of it, since DNS, WireGuard and SSH do
-not pass through Traefik.
-
-The likeliest trigger is a power cut, when the Pi can start Traefik before the
-router has the WAN up. Pinning `hash:` does not remove the call.
-`experimental.localPlugins` from a pinned source would, and is not taken: it
-moves a supply-chain step into this repository, and has only been run in a test.
+**Why.** At the default, `false`, a plugin that fails to set up or build logs
+"Plugins are disabled", and every router whose chain names `crowdsec` fails to
+build and answers 404 (`pkg/server/middleware/middlewares.go`). Such a router is
+broken, not unprotected, and stays so for the life of the process, since the
+plugin builder is made once per process (`cmd/traefik/traefik.go`). With `true`,
+Traefik exits and says why, and a running Traefik implies a loaded plugin. With
+the plugin in the image (The CrowdSec plugin is built into Traefik's image), the
+failures left are the image's or the configuration's: an image without the
+plugin, or a module the image does not hold, which `make validate` refuses
+before a start. The price is every route while it is so, `chain-internal`'s
+recovery tools included. That is a limit on §4's recovery property rather than a
+breach of it, since DNS, WireGuard and SSH do not pass through Traefik.
 
 **What a naive change would break.** Setting `false` "so the recovery tools
-survive a registry outage" leaves every public route answering 404 once the
-registry is back, with nothing to say so until someone restarts Traefik.
-Deleting the plugin volume to "force a clean fetch" changes nothing, since the
-fetch happens anyway.
+survive" leaves every public route answering 404 while Traefik runs, with
+nothing but a log line to say so.
 
 ### The plugin keeps serving through failed LAPI polls (2026-10-03)
 
@@ -5527,7 +5663,8 @@ root image puts root in the one container that probes every address it is given.
 
 Uptime Kuma is rebuilt here as `gw-uptime-kuma:<version>-slim-rootless`, from
 `images/uptime-kuma` over upstream's `-slim-rootless` image, with its page's
-flag font served by Kuma. It is the gateway's one image built on the Pi.
+flag font served by Kuma. It and Traefik's are the gateway's images built on the
+Pi.
 
 **Why.** Kuma's page adds a font of country flags from `cdn.jsdelivr.net`
 wherever the system draws none, and the policy on `chain-status` refuses it
@@ -5549,8 +5686,9 @@ Windows browsers' flags as two letters, since the policy refuses the font from
 jsDelivr. Dropping the stack's health check leaves Kuma running unwatched,
 since `make smoke` and the stack's wait read only a check the container has.
 `make validate` holds the tag to the Dockerfile's, `pull_policy` to never, the
-context to `images/uptime-kuma`, the Dockerfile to no `ADD`, the service to a
-health check of its own and every other service to no build.
+context to `images/uptime-kuma`, the Dockerfile to no `ADD` a sha256 does not
+pin, the service to a health check of its own and every service but Traefik's to
+no build.
 
 ### Uptime Kuma is declared (2026-10-03)
 
@@ -6189,11 +6327,10 @@ whitelist unconditionally in `host-prep.sh` again restarts the LAPI at the first
 reload after every reboot, and during a WAN outage the restarted agent can fail
 its start and stop the reload at the bouncer step.
 
-Restarting every reader on each reload restarts Traefik, which fetches its
-plugin at every start (Traefik refuses to start without its CrowdSec plugin), so
-a reload during a WAN outage would take every route down with it. Running the
-firewall step unconditionally asks for `keep` on every reload, which teaches the
-operator to type it without reading.
+Restarting every reader on each reload restarts Traefik, dropping every
+connection it holds and every route for the seconds it takes to start, for a
+render that did not change. Running the firewall step unconditionally asks for
+`keep` on every reload, which teaches the operator to type it without reading.
 
 ### `setup.sh` makes no secrets over an earlier install's volumes (2026-10-03)
 
@@ -6378,9 +6515,10 @@ registry and each upstream's own tags rather than taken from `check-tags.sh`
 alone, which can report a stale pin as current.
 
 `HELD` in `check-tags.sh` names two future holds, not pins behind today. A
-Postgres major is a `pg_upgrade` once there is data (Postgres at 18, mounted at
-`/var/lib/postgresql`). Squid tracks the 26.04 LTS rock, since a 26.10 or 27.04
-track is an interim base (Squid runs on Ubuntu's 26.04 rock).
+Postgres major moves only with its data carried to a new cluster, a step of its
+own (Postgres 19, carried between majors by `pg-upgrade.sh`). Squid tracks the
+26.04 LTS rock, since a 26.10 or 27.04 track is an interim base (Squid runs on
+Ubuntu's 26.04 rock).
 
 **What a naive change would break.** Holding a pin needs a reason written in
 three places (the stack file, `HELD` and this page), or `make check-tags`
@@ -7222,6 +7360,37 @@ the robot whatever AdGuard holds.
 The CNAMEs need no entry of their own. Adding `amazonaws.com` to the list for
 them would let the robot resolve every name on AWS.
 
+### The television's refusals are its own (2026-12-09)
+
+While `TV_HOST` names the television's reserved address, a block of Custom
+filtering rules, between `! BEGIN selfhost-gateway tv` and
+`! END selfhost-gateway tv`, refuses that address each name of
+`config/static/adguard/tv.txt` and those under it, with
+`||<name>^$client=<address>,important`. They are Samsung's automatic content
+recognition, which reports what the screen shows, its advertising and its device
+logs. `adguard-filters.sh` writes the block at the filters step of setup and of
+every reload and proves each name with `check_host`. `make smoke` holds AdGuard
+to it daily.
+
+**Why.** HaGeZi's Samsung Tracker in the default set already refuses most of
+these names to everyone. The block holds them to the television whatever the
+lists or the household's exceptions come to say: `important` ranks over an
+exception without it (`rules/network.go`), so an exception added for a phone,
+such as `@@||samsungads.com^`, never reaches the television. The Smart-TV
+blocklist was the other way, and refuses Samsung's sign-in and update hosts to
+every device. `tv.txt` names only what the television sends about its viewer,
+never its sign-in, app store, firmware or streaming, so its apps and updates
+keep working. Per address, as the vacuum's and the work network's are, the rules
+touch no other device, and the sync carries them to the standby. Empty, as
+`.env.example` ships it, `TV_HOST` writes nothing, and emptying it removes the
+block. The latest run is in docs/records.md, under The household's blocked
+topics.
+
+**What a naive change would break.** A firmware or account host in `tv.txt`
+stops the updates that carry the television's security fixes. Dropping
+`important` lets a household exception through to it. Naming it by a persistent
+client's name rather than its address leaves the rules matching nothing after a
+rename in AdGuard's UI.
 
 ### The work network resolves through AdGuard, unlogged, and may not reach SVLive (2026-12-09)
 

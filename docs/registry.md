@@ -3,9 +3,8 @@
 Fourteen images are made here, each from a Dockerfile in its directory
 ([facts.md](facts.md)):
 
-- the Pi: Uptime Kuma's
-- the media VM: Homarr's, Tdarr's, Bazarr's, FlareSolverr's, Dispatcharr's and
-  Aurral's
+- the Pi: Uptime Kuma's and Traefik's
+- the media VM: Homarr's, Tdarr's, Bazarr's, FlareSolverr's and Aurral's
 - the apps VM: BentoPDF's, SearXNG's, changedetection.io's and IT-Tools'
 - the personal VM: Wallos's, Inbox Zero's and the household job's
 

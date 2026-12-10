@@ -58,7 +58,7 @@ STEPS=(
   "failover|yes|Floating DNS address and standby hand-off, when configured (scripts/failover-setup.sh)"
   "heartbeat|no|The heartbeat's check on healthchecks.io, made from HEALTHCHECKS_API_KEY while HEARTBEAT_URL is empty (../tools/healthchecks.py)"
   "schedule|yes|Log rotation, pruning, backup and its off-box copy, drill, daily smoke test, the dashboard's CrowdSec and updates summaries, standby sync, heartbeat, geoblock list (scripts/schedule.sh)"
-  "filters|no|Apply the default AdGuard blocklists, and the rules for the robot vacuum and the work network (scripts/adguard-filters.sh)"
+  "filters|no|Apply the default AdGuard blocklists, the topics ADGUARD_BLOCK names, and the rules for the robot vacuum, the television and the work network (scripts/adguard-filters.sh)"
   "smoke|yes|Prove the running deployment actually works (scripts/smoke.sh)"
 )
 
@@ -708,6 +708,7 @@ READ_RECORD="${ROOT}/config/rendered/.readers"
 # too, Homepage of config/rendered/homepage as well as its header. validate.sh
 # fails a file mounted from config/static missing here.
 STATIC_READS=(
+  "authentik-postgres|postgres/start.sh"
   "crowdsec|crowdsec/acquis.yaml"
   "crowdsec|crowdsec/start.sh"
   "docker-socket-proxy|socket-proxy/haproxy.cfg.template"
@@ -793,7 +794,7 @@ bridges_unknown() {
 step_stack() {
   local before after state_before state_after line svc seen start_ns stale=() why=() unknown
   if [[ ${DRY_RUN} -eq 1 ]]; then
-    printf '    would run: scripts/secret-files.sh, ../tools/stack.sh . up, then restart any of %s still running on older files, the firewall step first if the loaded ruleset does not name every bridge\n' "${TRACKED[*]}"
+    printf '    would run: scripts/secret-files.sh, scripts/pg-upgrade.sh, ../tools/stack.sh . up, then restart any of %s still running on older files, the firewall step first if the loaded ruleset does not name every bridge\n' "${TRACKED[*]}"
     return 0
   fi
   # The host step writes them too, but --only stack and --from stack leave it out.
@@ -806,12 +807,16 @@ step_stack() {
   before="$(rendered_state)"
   state_before="$(reader_state)"
   as_root "${ROOT}/../tools/stack.sh" "${ROOT}" pull || return 1
-  # Uptime Kuma's image is made from images/uptime-kuma: pulled from the
-  # estate's registry where CI published it for exactly these files, else
-  # built here (tools/images.sh). Every time, not once: its tag names the
+  # Traefik's and Uptime Kuma's images are made from images/: pulled from
+  # the estate's registry where CI published them for exactly these files,
+  # else built here (tools/images.sh). Every time, not once: a tag names the
   # upstream release, not the Dockerfile, and a pull or a build that nothing
   # changed takes seconds.
   as_root "${ROOT}/../tools/images.sh" "${ROOT}" || return 1
+  # Authentik's database carried to the Postgres major the stack now pins,
+  # when an older one holds it, before the units name the new image: it
+  # refuses to start beside an older cluster (scripts/pg-upgrade.sh).
+  as_root ./scripts/pg-upgrade.sh || return 1
   # The units, rendered from the stacks and .env: those of services
   # COMPOSE_PROFILES no longer enables stopped and removed, the DDNS updater
   # whose token was cleared among them, config-render run again, the rest
@@ -956,13 +961,15 @@ step_adguard() {
 # Blocklists need AdGuard's admin account, which the adguard step makes on a
 # new install. This never fails the install: it either applies them or
 # explains when to.
-# A reload leaves the blocklists as the operator keeps them and writes only the
-# rules for the vacuum and the work network, which follow .env's
-# IOT_VACUUM_HOST and WORK_SUBNET (docs/09-iot.md §8.3, docs/10-work-devices.md
-# §7).
+# A reload leaves the blocklists as the operator keeps them and applies only
+# what follows .env: the topics' lists and the blocked services, from
+# ADGUARD_BLOCK (docs/decisions.md, The household's blocked topics follow
+# .env), and the rules for the vacuum, the television and the work network,
+# from IOT_VACUUM_HOST, TV_HOST and WORK_SUBNET (docs/09-iot.md §6 and §8.3,
+# docs/10-work-devices.md §7).
 step_filters() {
-  local args=() what="blocklists and the rules for the vacuum and the work network"
-  [[ ${RELOAD} -eq 1 ]] && args=(--rules) what="the rules for the vacuum and the work network"
+  local args=() what="blocklists, topics and the rules for the vacuum, the television and the work network"
+  [[ ${RELOAD} -eq 1 ]] && args=(--rules) what="the topics and the rules for the vacuum, the television and the work network"
   if [[ ! -f .env ]] || ! grep -qE '^[[:space:]]*ADGUARD_USER=.' .env; then
     skip "AdGuard's account is not in .env: run 'make adguard-filters' once it is"
     return 0

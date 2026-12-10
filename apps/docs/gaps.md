@@ -3,7 +3,7 @@
 The gaps still open on the apps VM. Each keeps its number, so a reference
 such as "section 7, item 17" reads here. A gap that closes is removed, and
 its fix is described where it now lives. A new gap takes the next number,
-33.
+34.
 
 ### 2. BentoPDF's Office conversions likely fail in Safari
 
@@ -78,3 +78,16 @@ It ran alone in a test, from empty to its wizard and through its stops
   unit failed
 - a report exported in a browser through the gateway's route, whose frame of
   the controller's own page was read from its code and not seen to draw
+
+### 33. The Omada controller's Java libraries are behind
+
+Its pin is the newest build of the newest release, and it carries the
+libraries TP-Link ships with it: Tomcat 10.1.55, Spring 6.2.18, Netty
+4.1.133, Jackson 2.16.1 and Bouncy Castle 1.84, with Thymeleaf and
+FreeMarker. On 2026-12-09 Trivy 0.77.0 found 11 CRITICAL and 50 HIGH flaws
+in them with a fix (docs/records.md). Its interface is reached through the
+gateway's `chain-admin-sameorigin` alone, so by a member of
+`gateway-admins` signed in to Authentik. Its device ports admit the
+addresses in `OMADA_DEVICES` alone (section 3, item 2), so a LAN host would
+need to take a device's address to reach them. It closes with a controller
+release on current libraries, which Renovate moves in.

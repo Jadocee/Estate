@@ -118,15 +118,15 @@ services:
       - /run
 
   traefik:
-    # Exact, not the floating v3.7: a cached older 3.7 patch would keep running
-    # under it. v3.7.13 is the floor for its own fixes (h2c upgrade smuggling,
-    # rootless request-targets, AGENTS.md §5), and it drops request trailer
-    # values (CVE-2026-88004), which only a body read ahead of the proxy fills
-    # in. Here that read is CrowdSec AppSec's, and it runs only for sources
-    # lan-only then refuses. aliasHeadersStrategy arrived in 3.7.12. Older
-    # refuses the static configuration outright ("field not found"), which is
-    # the failure wanted.
-    image: docker.io/library/traefik:v3.8.1@sha256:e7db1d52872c35deece0a5094549bd49ff8f63f940b88b92b9fc6a48a80c729a
+    # Upstream's image with the CrowdSec plugin built in, so a start fetches
+    # nothing (images/traefik). Tagged with the release
+    # images/traefik/Dockerfile builds from, whose floor it explains: move the
+    # two together. No registry holds it, so it is never pulled. setup.sh's
+    # stack step and make update build it, in seconds when nothing changed.
+    image: gw-traefik:v3.8.1
+    build:
+      context: ../images/traefik
+    pull_policy: never
     container_name: gw-traefik
     restart: unless-stopped
     depends_on:
@@ -149,7 +149,6 @@ services:
       - traefik-conf:/etc/traefik:ro
       - traefik-acme:/var/lib/traefik
       - traefik-logs:/var/log/traefik
-      - traefik-plugins:/plugins-storage
       # Its secrets, as files secret-files.sh writes from .env (docs/secrets.md).
       - type: bind
         source: /etc/selfhost-gateway/secrets/traefik
@@ -276,9 +275,6 @@ volumes:
   traefik-logs:
     external: true
     name: gw_traefik_logs
-  traefik-plugins:
-    external: true
-    name: gw_traefik_plugins
   squid-conf:
     external: true
     name: gw_squid_conf

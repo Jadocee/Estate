@@ -10,7 +10,9 @@ Renovate has not opened a pull request from this VM. Its install ran in
 Debian 13 under systemd against a stand-in for GitHub, and its container
 has looked up the whole repository with no token (docs/records.md). The
 token is the operator's to make. The first run with it is worth reading
-whole: `make run`, then `make logs`.
+whole: `make run`, then `make logs`. Its first move of a stack's pin is
+also the first run of the tasks after a move, which install Python in the
+container before `tools/estate.py` runs (docs/records.md).
 
 ### 2. Its memory is reckoned, not measured on a run that pushes
 

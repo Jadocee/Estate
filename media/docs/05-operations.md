@@ -33,6 +33,15 @@ pins are held on purpose, each with its reason in `scripts/check-tags.sh`:
 Postgres (a major is a migration once there is data) and Profilarr (V2 is a
 closed beta).
 
+Dispatcharr runs from one image twice, as its web container and as its
+Celery workers, so its two pins in `stacks/vpn.yaml` move together, and
+`make validate` fails them apart. On a VM that ran Dispatcharr's all-in-one
+image, the first `make up`, `restart` or `update` after the move carries its
+database into Dispatcharr's own Postgres (`scripts/dispatcharr-db.sh`). It
+stops Dispatcharr while the carry runs and leaves the old cluster and its
+dump where they were, the way back. Once Dispatcharr has run well
+on the new cluster, `make dispatcharr-db DROP_OLD=1` removes both.
+
 Dozzle's agent moves with the gateway's Dozzle, never alone: the hub only
 marks an agent on another release outdated, and an RPC either adds is one
 the other lacks, so the gateway's `make validate` fails the two apart while
@@ -152,8 +161,9 @@ keeps ([the estate's docs/decisions.md](../../docs/decisions.md)):
   it. Until a backup passes again, what changed since the newest archive is
   in none.
 - the rest of `CONFIG_ROOT` as files, leaving out caches, logs, transcodes,
-  `dispatcharr/recordings`, Homarr's Valkey dump, the live database files
-  and `rendered/`, which every `up` writes again.
+  `dispatcharr/recordings`, Homarr's Valkey dump, the live database files,
+  the old cluster Dispatcharr's carry keeps, and `rendered/`, which every
+  `up` writes again.
 - `.env` encrypted to `BACKUP_AGE_RECIPIENT`, or only its variable names when
   there is none: an archive is a weaker place for the stack's credentials
   than the VM. With a recipient set and `age` not installed, the backup
@@ -209,8 +219,8 @@ make restore ARCHIVE=/srv/backup/media/media-20260927-031500.tar.gz
 
 It stops the stack, moves `CONFIG_ROOT` aside rather than deleting it,
 unpacks the archive, reloads each Postgres dump into a fresh server in one
-transaction, once its container has settled (Dispatcharr's after its own
-migrations), and starts everything again. The drill runs first. A restore of
+transaction, once its container has settled and with its app still down, and
+starts everything again. The drill runs first. A restore of
 an archive that fails it does not begin. From the moment it moves
 `CONFIG_ROOT` aside until the stack is back, it holds
 `/var/lib/selfhost-media/restore-unfinished`, and while that stands
@@ -323,7 +333,7 @@ stacks hang in their start.
 | soularr fetches an album Lidarr then refuses | Lidarr's profile for music does not take that format: soularr's `allowed_filetypes` must follow it (docs/03-services.md, soularr). The album waits in `/data/soulseek/downloads/failed_imports`, and soularr skips it next time |
 | `media-heal` fails with "no unit runs them to restart" | A container no unit of the stacks runs, one started by hand into gluetun's namespace, was stranded when gluetun restarted. The members have rejoined. `sudo podman rm -f` the container it names |
 | `backup.sh` refuses, or `make smoke` says, a restore has not finished | A restore stopped part-way. Run it again, or, with `CONFIG_ROOT` known good, remove `/var/lib/selfhost-media/restore-unfinished` |
-| `media-drill` fails with "podman could not run pg_restore" | Podman could not pull the Postgres image `stacks/stats.yaml` pins, which nothing else keeps unless `stats` is on, and Docker Hub limits anonymous pulls. Podman's own line before it says why. The archive was not judged: `make drill` once the pull succeeds |
+| `media-drill` fails with "podman could not run pg_restore" | Podman could not pull the Postgres image the stacks pin, which nothing else keeps unless `stats` or `iptv` is on, and Docker Hub limits anonymous pulls. Podman's own line before it says why. The archive was not judged: `make drill` once the pull succeeds |
 | gluetun never becomes healthy. Its log shows handshake or i/o timeouts | The tunnel's port is not `VPN_ENDPOINT_PORT`, so the VM drops it: `sudo nft list chain inet media forward` shows the "nothing else leaves the VPN bridge" counter rising. Or the provider rejected the key or address |
 | gluetun healthy, but nothing resolves in the namespace | The DNS-over-TLS upstream is unreachable through the provider. gluetun's log names it |
 | A LAN host other than the Pi reaches a UI directly | `table inet media` is not loaded: `make firewall-check`, then `make firewall` |
@@ -408,8 +418,8 @@ stacks hang in their start.
 | No skip button on an episode | Intro Skipper has not analysed it yet: episodes are analysed as they arrive, and the rest nightly by Dashboard > Scheduled Tasks > *Detect and Analyze Media Segments*. Otherwise this device's Settings > Playback > Media Segment Actions say *None*, or the library's Media segment providers leave Intro Skipper unticked |
 | Intro Skipper's task fails at once, or Jellyfin no longer lists the plugin after an update | Its build does not match Jellyfin's. `make validate` fails a pin that does not. `make check-tags` names the build for the new Jellyfin, and its version, both hashes and `INTRO_SKIPPER_ABI` move together in `scripts/jellyfin-plugins.sh`, as the SSO plugin's version and hashes do. A missing Chromaprint in Jellyfin's FFmpeg also stops the task, and `make plugins` checks for it |
 | `make plugins`, `make reload` or `make smoke` says Jellyfin's plugins directory holds something | Jellyfin loads a plugin from every directory there, through a link too, and from an assembly anywhere in `configurations`, so nothing belongs there but the pinned plugins and Jellyfin's own `.jellyfin-plugin` and `configurations`. The line after the list names them. Nothing was removed. Another version of a pinned plugin, left from before its pin moved: `make sso` or `make plugins` installs the pin and removes it. Beside the pin, nothing here put it there. The SSO plugin while `JELLYFIN_SSO_CLIENT_SECRET` is empty still signs people in through the providers on its page, with nothing holding it to its pin: uninstall it under Dashboard > Plugins and restart Jellyfin, or put the secret back and `make sso`. A plugin from Jellyfin's catalogue: uninstall it the same way. Anything nobody installed was written as Jellyfin's account, by Jellyfin or something in its container: copy it somewhere only root reads before removing it, as the record of what that account did |
-| Films play until Jellyfin transcodes them, and `make smoke` fails the NVIDIA card | A kernel or driver update left the card without its module: `dkms status` says whether it was built for the running kernel, and `make transcode` what the card still does. docs/01-proxmox.md, section 3, has the rest |
-| Jellyfin's unit fails, its journal saying `setting up CDI devices: unresolvable CDI devices nvidia.com/gpu=all` | `/etc/cdi/nvidia.yaml`, the card's spec for Podman, is missing: the host step has `nvidia-ctk` write it while `COMPOSE_FILE` names `compose.gpu-nvidia.yaml`, so `make reload`. After a driver upgrade the spec names the old driver's files, and `make reload` writes it again |
+| Films play until Jellyfin transcodes them, and `make smoke` fails the NVIDIA card | A kernel or driver update left the card without its module: `make gpu` says whether DKMS built it for the running kernel and loads it, and `make transcode` says what the card still does. docs/01-proxmox.md, section 3, has the rest |
+| Jellyfin's unit fails, its journal saying `setting up CDI devices: unresolvable CDI devices nvidia.com/gpu=all` | `/var/run/cdi/nvidia.yaml`, the card's spec for Podman, is missing. The toolkit's `nvidia-cdi-refresh` writes it at each boot and after each driver upgrade, and `make gpu` runs it again. `journalctl -u nvidia-cdi-refresh` says why it failed |
 | Containers lose all networking after firewall work | Something flushed the whole ruleset, netavark's table and the VM's own with it. `sudo systemctl restart nftables` loads the VM's table again, and `sudo podman network reload --all` netavark's, for every running container. `firewall.sh` never flushes, and its drop-in stops `systemctl restart nftables` doing it |
 
 ## Restoring the local administrator

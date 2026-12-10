@@ -71,22 +71,41 @@ it).
 
 Not run: on Proxmox. Against GitHub with a real token.
 
-### Renovate at its pin, 45.24.5 (2026-12-09)
+### Renovate at its pin, 45.25.0 (2026-12-09)
 
-Its npm package beside 45.23.2's: three built files differ, the sidecar
-image's default (`ghcr.io/renovatebot/base-image` 14.8.14 to 14.9.5), the
-generated defaults that carry it and a bundler's shim for `punycode`, with
-newer `@renovatebot/pgp` and `tar` among its dependencies. The estate runs
-no sidecar. The files cited here are, as built, byte for byte 45.23.2's.
-It was taken before the three days the estate waits for a release. Under Podman 4.9.3 it validated
+Its npm package beside 45.24.5's: eight files differ, for one new option,
+pnpm's, in the options, their types, schema and defaults, the manager
+fingerprints, pnpm's post-update step and the command runner it uses. The
+estate runs no pnpm. The files cited here, `lib/util/git/url.ts` among
+them, are 45.24.5's as built, and the sidecar image's default is still
+`ghcr.io/renovatebot/base-image` 14.9.5. It was taken before the three days
+the estate waits for a release. Under Podman 4.9.3 it validated
 `renovate.json5` strictly, as a global and as a repository configuration.
-Its image took 1.32 GB. The lookup of this tree on 45.24.5 itself, with the
-local platform, exited 0 after 64 seconds, at most 696 MB and 14 processes,
-sampled each second. It read 121 dependencies in 64 files and looked 107 of
-them up. It proposed one move, the gateway's Postgres 19 major, which the
-estate holds back.
+The lookup of this tree on 45.25.0 itself, with the local platform, exited
+0 after 70 seconds. It read 121 dependencies and proposed Squid's rebuild,
+Tdarr 3.12.00 and the gateway's Postgres 19 major, each since taken.
 
 Not run: on this VM. Against GitHub.
+
+### The post-upgrade tasks' Python (2026-12-09)
+
+Renovate's image at 45.24.5, read with no network:
+
+- **No Python.** Neither `python3` nor `python` is on its path, and
+  containerbase's `python` directory is empty. The image installs a tool
+  on demand (`binarySource` defaults to `install`).
+- **A task names its tools.** `execute-post-upgrade-commands.js` hands a
+  task's `installTools` to the command as tool constraints, and nothing
+  else installs a tool for a task. Before this change neither task in
+  `renovate.json5` named Python, so each `python3 tools/estate.py` would
+  have failed as a move's artifact error.
+- **Validated.** `renovate-config-validator --strict` accepted
+  `installTools: { python: {} }` on both tasks, as a repository
+  configuration and as a global one. It refused a planted `pythonx` as
+  "not a valid tool name". `validate.sh` failed a planted task without it.
+
+Not run: Python's install in the container, which fetches containerbase's
+build from GitHub, and a move's tasks end to end (section 7, item 1).
 
 ### The firewall, walked (2026-11-30)
 

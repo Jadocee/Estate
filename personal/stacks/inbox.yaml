@@ -143,6 +143,11 @@ services:
     <<: *hardening
     image: docker.io/library/postgres:19.0-alpine@sha256:5486f5ec5895b1865a92723024e364ed90d09f3def5380251a0523df50608baa
     container_name: personal-inbox-zero-db
+    # start.sh first: it refuses an empty cluster beside an older major's
+    # and sizes the server to the VM, then runs the image's entrypoint
+    # (config/static/postgres/start.sh, tools/estate.py postgres).
+    entrypoint: ["/bin/sh", "/estate/start.sh"]
+    command: ["postgres"]
     profiles: [inbox]
     # As Ghostfolio's: the stack's account, no capability, nothing written
     # outside its data directory and its socket's.
@@ -157,8 +162,11 @@ services:
       POSTGRES_USER: inboxzero
       POSTGRES_PASSWORD: ${INBOX_ZERO_DB_PASSWORD:-}
       POSTGRES_DB: inboxzero
+      # The share of the VM's memory start.sh sizes the server for.
+      PG_MEMORY_PERCENT: "6"
     volumes:
       - ${CONFIG_ROOT:?CONFIG_ROOT must be set in .env}/inbox-zero-db:/var/lib/postgresql
+      - ../config/static/postgres/start.sh:/estate/start.sh:ro
     networks:
       inbox:
         ipv4_address: 172.29.7.10

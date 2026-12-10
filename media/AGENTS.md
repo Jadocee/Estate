@@ -39,8 +39,9 @@ Pi (PI_LAN_IP) ──► VM_MEDIA_HOST:<port> ──► table inet media, forwar
  gluetun (media_vpn + media_apps)       media_direct                media_ingress
  └ namespace: qbittorrent prowlarr      jellyfin seerr              jellystat homarr
    flaresolverr sonarr radarr lidarr    profilarr tdarr aurral      qui dozzle-agent
-   bookshelf bazarr autobrr dispatcharr
-   sabnzbd slskd
+   bookshelf bazarr autobrr sabnzbd
+   slskd dispatcharr dispatcharr-celery
+   dispatcharr-db dispatcharr-cache
       │                                       │                          │
       ▼ UDP VPN_ENDPOINT_PORT only            ▼ internet, DNS_SERVERS,   ✗ no egress but Homarr
    the provider                            Jellyfin and Aurral to          and qui to the Pi's 443
@@ -267,8 +268,8 @@ The contract, all of it:
   `jellyfin-admins` and `gateway-admins`. `AURRAL_SSO_CLIENT_SECRET` here is
   its `AURRAL_OIDC_CLIENT_SECRET`, and without it Aurral signs in with its
   own account alone. The gateway's `validate.sh` compares the ID, the
-  secret, the issuer's slug, the return address and the groups
-  `stacks/library.yaml` allows and makes administrators with what its
+  secret, the issuer's slug, the return address, the sign-out page and the
+  groups `stacks/library.yaml` allows and makes administrators with what its
   blueprint admits. The route, `music.${DOMAIN}`, is on `chain-internal`
   with no forward auth, as Jellyfin's, and the gateway's `aurral-refused`
   answers Aurral's onboarding with 418 in any case, which its `validate.sh`

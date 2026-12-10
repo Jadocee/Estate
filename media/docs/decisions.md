@@ -116,7 +116,8 @@ own OOM killer chooses a container.
 ### This host boots on the GTX 1070 Ti (2026-10-11)
 
 `initcall_blacklist=sysfb_init` sits beside `iommu=pt` on the host's kernel
-command line, with GRUB's editor the way back for one boot. The VM's **Start
+command line, written by `gateway/scripts/proxmox-host.sh --gpu` whenever
+the host booted on the card, with GRUB's editor the way back for one boot. The VM's **Start
 at boot** stays off until passthrough is proven, and the docs give the AMD
 firmware's settings by their usual names (docs/01-proxmox.md, sections 1, 3
 and 5).
@@ -155,6 +156,70 @@ may outrun them. Direct play avoids it.
 **What a naive change would break.** **Start at boot** on before passthrough
 is proven: a failing passthrough at every boot, with no screen to show it.
 `initcall_blacklist=sysfb_init` left out: the card fails in the VM.
+
+### The card is handed over by script, from the host to the guest (2026-12-10)
+
+`gateway/scripts/proxmox-host.sh --gpu` hands the card to `vfio-pci` on the
+host, `gateway/scripts/proxmox-vm.sh --gpu` attaches it to this VM and
+setup's `gpu` step installs its driver here (docs/01-proxmox.md, section 3).
+Only the firmware's settings stay by hand. Each script changes only what
+differs, refuses with nothing changed what would leave the card half given,
+and has a `--check`, which `make smoke` runs on the VM.
+
+**Why.** The steps were a page of commands across two machines, any of which
+typed wrong left a host whose screen is dark or a VM whose card fails, with
+nothing to say which. The host's script reads the card's functions, its
+IOMMU group and whether the host boots on it from sysfs, so the IDs, the
+driver ordering and the framebuffer option are written from what is there,
+not copied. A group shared with another device, or the IOMMU off, is refused
+before anything is written. The VM's script refuses a card not yet
+`vfio-pci`'s, so no VM is made that the host cannot start. `GPU` in `.env`
+names the card's maker, taken from the card found when left empty, and
+`COMPOSE_FILE` gains the maker's file only once the card is proven.
+
+**What a naive change would break.** The GPU file in `COMPOSE_FILE` before
+the step proves the card: a `devices:` entry for an absent device stops
+Jellyfin's container starting at all. The card given to the VM before the
+host gives it up: the VM fails to start, or a host driver holds the card.
+
+### Secure Boot is off on a VM made with the card (2026-12-10)
+
+`proxmox-vm.sh --gpu` makes the VM's EFI disk with no keys enrolled
+(`pre-enrolled-keys=0`), so Secure Boot is off. On a VM given the card by
+hand with Secure Boot on, the `gpu` step queues DKMS's key with `mokutil`,
+prints a one-time password for the VM's console and stops.
+
+**Why.** NVIDIA's module is built on the VM by DKMS and signed with a key
+made there, which the firmware trusts only once someone enrols it at the
+VM's console, a screen no script reaches. With keys enrolled, every new VM
+and every rebuild would stop at that console. Secure Boot's check of the
+boot chain is weighed against a driver the card needs and a step by hand at
+every rebuild. The other VMs keep Secure Boot on, as they load no module
+built locally.
+
+**What a naive change would break.** Keys enrolled on a VM with the card:
+the kernel refuses NVIDIA's module until the key is enrolled by hand, and
+`make gpu` stops for the console.
+
+### The card and the library disk are attached after Debian's first boot (2026-12-10)
+
+`proxmox-vm.sh` attaches the library disk as `scsi1` and the card as
+`hostpci0` once cloud-init's first boot is done and the VM is shut down.
+With `--gpu`, that first boot blacklists `nouveau` and rebuilds the
+initramfs.
+
+**Why.** A first boot with the card would load `nouveau`, the kernel's own
+driver, on it, which then holds the card from NVIDIA's driver until a
+reboot. The blacklist must be in the initramfs before the next boot, and
+the script waits for cloud-init to finish, the rebuild included, before it
+shuts the VM down. Attached afterwards, a first boot that fails is removed and run again
+with neither the card nor the disk in it, and a card that fails to start
+leaves the VM made all the same, to start without it.
+
+**What a naive change would break.** The card at the first boot: `nouveau`
+takes it, and the `gpu` step must ask for a reboot. The blacklist without
+the rebuild: the initramfs loads `nouveau` before the root filesystem's
+blacklist is read.
 
 ## The tunnel
 
@@ -251,10 +316,10 @@ default role opens every route the file does not name.
 ### gluetun post-rules refuse 5432, 5656, 6379, 8001 and 8191 except on loopback (2026-10-08)
 
 **Why.** gluetun admits its container networks on every port. Dispatcharr's
-all-in-one Postgres listens on every interface with `md5`
-(`docker/init/02-postgres.sh`) and a default password of `secret`
-(`docker/entrypoint.sh`), its Valkey and backends likewise. FlareSolverr is
-an unauthenticated browser. Their only clients are on loopback.
+Postgres and Valkey listen on every interface of the namespace, as their
+images set them, and so do its uWSGI and Daphne (`docker/uwsgi.modular.ini`
+at v0.34.1), which nginx otherwise stands in front of. FlareSolverr is an
+unauthenticated browser. Their only clients are on loopback.
 
 **What a naive change would break.** Without them, any container on
 `media_apps` could try Dispatcharr's database or borrow FlareSolverr to
@@ -594,7 +659,7 @@ without a limit from 1 to 2048.
 or a thread leak in one container could take every process the VM can start.
 Measured with each image at rest on a test host with 4 vCPUs, Dispatcharr
 ran 65, the most in the estate, its database, cache, uWSGI, Daphne and
-Celery in one container. Tdarr ran 56, Jellyfin 29, Sonarr 25, Seerr 22,
+Celery then in one container. Tdarr ran 56, Jellyfin 29, Sonarr 25, Seerr 22,
 qBittorrent 20 and Homarr 20. FlareSolverr ran 7, and 128 while it loaded a
 page, the most seen at all. 2048 is sixteen times that. `media-health.timer`
 names any container past `HEALTH_PIDS_PCT`, 75 per cent, of its limit.
@@ -906,6 +971,32 @@ copy on the same disk. A dump without the HDD's `backup=0` copies the whole
 library every week. Unpacking in `/tmp` fails the drill and the restore once
 an archive outgrows half the VM's memory, and holds it in RAM beside the
 stack until then.
+
+### The storage step partitions a blank disk alone (2026-12-10)
+
+Setup's `storage` step gives a blank library disk two ext4 partitions:
+`backup`, a fifth of the disk up to 200 GiB, and `media`, the rest, made
+with `-T largefile -m 0`. A disk with a filesystem labelled `media`, ext4 or
+XFS, is kept as it is. Any other disk is refused untouched. Each filesystem
+is mounted by its label from `/etc/fstab`, and never over files on the VM's
+own disk. Where the kernel declines sfdisk's re-read of the table,
+`partx -a` hands it each partition.
+
+**Why.** A script that erases a disk must be sure it holds nothing: `wipefs`
+finds no signature on the disk or any partition, and it has no partitions.
+A library worth keeping is adopted by a label someone sets, never guessed
+from what the disk holds. A fifth up to 200 GiB keeps `BACKUP_KEEP`'s
+archives and leaves a small disk room for both. A library is few, large
+files, so an inode per MiB rather than per 16 KiB, and no blocks reserved
+for root, who writes nothing there, give tens of GiB of a multi-terabyte
+disk back. Labels hold when `/dev/sdX` changes between boots. The `partx`
+fallback was found on kernel 6.18, whose loop devices took no partitions
+from sfdisk's re-read (docs/records.md).
+
+**What a naive change would break.** Partitioning a disk that is not blank
+erases a library. Mounting over files hides them, and the stack seems to
+have lost them. `/dev/sdb` in `fstab` mounts the wrong disk after a boot
+that names the disks in another order.
 
 ### One `/data` tree (2026-10-08)
 
@@ -1334,7 +1425,11 @@ at `/data/media/movies`, `/data/media/tv` and `/data/media/music`. Then it
 makes `JELLYFIN_API_KEY` as the administrator, named `estate`, where `.env`
 holds none, Jellyfin refuses it or the run has just completed the wizard, and
 revokes every older key of that name. A Jellyfin whose wizard is complete
-keeps its account, its settings and its libraries.
+keeps its account, its settings and its libraries. A run that stopped after
+the account step leaves a wizard the next run carries on: Jellyfin refuses
+that step a second time, but signs the account in with `.env`'s password.
+The account step comes before the metadata, so a wizard begun by hand with
+another password is refused before its settings change (docs/records.md).
 
 **Why.** Until the wizard is complete, Jellyfin's startup API answers anyone
 (`StartupController.cs`, `Policies.FirstTimeSetupOrElevated`, at v12.4), so
@@ -1361,7 +1456,10 @@ administrator keys nothing uses. Trusting an earlier install's key because
 Jellyfin answered it leaves `.env` naming a key Jellyfin does not hold once
 the wizard is done, so every step after it is refused. Taking over a wizard
 begun by hand would mean guessing its account's password, so the step fails
-instead, naming the remedy.
+instead, naming the remedy. Failing every refused account step leaves a run
+that stopped there unable to finish its own wizard. Setting the metadata
+first changes a hand-begun wizard's country and language before refusing
+it.
 
 ### One local Jellyfin administrator, `JELLYFIN_ADMIN_USER`, and no other person's account (2026-12-04)
 
@@ -1480,6 +1578,10 @@ play, not a smoke failure.
 
 ### Debian's own NVIDIA driver, 550 in trixie, on trixie's own kernel (2026-10-08)
 
+The `gpu` step installs it without a desktop's packages:
+`nvidia-kernel-dkms`, `nvidia-smi`, `libcuda1`, `libnvcuvid1`,
+`libnvidia-encode1` and `nvidia-persistenced`, with the kernel's headers.
+
 **Why.** The 580 branch is Pascal's last. NVIDIA's CUDA repository for
 Debian 13 carries only 590 and later, which does not know the card, and 590
 has been reported to leave a GTX 1070 Ti's machine unable to boot. The 550
@@ -1489,6 +1591,30 @@ drivers.
 
 **What a naive change would break.** Adding NVIDIA's CUDA repository, or a
 backports kernel, trades a working card for one that no longer loads.
+
+### The card's spec is `nvidia-cdi-refresh`'s, in `/var/run/cdi` (2026-12-10)
+
+`nvidia-container-toolkit-base` alone, from NVIDIA's flat repository with
+the key kept as `tools/apt-keys/nvidia.asc`, is installed at
+`tools/host-packages.txt`'s pin and held there, and Renovate proposes each
+newer release. Its `nvidia-cdi-refresh` writes the card's spec,
+`/var/run/cdi/nvidia.yaml`, at each boot and when the driver changes, and
+Jellyfin's unit is ordered after it. Debian's driver packages are the `gpu`
+step's, not `tools/host-packages.txt`'s.
+
+**Why.** The spec lists the driver's own files, so a spec written once goes
+stale with the next driver update, and Jellyfin's unit then fails to start.
+Written at each boot by the toolkit's own units, it follows the driver. The
+base package carries `nvidia-ctk` and those units without the hooks for
+Docker's engine, which nothing here runs. Debian's driver moves with
+trixie's point releases and security updates, which a pin would hold back,
+and comes from `non-free`, which only a VM with the card adds to its
+sources.
+
+**What a naive change would break.** A spec written once by hand: the next
+driver update leaves it naming files that are gone, and Jellyfin's unit
+fails at start. The driver pinned in `tools/host-packages.txt`: a security
+update waits on a pin, and every VM without the card is asked for it.
 
 ### Intro Skipper, pinned by SHA-256 and tied to the Jellyfin pin, from `scripts/jellyfin-plugins.sh` (2026-10-08)
 
@@ -1657,7 +1783,7 @@ here.
 upstream copies in. `run.sh` starts `valkey-server` with `/app/valkey.conf`,
 and its dump is `valkey.rdb`.
 
-**Why.** The estate runs Valkey in Redis's place, as Dispatcharr's image
+**Why.** The estate runs Valkey in Redis's place, as Dispatcharr's cache
 here and the personal VM do. Homarr's image copies Redis's binaries in from
 the redis image and `run.sh` starts the server unless `REDIS_IS_EXTERNAL` is
 set (Dockerfile and `scripts/run.sh` at v2.16.0), so the swap keeps one
@@ -2236,7 +2362,7 @@ Jellystat keeps the hash its page sends, CryptoJS's SHA3 of the password,
 which is Keccak-512 and not hashlib's SHA3. So the step has Jellystat's own
 crypto-js make it, inside its container, and the page then takes the password
 as typed. Tdarr's libraries carry every setting its page gives a new library
-at 3.11.00 (`static/js/main.*.js`), which neither scan nor watch the folder,
+at 3.12.00 (`static/js/main.*.js`), which neither scan nor watch the folder,
 so nothing is transcoded until the household chooses each library's plugins or
 flow and scans it. Dispatcharr takes three sign-ins a minute from one address,
 every attempt counted (its `login` rate in `settings.py` at v0.34.1), so a
@@ -2281,15 +2407,25 @@ administrator, so one that nothing holds is removed.
 holds up the steps after it until a person empties `.env`'s. Keeping the keys
 a reset leaves in Jellyfin: administrator keys nothing uses.
 
-### `DISPATCHARR_DB_PASSWORD` generated (2026-10-08)
+### `DISPATCHARR_DB_PASSWORD` and `DISPATCHARR_REDIS_PASSWORD` generated (2026-12-09)
 
-**Why.** The same Postgres takes its password once, at initdb, and the
-image's default is public: `POSTGRES_PASSWORD:-secret` in
-`docker/entrypoint.sh`. With it set, `secret` was refused over TCP from
-`media_apps` and the generated one accepted (section 8).
+**Why.** Dispatcharr's Postgres and Valkey share the namespace's loopback
+with every member, and neither image asks anything there by default: the
+postgres image's initdb trusts loopback, and Valkey's protected mode admits
+it. So the cluster is made with `--auth-host=scram-sha-256`, its socket
+alone trusted, which only its own container has, and Valkey starts with
+`--requirepass`. Dispatcharr gives both passwords from its environment
+(`dispatcharr/settings.py` and `core/redis_connection.py` at v0.34.1).
+`make smoke` connects to each on loopback without its password and wants a
+refusal.
 
-**What a naive change would break.** Leaving it unset keeps `secret` for a
-database every member of the namespace can reach on loopback.
+**What a naive change would break.** Leaving `DISPATCHARR_DB_PASSWORD`
+unset gives Dispatcharr `secret`, the default its entrypoint keeps without
+TLS (`docker/entrypoint.sh`), and Valkey without `--requirepass` answers any
+member, Celery's queue among its keys. Valkey takes a new password at its
+next start, but Postgres takes one only at initdb: a changed
+`DISPATCHARR_DB_PASSWORD` must be set on the role as well, or Dispatcharr is
+refused.
 
 ### Dispatcharr 0.34.1, pinned by tag and digest (2026-11-19)
 
@@ -2297,8 +2433,8 @@ GHCR's image, not the dated builds Docker Hub carries beside it.
 
 **Why.** It was read at its tag, commit 7448c4ad, and what this stack relies
 on holds there: the password default and the migration under `set -e`
-(`docker/entrypoint.sh`), md5 on every interface
-(`docker/init/02-postgres.sh`), the servers' binds (`docker/uwsgi.ini`) and
+(`docker/entrypoint.sh`), the servers' binds (`docker/uwsgi.modular.ini`),
+the Celery container's start (`docker/entrypoint.celery.sh`) and
 `/data/recordings` (`apps/channels/tasks.py`). The image proxy's fetches and
 plugin downloads dial the address they checked, so DNS cannot rebind a name
 onto the namespace's loopback between the check and the connection
@@ -2320,57 +2456,115 @@ anyone whose copy of the header the gateway passes on, is any user. Going
 back a release needs this one to reverse its migrations first, or
 `make backup` from before the move, restored under the earlier pin.
 
-### Dispatcharr 0.34.1, rebuilt here with Valkey in Redis's place (2026-11-30)
+### Dispatcharr in modular mode, its Postgres its own (2026-12-09)
 
-`media-dispatcharr:0.34.1`, from `images/dispatcharr` over the pin above and
-`docker.io/valkey/valkey:9.2.2-trixie`. Its only mount of `DATA_ROOT` is the
-recordings'.
+Four containers in gluetun's namespace under the `iptv` profile:
+`dispatcharr`, the pin above with `DISPATCHARR_ENV=modular`,
+`dispatcharr-celery`, the same pin running its Celery workers and beat,
+`dispatcharr-db` on the estate's Postgres through
+`config/static/postgres/start.sh`, and `dispatcharr-cache` on the estate's
+Valkey. No image is built here for it.
 
-**Why.** The estate runs Valkey in Redis's place (its docs/decisions.md).
-Upstream's image is Ubuntu 26.04.1 with Redis 8.10.3 from Redis's own
-repository, and its uWSGI starts `redis-server` beside Celery and Daphne
-(`docker/uwsgi.ini` at v0.34.1).
+**Why.** The all-in-one image ran PostgreSQL 17 from Postgres's own
+repository, started by `pg_ctl` with upstream's settings
+(`docker/init/02-postgres.sh` at v0.34.1), and Redis beside it, which this
+tree rebuilt the image to replace with Valkey. Modular mode is upstream's
+own. The web container waits for an outside Postgres with `pg_isready`,
+takes a newer major than its own client, and starts nginx, uWSGI and Daphne
+but neither server (`docker/entrypoint.sh`, `docker/uwsgi.modular.ini`). The
+Celery container waits for the web's migrations before it starts
+(`docker/entrypoint.celery.sh`) and needs no root, so it runs as `PUID` with
+every capability dropped. So Dispatcharr's database runs the estate's major,
+sized to the VM with the others (`PG_MEMORY_PERCENT`, 8) and refused an
+empty cluster beside a full one (the estate's docs/decisions.md, Every
+Postgres starts through one start script). Its cache is the estate's Valkey
+pin, with nothing rebuilt.
 
-The build purges `redis-server` and `redis-tools`, which depend on nothing
-but each other. It copies Valkey's server and client into `/usr/bin`, built
-for Debian 13 and run on Ubuntu's newer glibc (2.43), with `ldd` finding
-every library. uWSGI then starts `valkey-server`, and the `redis-server` and
-`redis-cli` names stay as links for the development modes' files. The build
-fails if that line of `uwsgi.ini` moves. The dump is written in `/app`, the
-container's own, so no Redis dump survives into it.
+All four share the namespace, as the all-in-one image's processes did, so
+each reaches the others on loopback, and the post-rules keep the servers
+from anything else (the section on gluetun's post-rules). Valkey holds
+nothing durable, since Dispatcharr empties it at every start
+(`scripts/wait_for_redis.py`), so it keeps no dump and runs on a read-only
+root. A recording reads its channel from uWSGI at `http://127.0.0.1:5656`,
+not from the container named `web` that modular mode otherwise asks
+(`apps/channels/tasks.py`, `get_dvr_stream_base_url`).
 
-**What a naive change would break.** Pulling upstream's image again brings
-Redis back. Valkey's pin moves on its own: build and run the image at each
-move, as at each Dispatcharr release.
+`scripts/dispatcharr-db.sh` makes `CONFIG_ROOT/dispatcharr-db`, and on a host
+that ran the all-in-one image it first carries that image's cluster. It
+stops Dispatcharr, starts the old cluster with the release that wrote it in
+a container with no network, and dumps it. The pinned Postgres makes a new
+cluster in a staging directory, the dump is replayed into it in one
+transaction, and each table's rows are counted against the old cluster's.
+Only then is the directory renamed. The new cluster is made under the stack's
+read-only root, `/dev/shm` with it, where initdb picks System V shared
+memory, as it does for a cluster the stack makes. The old cluster and the
+dump stay until `make dispatcharr-db DROP_OLD=1`. setup.sh's stack step, `make up`,
+`restart` and `update` run the script, and once the directory exists it
+does nothing. Nothing else makes the directory but `restore.sh`, so a stack
+started without it finds the bind missing and Podman refuses to start the
+database, rather than an empty one taking the old one's place.
 
-### Tdarr's `auth` on, with `seededApiKey` and the node's `apiKey` from `TDARR_API_KEY` (2026-10-08)
+The same script makes Django's secret, `/data/jwt`, or hands it to `PUID`,
+before every start. The web makes it as root, mode 0600, and only while it
+is missing (`docker/entrypoint.sh`), and Celery, as `PUID`, would read it
+empty and wait on its migrations until it gave up (section 8). The web reads
+it as root whoever owns it.
+
+**What a naive change would break.** Making the directory by hand on a host
+that ran the all-in-one image: Dispatcharr migrates an empty database and
+looks like a new install, its channels left behind. Moving one of the two
+Dispatcharr pins without the other: the web and the workers run different
+releases against one schema, which `make validate` refuses. Dropping
+`DISPATCHARR_INTERNAL_TS_BASE_URL`: a recording asks for a host named `web`,
+which nothing answers. Making the carry's cluster with a writable root:
+initdb writes POSIX shared memory into its settings, and the stack's server,
+whose `/dev/shm` is read-only, stops at its first start (section 8). Running
+Celery as root to read the secret: what it writes, recordings among them,
+is root's. Going back to the all-in-one image: it reads only the
+old cluster as the carry left it, without anything changed since, so `make
+backup` from before the move is the way back.
+
+### Tdarr's `auth` on, with `seededApiKey` and the node's `apiKey` from `TDARR_API_KEY`, and `seededAdminPassword` from `TDARR_ADMIN_PASSWORD` (2026-12-09)
 
 **Why.** Before 3.00.00 Tdarr shipped with authentication off. A new install
 now starts with it on and takes the first registration as its administrator.
 On, it keeps local bcrypt accounts, and its internal node is refused 401
 without a key. With the shared key the node registers.
 
-Given the seeded key and no account, it makes `admin` as it starts, with the
-key as its password (`create_seeded_api_key` in `Tdarr_Server_Rust`), and so
-takes no registration from the first start. Anonymous calls to the data API
-got 401 and the key was accepted. `admin` signed in with it and every
-registration was refused 403. Without the stack's environment, Tdarr wrote
+Given the seeded key and no account, it makes `admin` as it starts, and so
+takes no registration from the first start (`create_seeded_api_key` in
+`Tdarr_Server_Rust`). Without `seededAdminPassword`, new at 3.12.00, that
+password is the key, which the node, `firstrun.sh` and `smoke.sh` all hold,
+and Tdarr warns that whoever holds it signs in as `admin`. So `admin` is
+seeded with `TDARR_ADMIN_PASSWORD`, which `setup.sh` generates and
+`validate.sh` refuses equal to the key. An `admin` made before then keeps
+the key as its password, so the `firstrun` step signs in with it and moves
+it to `TDARR_ADMIN_PASSWORD` through Tdarr's own `auth/reset-password`, and
+leaves one changed in Tdarr as it is. `smoke.sh` fails the key signing in.
+
+At 3.12.00, from empty, anonymous calls to the data API got 401 and the key
+was accepted. `admin` signed in with `TDARR_ADMIN_PASSWORD` and not with the
+key, and every registration was refused 403. A server made without the
+password moved off the key through the same call, which answered 201, and the
+key kept the API. Without the stack's environment, Tdarr wrote
 `"auth": true` and took a first registration (section 8).
 
 **What a naive change would break.** Turning it off to "avoid a second
 login" leaves Tdarr open to every WireGuard peer until the gateway's rule is
-loaded, and to anything on the Pi after.
+loaded, and to anything on the Pi after. Dropping `seededAdminPassword` makes
+every holder of the API key Tdarr's administrator on a new server.
 
-### Tdarr 3.11.00, pinned by tag and digest (2026-12-02)
+### Tdarr 3.12.00, pinned by tag and digest (2026-12-09)
 
 **Why.** Tdarr is closed source. Its server ships compiled, in Rust since
 3.00.00, and no changelog was within reach, so each release is read from its
 image against the one before: its base layers, packages, init scripts,
-services and the server's functions by name. At 3.11.00 the server still
+services and the server's functions by name. At 3.12.00 the server still
 holds `create_seeded_api_key`, which makes the seeded `admin` of Tdarr's
-`auth` section, and both pages still ask jsDelivr for monaco-editor 0.36.1
-alone, which the image built here removes (the next section). Its base
-carries jellyfin-ffmpeg8 8.1.2 and HandBrake 1.10.2. The build installs its
+`auth` section, now with `seededAdminPassword`, and both pages still ask
+jsDelivr for monaco-editor 0.36.1 alone, which the image built here removes
+(the next section). Its base, packages and init scripts are 3.11.00's, and
+carry jellyfin-ffmpeg8 8.1.2 and HandBrake 1.10.2. The build installs its
 packages from an Ubuntu snapshot taken two weeks before the build day and
 upgrades them. Each service applies `UMASK` itself, and the init scripts'
 branch for a start as a user other than root is not used here.
@@ -2379,15 +2573,15 @@ branch for a start as a user other than root is not used here.
 says what a release changes, and one can change how Tdarr signs people in,
 as 2.94.03 did.
 
-### Tdarr 3.11.00, rebuilt here without jsDelivr (2026-12-02)
+### Tdarr 3.12.00, rebuilt here without jsDelivr (2026-12-09)
 
-`media-tdarr:3.11.00`, from `images/tdarr` over
-`ghcr.io/haveagitgat/tdarr:3.11.00`, with Monaco served by Tdarr at
+`media-tdarr:3.12.00`, from `images/tdarr` over
+`ghcr.io/haveagitgat/tdarr:3.12.00`, with Monaco served by Tdarr at
 `/monaco/vs`.
 
 **Why.** Tdarr's plugin and flow pages open Monaco, its code editor, through
 `@monaco-editor/loader`, whose default asks `cdn.jsdelivr.net` for
-monaco-editor 0.36.1 (`static/js/main.*.js` at 3.11.00, the server's page
+monaco-editor 0.36.1 (`static/js/main.*.js` at 3.12.00, the server's page
 and the node's copy alike), and the image holds no copy of it. No browser
 here reaches jsDelivr, so the editor would not open. The image is upstream's
 with that one address made `/monaco/vs`, and `min/vs` of monaco-editor
@@ -2409,7 +2603,7 @@ npm registry's monaco-editor with a sha256.
 **Why.** With `6`, the image's init apt-installs a jellyfin-ffmpeg6 package
 downloaded from GitHub at every start, as root
 (`/etc/cont-init.d/03-setup-ffmpeg`). Unset, Tdarr uses the FFmpeg its image
-carries, jellyfin-ffmpeg8 8.1.2 at 3.11.00.
+carries, jellyfin-ffmpeg8 8.1.2 at 3.12.00.
 
 **What a naive change would break.** Setting it adds an unpinned download to
 every start.
@@ -2477,8 +2671,8 @@ ignoring certificate errors.
 `postgres:19.0-alpine`, pinned by digest.
 
 **Why.** As on the personal VM, the major moved while nothing held data, the
-one time it costs a tag rather than a migration, and the gateway stays at 18
-for Authentik. Jellystat 1.1.12 ran on 19.0 from empty as on 18.7, with the
+one time it costs a tag rather than a migration. The gateway's Authentik runs
+19 as well. Jellystat 1.1.12 ran on 19.0 from empty as on 18.7, with the
 same tables and migrations (docs/records.md). None of 19's incompatibilities
 reaches it. The user is named `jfstat` like its database, because Jellystat
 first connects to a database named after its user. The image keeps its
@@ -2486,9 +2680,11 @@ socket in `/run/postgresql`, which `/var/run` links to. The drill reads each
 dump with the image the stacks pin, so the two cannot drift.
 
 **What a naive change would break.** Naming the user differently logs an
-error at every start. Putting 18 back starts an empty cluster under
-`18/docker` beside this one's `19/docker`, silently, and Jellystat migrates
-it from nothing.
+error at every start. Putting 18 back would start an empty cluster under
+`18/docker` beside this one's `19/docker`, and Jellystat would migrate it
+from nothing. `start.sh` refuses that start, and the next major's beside 19
+alike, until the data is carried across by hand
+(../../docs/decisions.md, Every Postgres starts through one start script).
 
 ### Profilarr V1, Seerr in Jellyseerr's place and Bookshelf in Readarr's (2026-10-08)
 
@@ -2521,8 +2717,9 @@ Going back before v3.5.0 reopens both advisories.
 
 ### No Dragonfly (2026-10-08)
 
-**Why.** Dispatcharr's all-in-one image runs its own cache, Valkey (the
-section on Dispatcharr's image), so an external one would serve nothing.
+**Why.** Dispatcharr's cache is the estate's Valkey in a container of its
+own (the section on Dispatcharr in modular mode), and nothing else here asks
+for one, so another would serve nothing.
 
 **What a naive change would break.** Re-adding it is a container with no
 client.
@@ -3785,6 +3982,37 @@ request for a setting.
 **What a naive change would break.** Upstream's image: a share link
 publishes Aurral to the internet.
 
+### Aurral's Subsonic API limits wrong passwords (2026-12-09)
+
+images/aurral sends the one call of Subsonic's authentication in Aurral's
+server through `subsonic-guard.mjs`. After ten wrong passwords or tokens
+from an address in a quarter hour, Subsonic's errors 40 and 41, the API
+answers that address 429 until the quarter hour ends. An IPv6 address
+counts with the rest of its /56, as at Aurral's own limits. Its build fails
+unless `patch-subsonic.mjs` finds the call exactly once, in the function
+that answers with those errors, and the patched files parse. `make smoke`
+fails a running Aurral without it.
+
+**Why.** Aurral allows ten failed sign-ins a quarter hour at
+`/api/auth/login`, but its Subsonic API answers a wrong password with 200
+and the error in the body, under no limit but its 5000 requests a quarter
+hour from one address (`backend/routes/subsonic.ts` and `backend/app.ts`
+at v3.3.0). That was 20,000 guesses an hour from one address inside
+`chain-internal`, and CrowdSec cannot see a 200, nor `aurral-subsonic`,
+which writes no access log so that no password in a query is kept. A
+limit at Traefik sized to a player's bursts of covers would allow nearly
+as many. The limit counts failures alone, so a player's own requests
+never reach it, and it keys on the address `TRUST_PROXY` settles, which a
+forged `X-Forwarded-For` cannot reset. A call refused before
+authentication, such as one missing `u`, is no guess and is not counted.
+The estate's docs/upstream.md holds the request for this in Aurral.
+
+**What a naive change would break.** Upstream's image: 20,000 guesses an
+hour at each account. A patch matched on Aurral's minified names: the next
+release renames them and the patch silently misses, where this one's
+build fails. A limit on every `/rest` request: a player loading covers is
+refused.
+
 ### Aurral's onboarding is completed before it serves anyone (2026-12-08)
 
 `scripts/aurral.sh --onboard`, which `make up`, `make restart`, `make
@@ -3878,9 +4106,11 @@ derives from `SSO_SEED` as the gateway's `AURRAL_OIDC_CLIENT_SECRET`. The
 issuer is `https://auth.${DOMAIN}/application/o/aurral/` and the return
 `https://music.${DOMAIN}/sso/callback`, with the scopes `openid profile`.
 The groups `jellyfin-users`, `jellyfin-admins` and `gateway-admins` may sign
-in, `gateway-admins` administer, and the rest are users. The password form
-stays. The firewall lets Aurral's fixed `172.30.1.97` on `media_direct`
-reach the Pi's 443, as Jellyfin's `172.30.1.96`.
+in, `gateway-admins` administer, and the rest are users. `OIDC_LOGOUT_URL`
+is the client's end-session page,
+`https://auth.${DOMAIN}/application/o/aurral/end-session/`. The password
+form stays. The firewall lets Aurral's fixed `172.30.1.97` on
+`media_direct` reach the Pi's 443, as Jellyfin's `172.30.1.96`.
 
 **Why.** One Authentik session, second factor and all, opens Aurral, and the
 groups, read again at each sign-in, decide who listens and who administers
@@ -3888,12 +4118,18 @@ groups, read again at each sign-in, decide who listens and who administers
 `preferred_username` and needs no address, so no e-mail scope. The password
 form keeps `AURRAL_ADMIN_USER` able to sign in while Authentik is down.
 Without the secret Aurral keeps that account alone, so the VM needs nothing
-from the gateway to start.
+from the gateway to start. Aurral hands its front end `OIDC_LOGOUT_URL`
+while OpenID is on (`backend/services/oidcAuth.ts` at v3.3.0), and signing
+out ends Aurral's session, then opens that page. Authentik says the member
+has left Aurral and offers to end the PurpleCoral session as well, so a
+shared device need not stay signed in to everything (section 8).
 
 **What a naive change would break.** `OIDC_ADMIN_GROUPS` widened: whoever
 joins those groups reads every source's key in Aurral's settings. A dynamic
 address on `media_direct`: the firewall's exception falls to whichever
-container takes it.
+container takes it. `OIDC_LOGOUT_URL` dropped or another client's: signing
+out of Aurral leaves Authentik's session unmentioned, and the next sign-in
+passes through it unasked. The gateway's `make validate` fails both.
 
 ### Aurral's library joins Jellyfin's Music library (2026-12-08)
 

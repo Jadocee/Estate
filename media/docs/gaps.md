@@ -3,30 +3,33 @@
 The gaps still open on the media VM. Each keeps its number, so a reference
 such as "section 7, item 17" reads here. A gap that closes is removed, and
 its fix is described where it now lives. A new gap takes the next number,
-57.
+59.
 
 ### 5. No GPU has run here
 
-The test environment has no GPU. `tools/quadlet.py` renders the Intel file,
-but it has not met an iGPU. The NVIDIA card's CDI spec, which the host step
-has `nvidia-ctk` write, has not met a card either: only Podman's refusal
-without one was seen (docs/05-operations.md). `jellyfin-transcode.sh` ran
-with a stand-in for the card, an `nvidia-smi` and a wrapper around
-jellyfin-ffmpeg that answers NVENC and CUDA calls, refusing the codecs it is
-told to as NVDEC and NVENC refuse them. The samples it decodes were made by
-the real FFmpeg for all twelve names, and the tone-mapping filter's options
-were checked against it (docs/records.md). The card's own answers are first
-seen on the VM, by `make transcode` there.
+The test environment has no GPU, and QEMU without KVM passes no device
+through. What ran in its place (docs/records.md):
 
-### 6. Seerr's Quick Connect has not run from a session Authentik opened
+- `gateway/scripts/proxmox-host.sh --gpu` against a sysfs of stand-in
+  devices: the files it writes, its refusals and its `--check`.
+- `gateway/scripts/proxmox-vm.sh --gpu` against a stand-in Proxmox: its
+  refusals, `hostpci0` as Proxmox takes it, and a first boot that blacklists
+  `nouveau` and rebuilds the initramfs, booted under QEMU.
+- The `gpu` step on Debian 13 with a stand-in PCI bus: Debian's 550 driver
+  installed and its module built by DKMS for trixie's kernel, the toolkit
+  installed at its pin and `firmware-intel-graphics` installed, with
+  `modprobe`, `nvidia-smi` and `nvidia-cdi-refresh` stood in for.
+- `jellyfin-transcode.sh` with a stand-in for the card, an `nvidia-smi` and a
+  wrapper around jellyfin-ffmpeg that answers NVENC and CUDA calls, refusing
+  the codecs it is told to as NVDEC and NVENC refuse them. The samples it
+  decodes were made by the real FFmpeg for all twelve names, and the
+  tone-mapping filter's options were checked against it.
 
-The plugin's sign-in has run over TLS to the pinned Authentik, through the
-gateway's routes under the run's CA, with the plugin's three "(Insecure)"
-switches off (docs/records.md). In the house the plugin reaches
-`https://auth.${DOMAIN}` under the gateway's certificate, which
-`jellyfin-sso.sh --check` proves on every smoke run. Seerr's Quick Connect
-sign-in ran against Jellyfin directly, approved from a session signed in by
-password rather than through Authentik.
+Not seen: the card on `vfio-pci` after the host's reboot, the VM starting
+with it, NVIDIA's module loaded on it, the spec `nvidia-cdi-refresh` writes
+from the real driver, and the card's own answers to `make transcode`. Each
+is first seen on the host and the VM, by `proxmox-host.sh --check`,
+`make gpu` and `make transcode`.
 
 ### 7. Intro Skipper's detection has not run on real episodes
 
@@ -103,7 +106,8 @@ and the test host's issuer address. The gateway's failover to qBittorrent's
 page ran too (docs/records.md). Behind the gateway, a stand-in answered as
 Authentik's outpost. Not run:
 
-- the real outpost's forward auth before qui
+- qui behind the real outpost, whose forward auth has run before Sonarr's
+  route with a stand-in in Sonarr's place (docs/records.md)
 - its sign-in through the gateway's TLS in a real browser, under Let's
   Encrypt's certificate
 - qui reaching Authentik through this VM's firewall exception
@@ -135,7 +139,9 @@ five of the stack's services ran there with the stack's own capability flags
 - the stack's own services on their units
 - heal's repair of a member stranded otherwise
 - gluetun's tunnel and its health check
-- the GPU (item 5).
+- the GPU (item 5)
+- the `storage` step on the library HDD itself, which ran on a stand-in
+  disk in a VM under QEMU and on loop devices (docs/records.md).
 
 `make setup` then `make smoke` on the VM is the proof of each.
 
@@ -191,27 +197,11 @@ estate's docs/estate-audit-2026-12-06.md, finding 6). Bookshelf sits behind
 containers on its networks reach it. Each closes with a release on current
 packages, which Renovate moves in.
 
-### 56. Aurral has met no real sign-in or download
+### 56. Aurral has met no real download
 
 Aurral ran on its pin against each client on its pin, and each test passed
-through Aurral (docs/records.md). No one has signed in to it through
-Authentik's client `aurral`, which the gateway's `make validate` compares
-with this directory but no Authentik has applied with Aurral beside it. No
-album has reached its library through a client, and no Soulseek login has
-been made (item 50). Its discovery has not read the internet's music data.
-Each is first seen on the VM, where `make smoke` runs Aurral's tests daily.
-
-### 57. Aurral's Subsonic API takes thousands of password guesses an hour
-
-Aurral allows ten failed sign-ins a quarter hour at `/api/auth/login`, but
-its Subsonic API at `/rest` falls only under its limit on every request,
-5000 a quarter hour from one address (`backend/app.ts` at v3.3.0). A wrong
-password there answers 200 with the error in the body
-(`backend/routes/subsonic.ts`), so CrowdSec cannot see it either. That is
-20,000 guesses an hour from one address inside `chain-internal`, which
-admits only the LAN and the VPN. `TRUST_PROXY` keeps the address the Pi
-names, so a forged one cannot reset the count, and `aurral-subsonic` writes
-no access log, so no guess or password is kept. A limit at Traefik sized to
-a player's bursts of covers would allow nearly as many. It closes with a
-limit on failures in Aurral, or a long password for each account a player
-signs in with.
+through Aurral (docs/records.md). Its sign-in through Authentik's client
+`aurral` ran on the test host. No album has reached its library through a
+client, and no Soulseek login has been made (item 50). Its discovery has
+not read the internet's music data. Each is first seen on the VM, where
+`make smoke` runs Aurral's tests daily.

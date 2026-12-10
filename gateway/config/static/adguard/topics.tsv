@@ -1,0 +1,39 @@
+# Topics ADGUARD_BLOCK may name in .env, each blocked for the whole household
+# by scripts/adguard-filters.sh in two ways at once: the services of AdGuard's
+# own catalogue it names, which its Blocked services page shows, and a
+# blocklist for the names that catalogue misses (docs/decisions.md, The
+# household's blocked topics follow .env).
+#
+# Format: topic <TAB> services <TAB> list name <TAB> url. services is a
+# comma-separated list of AdGuard's service IDs, where group:ID stands for
+# every service in one of its groups, as AdGuard itself lists them at each run.
+# A word of ADGUARD_BLOCK that is no topic here is one of the catalogue's
+# services, or else one of its groups, so ADGUARD_BLOCK=tiktok,roblox blocks
+# Roblox as well, by the catalogue alone.
+#
+# Unlike filters.tsv, these lists follow .env. A topic's list is added, and
+# enabled, while ADGUARD_BLOCK names the topic, and disabled, never deleted,
+# once it does not. The household's blocked services are exactly what
+# ADGUARD_BLOCK gives, so make reload undoes a service ticked or unticked on
+# that page. The page's schedule is the operator's, and is kept.
+#
+# Measured on 2026-12-09 against the union of filters.tsv's lists, 1,413,463
+# names. HaGeZi's TikTok Extended Tracker is 1,015 rules: 465 names that union
+# lets through, and 372 that the catalogue's 37 TikTok rules miss, among them
+# its regional APIs at tiktokv.us and tiktokw.eu, and CapCut's. It names hosts,
+# not tiktok.com itself, which the service alone refuses, so tiktok.com
+# resolves while the page's schedule pauses the services. ShadowWhisperer's
+# Dating List is 1,463 rules, 1,425 of them new, where the catalogue's dating
+# group holds four apps. HaGeZi's Gambling medium is 115,523 rules, 110,443
+# new, where the catalogue's group holds five operators. Its full tier,
+# AdGuard's registry filter_47, is 699,519 rules, about 140 MiB of AdGuard's
+# memory at filters.tsv's measure, too much beside the Pi's other lists, and
+# its mini tier is 81,197. HaGeZi's NSFW is 103,761 rules, 102,577 new. None of
+# the four blocks a name of the catalogue's Facebook, Instagram, Reddit, X or
+# YouTube, but one typo of Facebook's address, faceboob.com, which the
+# catalogue counts as Facebook's and HaGeZi's NSFW list as adult.
+
+tiktok	tiktok	HaGeZi's TikTok Extended Tracker	https://raw.githubusercontent.com/hagezi/dns-blocklists/main/adblock/native.tiktok.extended.txt
+dating	group:dating	ShadowWhisperer's Dating List	https://adguardteam.github.io/HostlistsRegistry/assets/filter_57.txt
+gambling	group:gambling	HaGeZi's Gambling medium DNS Blocklist	https://raw.githubusercontent.com/hagezi/dns-blocklists/main/adblock/gambling.medium.txt
+adult	onlyfans	HaGeZi's NSFW DNS Blocklist	https://raw.githubusercontent.com/hagezi/dns-blocklists/main/adblock/nsfw.txt

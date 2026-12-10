@@ -1,0 +1,43 @@
+# The names the television may not resolve while TV_HOST gives its reserved
+# address in .env: each name here and every name under it. AdGuard refuses
+# them to that one address by important rules make reload writes, which
+# outrank any exception the household's own rules make, and hold whatever the
+# household's lists come to say. The rest of the house is not touched
+# (docs/09-iot.md §6).
+#
+# One name a line, lower case, with no wildcard: each covers the names under
+# it, so a name under another adds nothing. A name goes here, then make
+# reload, which rewrites the rules.
+#
+# Samsung's Tizen televisions, from HaGeZi's Samsung list, which filters.tsv
+# applies to the whole house, and Perflyst and Dandelion Sprout's Smart-TV
+# list, which it does not (docs/decisions.md, The television's refusals are
+# its own). Every name is recognition, advertising or a device log. None is the
+# firmware's updates, the app store, the Samsung account or a streaming
+# service's.
+
+# Automatic content recognition, which reports what the screen shows: the
+# regional servers, Australia's first, and the older global ones.
+acr-au-prd.samsungcloud.tv
+acr-nz-prd.samsungcloud.tv
+acr-us-prd.samsungcloud.tv
+acr-eu-prd.samsungcloud.tv
+acr-ca-prd.samsungcloud.tv
+acr-br-prd.samsungcloud.tv
+acr-in-prd.samsungcloud.tv
+acr-kr-prd.samsungcloud.tv
+acr-mx-prd.samsungcloud.tv
+acr0.samsungcloudsolution.com
+samsungacr.com
+
+# Samsung Ads, which fills the home screen's banners and measures them.
+samsungads.com
+samsungtvads.com
+samsungadhub.com
+samsungads.adsmeasurement.com
+samsungtv-d.openx.net
+
+# Device logs and crash dumps.
+devicelog.samsungcloudsolution.net
+prderrordumphsm.samsungcloudsolution.com
+prderrordumpssm.samsungcloudsolution.net

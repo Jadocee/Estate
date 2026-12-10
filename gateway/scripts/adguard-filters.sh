@@ -1,23 +1,30 @@
 #!/usr/bin/env bash
 # Applies config/static/adguard/ to AdGuard Home: the blocklists in
-# filters.tsv, the robot vacuum's rules, from IOT_VACUUM_HOST and vacuum.txt
-# (docs/09-iot.md §8.3), and the work network's, from WORK_SUBNET and
-# work.txt, with the persistent client that keeps that network out of
-# AdGuard's log (docs/10-work-devices.md §7).
+# filters.tsv, the topics ADGUARD_BLOCK names from topics.tsv, as blocked
+# services and lists (docs/decisions.md, The household's blocked topics follow
+# .env), the robot vacuum's rules, from IOT_VACUUM_HOST and vacuum.txt
+# (docs/09-iot.md §8.3), the television's, from TV_HOST and tv.txt (§6), and
+# the work network's, from WORK_SUBNET and work.txt, with the persistent client
+# that keeps that network out of AdGuard's log (docs/10-work-devices.md §7).
 #
-#   adguard-filters.sh                the blocklists, then the rules: setup's
-#                                     filters step, make adguard-filters
-#   adguard-filters.sh --rules        the rules alone: make reload's filters
-#                                     step, since they follow .env
-#   adguard-filters.sh --check        whether AdGuard holds the rules and
-#                                     applies them, as OK and FAIL lines,
-#                                     asking nothing at a terminal: smoke.sh
-#   adguard-filters.sh --report       what the vacuum asked AdGuard over the
-#                                     last DAYS days, 7 unless set, name by
-#                                     name against vacuum.txt: make
-#                                     vacuum-report
-#   adguard-filters.sh --print-rules  the rules as AdGuard is to hold them,
-#                                     asking AdGuard nothing: validate.sh
+#   adguard-filters.sh                 the blocklists, then what follows .env:
+#                                      setup's filters step, make
+#                                      adguard-filters
+#   adguard-filters.sh --rules         what follows .env alone, the topics and
+#                                      the rules: make reload's filters step
+#   adguard-filters.sh --check         whether AdGuard holds the topics and
+#                                      the rules and applies them, as OK and
+#                                      FAIL lines, asking nothing at a
+#                                      terminal: smoke.sh
+#   adguard-filters.sh --report        what the vacuum asked AdGuard over the
+#                                      last DAYS days, 7 unless set, name by
+#                                      name against vacuum.txt: make
+#                                      vacuum-report
+#   adguard-filters.sh --print-rules   the rules as AdGuard is to hold them,
+#                                      asking AdGuard nothing: validate.sh
+#   adguard-filters.sh --print-topics  the topics, lists and words
+#                                      ADGUARD_BLOCK gives, asking AdGuard
+#                                      nothing: validate.sh
 #
 # AdGuard owns its own configuration file and rewrites it, so seeding
 # AdGuardHome.yaml would fight it for ownership. This uses the API instead,
@@ -32,10 +39,11 @@
 # The blocklist file is a default set, and the standby a replica).
 #
 # The rules converge instead: a block of Custom filtering rules for each of
-# the vacuum and the work network, between a BEGIN and an END comment, written
-# whole at each run and removed once its variable is empty, the rules around
-# them, the operator's own, left as they are. The standby sync carries the
-# blocks and the work network's client to the standby with the rest.
+# the vacuum, the television and the work network, between a BEGIN and an END
+# comment, written whole at each run and removed once its variable is empty,
+# the rules around them, the operator's own, left as they are. The standby sync
+# carries the blocks, the blocked services and the work network's client to the
+# standby with the rest. The topics' lists stay on the Pi, as filters.tsv's do.
 set -uo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -43,7 +51,7 @@ cd "${ROOT}" || exit 1
 # shellcheck source=scripts/lib.sh
 source "${ROOT}/scripts/lib.sh"
 
-usage() { echo "Usage: $0 [--rules | --check | --report | --print-rules]" >&2; exit 2; }
+usage() { echo "Usage: $0 [--rules | --check | --report | --print-rules | --print-topics]" >&2; exit 2; }
 MODE=all
 case "${1:-}" in
   "") ;;
@@ -51,6 +59,7 @@ case "${1:-}" in
   --check) MODE=check ;;
   --report) MODE=report ;;
   --print-rules) MODE=print ;;
+  --print-topics) MODE=topics ;;
   *) usage ;;
 esac
 [[ $# -le 1 ]] || usage
@@ -58,11 +67,19 @@ esac
 load_env "${ROOT}/.env"
 
 LISTS="${ROOT}/config/static/adguard/filters.tsv"
+TOPICS="${ROOT}/config/static/adguard/topics.tsv"
 NAMES="${ROOT}/config/static/adguard/vacuum.txt"
+TV_NAMES="${ROOT}/config/static/adguard/tv.txt"
 WORK_NAMES="${ROOT}/config/static/adguard/work.txt"
-for f in "${LISTS}" "${NAMES}" "${WORK_NAMES}"; do
+for f in "${LISTS}" "${TOPICS}" "${NAMES}" "${TV_NAMES}" "${WORK_NAMES}"; do
   [[ -f "${f}" ]] || { echo "Missing ${f}" >&2; exit 1; }
 done
+
+# A .env from before ADGUARD_BLOCK takes .env.example's topics, so an existing
+# house gets the default a new one does. Set empty, it blocks nothing.
+if [[ -z "${ADGUARD_BLOCK+set}" ]]; then
+  ADGUARD_BLOCK="$(sed -n 's/^ADGUARD_BLOCK=//p' "${ROOT}/.env.example" 2>/dev/null)"
+fi
 
 # The two blocks, their reading back, and the vacuum's report. AdGuard v1.0.2's
 # urlfilter (v0.23.4) decides among the rules that match a name by
@@ -92,8 +109,16 @@ BLOCKS = {
     "work": ("! BEGIN selfhost-gateway work", "! END selfhost-gateway work",
              "! Written from WORK_SUBNET and config/static/adguard/work.txt by the gateway's "
              "make reload, which undoes an edit here (docs/10-work-devices.md section 7)"),
+    "tv": ("! BEGIN selfhost-gateway tv", "! END selfhost-gateway tv",
+           "! Written from TV_HOST and config/static/adguard/tv.txt by the gateway's "
+           "make reload, which undoes an edit here (docs/09-iot.md section 6)"),
 }
-WHOSE = {"vacuum": "the vacuum's", "work": "the work network's"}
+WHOSE = {"vacuum": "the vacuum's", "work": "the work network's", "tv": "the television's"}
+WHO = {"vacuum": "the vacuum", "work": "the work network", "tv": "the television"}
+VAR = {"vacuum": "IOT_VACUUM_HOST", "work": "WORK_SUBNET", "tv": "TV_HOST"}
+EMPTY = {"vacuum": "the vacuum would resolve nothing, its cloud included",
+         "work": "the work network would be refused nothing",
+         "tv": "the television would be refused nothing"}
 LABEL = re.compile(r"(?!-)[a-z0-9-]{1,63}(?<!-)")
 
 
@@ -118,28 +143,31 @@ def names(path, kind):
         if above:
             problems.append("%s is under %s, which already covers it" % (name, above[0]))
     if not out and not problems:
-        problems.append("it names nothing, so the vacuum would resolve nothing, its cloud included"
-                        if kind == "vacuum" else "it names nothing, so the work network would be refused nothing")
+        problems.append("it names nothing, so " + EMPTY[kind])
     if problems:
         sys.exit("config/static/adguard/%s: %s" % (os.path.basename(path), "; ".join(problems)))
     return out
 
 
 def block(kind, path, value):
-    return vacuum(path, value) if kind == "vacuum" else work(path, value)
+    return {"vacuum": vacuum, "work": work, "tv": tv}[kind](path, value)
+
+
+def plain(kind, host, example):
+    try:
+        ok = str(ipaddress.IPv4Address(host)) == host
+    except ValueError:
+        ok = False
+    if not ok:
+        sys.exit("%s %r is not an IPv4 address written as four plain numbers, such as %s"
+                 % (VAR[kind], host, example))
 
 
 def vacuum(path, host):
     allowed = names(path, "vacuum")
     if not host:
         return []
-    try:
-        ok = str(ipaddress.IPv4Address(host)) == host
-    except ValueError:
-        ok = False
-    if not ok:
-        sys.exit("IOT_VACUUM_HOST %r is not an IPv4 address written as four plain numbers, "
-                 "such as 192.168.30.20" % host)
+    plain("vacuum", host, "192.168.30.20")
     begin, end, note = BLOCKS["vacuum"]
     return ([begin, note, "*$client=%s,important" % host]
             + ["@@||%s^$client=%s,important" % (n, host) for n in allowed] + [end])
@@ -160,6 +188,15 @@ def work(path, subnet):
     begin, end, note = BLOCKS["work"]
     return ([begin, note, "@@*$client=%s" % subnet]
             + ["||%s^$client=%s,important" % (n, subnet) for n in refused] + [end])
+
+
+def tv(path, host):
+    refused = names(path, "tv")
+    if not host:
+        return []
+    plain("tv", host, "192.168.1.40")
+    begin, end, note = BLOCKS["tv"]
+    return [begin, note] + ["||%s^$client=%s,important" % (n, host) for n in refused] + [end]
 
 
 def held(path, kind):
@@ -184,23 +221,32 @@ def held(path, kind):
 
 def address(lines):
     for line in lines:
-        m = re.match(r"(?:\*|@@\*)\$client=([0-9./]+)(?:,|$)", line)
+        m = re.search(r"\$client=([0-9./]+)(?:,|$)", line)
         if m:
             return m.group(1)
     return "an address"
 
 
+def counted(kind, want):
+    """The names a block holds: its lines but the marks, the note and the first rule."""
+    return len(want) - (3 if kind == "tv" else 4)
+
+
 def verdict(kind, want, mine):
     """held's OK or FAIL line for one block, or nothing for one that is rightly absent."""
+    n = counted(kind, want)
     if mine == want:
         if not want:
             return ""
         if kind == "vacuum":
             return ("OK    AdGuard holds the vacuum's rules for %s: every name refused it but %d, "
-                    "and those under them" % (address(want), len(want) - 4))
+                    "and those under them" % (address(want), n))
+        if kind == "tv":
+            return ("OK    AdGuard holds the television's rules for %s: %d name%s refused it, "
+                    "whatever the household's lists and exceptions say" % (address(want), n, "" if n == 1 else "s"))
         return ("OK    AdGuard holds the work network's rules for %s: %d name%s refused it, and "
-                "no household list" % (address(want), len(want) - 4, "" if len(want) == 5 else "s"))
-    what = "IOT_VACUUM_HOST" if kind == "vacuum" else "WORK_SUBNET"
+                "no household list" % (address(want), n, "" if n == 1 else "s"))
+    what = VAR[kind]
     if not want:
         return ("FAIL  AdGuard still holds %s rules, for %s, though %s is empty: make reload removes "
                 "them" % (WHOSE[kind], address(mine), what))
@@ -208,11 +254,13 @@ def verdict(kind, want, mine):
         if kind == "vacuum":
             return ("FAIL  AdGuard holds no rules for the vacuum at %s, so it resolves anything: "
                     "make reload writes them" % address(want))
+        if kind == "tv":
+            return ("FAIL  AdGuard holds no rules for the television at %s, so it resolves what "
+                    "the household's lists let through of tv.txt: make reload writes them" % address(want))
         return ("FAIL  AdGuard holds no rules for the work network %s, so it resolves work.txt's "
                 "names and meets the household's lists: make reload writes them" % address(want))
-    return ("FAIL  AdGuard's rules for %s are not what %s and %s give: edited in its UI, or either "
-            "changed since: make reload writes them" % ("the vacuum" if kind == "vacuum" else "the work network",
-                                                         what, "vacuum.txt" if kind == "vacuum" else "work.txt"))
+    return ("FAIL  AdGuard's rules for %s are not what %s and %s.txt give: edited in its UI, or either "
+            "changed since: make reload writes them" % (WHO[kind], what, kind))
 
 
 def main(argv):
@@ -257,6 +305,10 @@ def main(argv):
             good = reason == "NotFilteredWhiteList" or reason.startswith("Rewritten")
         elif argv[3] == "excepted":
             good = reason == "NotFilteredWhiteList" and first == want_rule
+        elif argv[3] == "blocked":
+            good = reason.startswith("Filtered")
+        elif argv[3] == "kept":
+            good = not reason.startswith("Filtered")
         else:
             good = not re.search(r"\$client=%s(,|$)" % re.escape(want_rule), first)
         print("ok" if good else "%s%s" % (reason or "no answer", (" by " + first) if first else ""))
@@ -356,25 +408,288 @@ sys.exit(main(sys.argv))
 PY
 )"
 
-for kind in vacuum work; do
-  if [[ "${kind}" == vacuum ]]; then
-    set -- "${NAMES}" "${IOT_VACUUM_HOST:-}"
-  else
-    set -- "${WORK_NAMES}" "${WORK_SUBNET:-}"
-  fi
+for kind in vacuum tv work; do
+  case "${kind}" in
+    vacuum) set -- "${NAMES}" "${IOT_VACUUM_HOST:-}" ;;
+    tv) set -- "${TV_NAMES}" "${TV_HOST:-}" ;;
+    work) set -- "${WORK_NAMES}" "${WORK_SUBNET:-}" ;;
+  esac
   if ! made="$(python3 -I -c "${RULES_PY}" block "${kind}" "$@" 2>&1)"; then
     [[ "${MODE}" == check ]] && { printf 'FAIL  %s\n' "${made}"; exit 0; }
     printf '%s\n' "${made}" >&2
     exit 1
   fi
-  if [[ "${kind}" == vacuum ]]; then want="${made}"; else want_work="${made}"; fi
+  case "${kind}" in
+    vacuum) want="${made}" ;;
+    tv) want_tv="${made}" ;;
+    work) want_work="${made}" ;;
+  esac
 done
 set --
 if [[ "${MODE}" == print ]]; then
   python3 -I -c 'import json, sys
-rules = json.loads(sys.argv[1]) + json.loads(sys.argv[2])
+rules = [r for a in sys.argv[1:] for r in json.loads(a)]
 if rules:
-    print("\n".join(rules))' "${want}" "${want_work}"
+    print("\n".join(rules))' "${want}" "${want_tv}" "${want_work}"
+  exit 0
+fi
+
+# ADGUARD_BLOCK's topics, from topics.tsv, and the household's blocked
+# services, from AdGuard's catalogue (docs/decisions.md, The household's
+# blocked topics follow .env). resolve gives, as JSON, the topics named, the
+# list of each, the lists of the topics it does not name, the words that are
+# no topic, and, given /control/blocked_services/all, the services all of them
+# come to, or exits 1 naming each word or line it cannot take. A word is a
+# topic, else a service, else a group, as AdGuard v1.0.2 refuses an unknown ID
+# whole (internal/filtering/blocked.go L103-L117). AdGuard asks its lists
+# before its blocked services and stops at the first that decides
+# (internal/filtering/filtering.go L529-L538, L997-L1015), so a name both
+# block is refused by the list: probes names each blocked service's own
+# address, with what AdGuard must answer for it, and the three services the
+# household keeps unless ADGUARD_BLOCK names them, which must resolve.
+# paused exits 0 while the schedule pauses the services
+# (internal/schedule/schedule.go, Weekly.Contains).
+TOPICS_PY="$(cat <<'PY'
+import datetime, json, re, sys
+
+WORD = re.compile(r"[a-z0-9_]+")
+KEPT = {"facebook": "facebook.com", "reddit": "reddit.com", "twitter": "x.com"}
+
+
+def rows(path, filters):
+    with open(filters, encoding="utf-8") as f:
+        held = {l.rstrip("\n").split("\t")[-1] for l in f if l.strip() and not l.lstrip().startswith("#")}
+    out, problems = {}, []
+    with open(path, encoding="utf-8") as f:
+        for n, raw in enumerate(f, 1):
+            line = raw.rstrip("\n")
+            if not line.strip() or line.lstrip().startswith("#"):
+                continue
+            cols = line.split("\t")
+            if len(cols) != 4 or not all(c and c == c.strip() for c in cols):
+                problems.append("line %d is not a topic, its services, a list's name and its URL, a tab apart" % n)
+                continue
+            topic, services, name, url = cols
+            specs = services.split(",")
+            if not WORD.fullmatch(topic):
+                problems.append("line %d's topic %r is not a word in lower case" % (n, topic))
+            elif topic in out:
+                problems.append("line %d names the topic %s again" % (n, topic))
+            elif not all(WORD.fullmatch(x[6:] if x.startswith("group:") else x) for x in specs):
+                problems.append("line %d's services %r are not AdGuard's IDs, comma-separated" % (n, services))
+            elif not re.match(r"https://[^\s/]+/\S*$", url):
+                problems.append("line %d's list is not at an https URL" % n)
+            elif url in held:
+                problems.append("line %d's list is in filters.tsv too, which adds it whatever ADGUARD_BLOCK says" % n)
+            else:
+                out[topic] = {"topic": topic, "services": specs, "name": name, "url": url}
+    if problems:
+        sys.exit("config/static/adguard/topics.tsv: " + "; ".join(problems))
+    return out
+
+
+def resolve(value, path, filters, catalogue=None):
+    known = rows(path, filters)
+    words = value.split(",") if value else []
+    problems = []
+    for w in words:
+        if not WORD.fullmatch(w):
+            problems.append("%r is not a word in lower case" % w)
+    if len(set(words)) != len(words):
+        problems.append("it names a word twice")
+    if problems:
+        sys.exit("ADGUARD_BLOCK=%s: %s. Write it comma-separated, such as tiktok,dating,gambling"
+                 % (value, "; ".join(problems)))
+    chosen = [known[w] for w in words if w in known]
+    out = {"topics": [r["topic"] for r in chosen],
+           "lists": [{k: r[k] for k in ("topic", "name", "url")} for r in chosen],
+           "off": [{k: r[k] for k in ("topic", "name", "url")} for t, r in known.items() if t not in words],
+           "others": [w for w in words if w not in known], "known": list(known)}
+    if catalogue is None:
+        return out
+    services = [x for x in catalogue.get("blocked_services") or [] if isinstance(x, dict)]
+    ids = {x.get("id") for x in services}
+    groups = {g.get("id") for g in catalogue.get("groups") or [] if isinstance(g, dict)}
+    if not ids or not groups:
+        raise ValueError
+    want = set()
+
+    def group(g):
+        want.update(x["id"] for x in services if x.get("group_id") == g)
+
+    for r in chosen:
+        for spec in r["services"]:
+            if spec.startswith("group:") and spec[6:] in groups:
+                group(spec[6:])
+            elif spec in ids:
+                want.add(spec)
+            else:
+                problems.append("topics.tsv's %s names %s, which AdGuard's catalogue does not hold" % (r["topic"], spec))
+    for w in out["others"]:
+        if w in ids:
+            want.add(w)
+        elif w in groups:
+            group(w)
+        else:
+            problems.append("%s is no topic of topics.tsv (%s), and no service or group of AdGuard's catalogue, "
+                            "whose groups are %s" % (w, ", ".join(known), ", ".join(sorted(groups))))
+    if problems:
+        sys.exit("ADGUARD_BLOCK=%s: %s" % (value, "; ".join(problems)))
+    out["services"] = sorted(want)
+    out["probes"] = []
+    for x in services:
+        if x["id"] in want:
+            names = [m.group(1) for r in x.get("rules") or [] for m in [re.fullmatch(r"\|\|([a-z0-9.-]+)\^", str(r))] if m]
+            own = [n for n in names if n == x["id"] + ".com"] or \
+                [n for n in names if n.split(".")[0] == x["id"]] or names
+            if own:
+                out["probes"].append(["refused", x["id"], own[0]])
+    out["probes"] += [["kept", k, n] for k, n in KEPT.items() if k not in want]
+    return out
+
+
+def load(path):
+    with open(path) as f:
+        return json.load(f)
+
+
+def schedule(current):
+    sched = (current or {}).get("schedule") or {}
+    return any(k != "time_zone" and v for k, v in sched.items())
+
+
+def pausing(current):
+    """Whether the schedule pauses the services now, as AdGuard's Weekly.Contains
+    reads it: the day's range in its zone, start inclusive and end exclusive, in
+    milliseconds from midnight. A zone this host cannot read, "Local" among
+    them, counts as pausing, so a refusal that did not happen stays a note."""
+    if not schedule(current):
+        return False
+    sched = current["schedule"]
+    try:
+        from zoneinfo import ZoneInfo
+        now = datetime.datetime.now(ZoneInfo(sched.get("time_zone") or "UTC"))
+    except (ImportError, ValueError, KeyError):
+        return True
+    day = sched.get(("mon", "tue", "wed", "thu", "fri", "sat", "sun")[now.weekday()]) or {}
+    since = int((now - now.replace(hour=0, minute=0, second=0, microsecond=0)).total_seconds() * 1000)
+    return int(day.get("start") or 0) <= since < int(day.get("end") or 0)
+
+
+def main(argv):
+    cmd = argv[1]
+    if cmd == "resolve":
+        catalogue = load(argv[5]) if len(argv) > 5 else None
+        try:
+            print(json.dumps(resolve(argv[2], argv[3], argv[4], catalogue)))
+        except (ValueError, KeyError, TypeError, AttributeError):
+            print("AdGuard's catalogue of services is not the JSON v1.0.2 serves", file=sys.stderr)
+            return 1
+        return 0
+    if cmd == "paused":
+        return 0 if pausing(load(argv[2])) else 1
+    want = json.loads(argv[3])
+    if cmd == "services":
+        current = load(argv[2])
+        if current is not None and not isinstance(current, dict):
+            return 1
+        held = sorted((current or {}).get("ids") or [])
+        if held == want["services"]:
+            print("present")
+            return 0
+        payload = {"ids": want["services"]}
+        if (current or {}).get("schedule"):
+            payload["schedule"] = current["schedule"]
+        print("update\t" + json.dumps(payload))
+        return 0
+    if cmd == "services-held":
+        current = load(argv[2])
+        held = sorted((current or {}).get("ids") or [])
+        word = "ADGUARD_BLOCK=%s" % ",".join(want["topics"] + want["others"])
+        if held == want["services"]:
+            if not held:
+                print("OK    AdGuard blocks no service for the household, as %s gives" % word)
+            else:
+                print("OK    AdGuard blocks %d service%s for the household, as %s gives%s"
+                      % (len(held), "" if len(held) == 1 else "s", word,
+                         ", paused at the times its schedule sets" if schedule(current) else ""))
+            return 0
+        extra = sorted(set(held) - set(want["services"]))
+        missing = sorted(set(want["services"]) - set(held))
+        parts = (["it blocks %s, which it does not name" % ", ".join(extra)] if extra else []) + \
+                (["it lets through %s" % ", ".join(missing)] if missing else [])
+        print("FAIL  AdGuard's blocked services are not what %s gives (%s): changed on its Blocked services "
+              "page, or .env since. make reload sets them" % (word, " and ".join(parts)))
+        return 0
+    status = load(argv[2])
+    if not isinstance(status, dict) or "enabled" not in status:
+        return 1
+    held = {}
+    for f in status.get("filters") or []:
+        if isinstance(f, dict):
+            held.setdefault(str(f.get("url", "")), f)
+
+    def payload(f, url, on):
+        return json.dumps({"url": url, "whitelist": False,
+                           "data": {"name": f.get("name") or url, "url": url, "enabled": on}})
+
+    if cmd == "lists":
+        for r in want["lists"]:
+            f = held.get(r["url"])
+            if f is None:
+                print("add\t%s\t%s\t%s" % (json.dumps({"name": r["name"], "url": r["url"], "whitelist": False}),
+                                          r["topic"], r["name"]))
+            elif f.get("enabled") is not True:
+                print("enable\t%s\t%s\t%s" % (payload(f, r["url"], True), r["topic"], r["name"]))
+            else:
+                print("present\t-\t%s\t%s" % (r["topic"], r["name"]))
+        for r in want["off"]:
+            f = held.get(r["url"])
+            if f is not None and f.get("enabled") is True:
+                print("disable\t%s\t%s\t%s" % (payload(f, r["url"], False), r["topic"], r["name"]))
+        return 0
+    if cmd == "lists-held":
+        bad, good = [], []
+        for r in want["lists"]:
+            f = held.get(r["url"])
+            if f is None:
+                bad.append("AdGuard does not hold %s, the list for ADGUARD_BLOCK's %s: make reload adds it"
+                           % (r["name"], r["topic"]))
+            elif f.get("enabled") is not True:
+                bad.append("%s, the list for ADGUARD_BLOCK's %s, is disabled in AdGuard: make reload enables it, "
+                           "or take %s from ADGUARD_BLOCK" % (r["name"], r["topic"], r["topic"]))
+            elif not f.get("rules_count"):
+                bad.append("%s, the list for ADGUARD_BLOCK's %s, holds no rules: its last download failed"
+                           % (r["name"], r["topic"]))
+            else:
+                good.append("%s (%s rules)" % (r["topic"], "{:,}".format(f["rules_count"])))
+        for r in want["off"]:
+            f = held.get(r["url"])
+            if f is not None and f.get("enabled") is True:
+                bad.append("AdGuard applies %s, though ADGUARD_BLOCK does not name %s: make reload disables it"
+                           % (r["name"], r["topic"]))
+        for b in bad:
+            print("FAIL  " + b)
+        if not bad:
+            print("OK    AdGuard applies the list of each topic ADGUARD_BLOCK names, %s, and no other topic's"
+                  % (", ".join(good) if good else "none"))
+        return 0
+    return 2
+
+
+sys.exit(main(sys.argv))
+PY
+)"
+
+# ADGUARD_BLOCK as topics.tsv and the words AdGuard must know, or exit 1. With
+# a catalogue, the services too.
+resolved="$(python3 -I -c "${TOPICS_PY}" resolve "${ADGUARD_BLOCK}" "${TOPICS}" "${LISTS}" 2>&1)" || {
+  [[ "${MODE}" == check ]] && { printf 'FAIL  %s\n' "${resolved}"; exit 0; }
+  printf '%s\n' "${resolved}" >&2
+  exit 1
+}
+if [[ "${MODE}" == topics ]]; then
+  printf '%s\n' "${resolved}"
   exit 0
 fi
 
@@ -633,40 +948,173 @@ WORK_PROBE=work-probe.invalid
 # is set, and removed once it is empty.
 WORK_CLIENT="Work network"
 
-# Each name of work.txt refused an address inside the work network, its
-# third, as the router holds the first, a name outside it excepted from every
-# household rule, and nobody else touched. Waited for as applied() waits.
-work_applied() {
-  local tries=0 limit=60 verdict name client first
+# Each name a block refuses, refused CLIENT by the block's own important rule
+# for SCOPE, and nobody else touched by the first. The first is waited for as
+# applied() waits. Prints the first name, or why not.
+refuses() {  # refuses WANT CLIENT SCOPE WHO
+  local tries=0 limit=60 verdict name
   local -a refused
-  client="$(python3 -I -c 'import ipaddress, sys; print(ipaddress.ip_network(sys.argv[1])[2])' "${work_net}")" ||
-    { echo "WORK_SUBNET ${work_net} gives no address to ask as."; return 1; }
   mapfile -t refused < <(python3 -I -c 'import json, re, sys
 for r in json.loads(sys.argv[1]):
     m = re.match(r"\|\|([^^]+)\^", r)
     if m:
-        print(m.group(1))' "${want_work}")
-  first="${refused[0]}"
+        print(m.group(1))' "$1")
   [[ "${MODE}" == check ]] && limit=1
-  until verdict="$(decides "probe.${first}" "${client}" refused "||${first}^\$client=${work_net},important")"
+  until verdict="$(decides "probe.${refused[0]}" "$2" refused "||${refused[0]}^\$client=$3,important")"
         [[ "${verdict}" == ok ]]; do
     tries=$((tries + 1))
     if (( tries >= limit )); then
-      echo "AdGuard does not refuse ${client}, in the work network, probe.${first}: ${verdict}."
+      echo "AdGuard does not refuse $4 probe.${refused[0]}: ${verdict}."
       return 1
     fi
     sleep 2
   done
   for name in "${refused[@]:1}"; do
-    verdict="$(decides "probe.${name}" "${client}" refused "||${name}^\$client=${work_net},important")"
-    [[ "${verdict}" == ok ]] || { echo "AdGuard does not refuse ${client} probe.${name}: ${verdict}."; return 1; }
+    verdict="$(decides "probe.${name}" "$2" refused "||${name}^\$client=$3,important")"
+    [[ "${verdict}" == ok ]] || { echo "AdGuard does not refuse $4 probe.${name}: ${verdict}."; return 1; }
   done
+  verdict="$(decides "probe.${refused[0]}" "" untouched "$3")"
+  [[ "${verdict}" == ok ]] || { echo "The rules for $4 reach beyond $3: ${verdict}."; return 1; }
+  printf '%s\n' "${refused[0]}"
+}
+
+# Each name of work.txt refused an address inside the work network, its
+# third, as the router holds the first, a name outside it excepted from every
+# household rule, and nobody else touched.
+work_applied() {
+  local verdict client
+  client="$(python3 -I -c 'import ipaddress, sys; print(ipaddress.ip_network(sys.argv[1])[2])' "${work_net}")" ||
+    { echo "WORK_SUBNET ${work_net} gives no address to ask as."; return 1; }
+  verdict="$(refuses "${want_work}" "${client}" "${work_net}" "${client}, in the work network,")" ||
+    { printf '%s\n' "${verdict}"; return 1; }
   verdict="$(decides "${WORK_PROBE}" "${client}" excepted "@@*\$client=${work_net}")"
   [[ "${verdict}" == ok ]] ||
     { echo "AdGuard does not except ${client} from the household's rules for ${WORK_PROBE}: ${verdict}."; return 1; }
-  verdict="$(decides "probe.${first}" "" untouched "${work_net}")"
-  [[ "${verdict}" == ok ]] || { echo "The work network's rules reach beyond ${work_net}: ${verdict}."; return 1; }
   return 0
+}
+
+# --- the television's rules --------------------------------------------------
+tv_host="${TV_HOST:-}"
+
+# Each name of tv.txt refused the television by its own rule, whatever the
+# household's lists say, and nobody else touched.
+tv_applied() {
+  local verdict
+  verdict="$(refuses "${want_tv}" "${tv_host}" "${tv_host}" "the television at ${tv_host}")" ||
+    { printf '%s\n' "${verdict}"; return 1; }
+  return 0
+}
+
+# --- the topics: their lists and the blocked services --------------------------
+# AdGuard's catalogue into ${WORK}/catalogue.json, and ADGUARD_BLOCK resolved
+# against it, or why not.
+catalogue() {
+  local code
+  code="$(api GET /control/blocked_services/all)"
+  [[ "${code}" == 200 ]] || { echo "HTTP ${code} reading AdGuard's catalogue of services"; return 1; }
+  cp "${BODY}" "${WORK}/catalogue.json"
+  python3 -I -c "${TOPICS_PY}" resolve "${ADGUARD_BLOCK}" "${TOPICS}" "${LISTS}" "${WORK}/catalogue.json" 2>&1
+}
+
+# Each blocked service's own address refused the household, by its list or by
+# the service, and the services it keeps resolving, given the resolved JSON.
+# Prints what it proved, then a note: line for each name the schedule's pause
+# lets resolve, or each failure alone and returns 1. An exception rule that
+# lets one resolve is a failure whatever the schedule says.
+services_applied() {
+  local full="$1" kind id name verdict paused=0 refused=() kept=() notes=() wrong=()
+  [[ "$(api GET /control/blocked_services/get)" == 200 ]] &&
+    python3 -I -c "${TOPICS_PY}" paused "${BODY}" && paused=1
+  while IFS=$'\t' read -r kind id name; do
+    [[ -n "${kind}" ]] || continue
+    if [[ "${kind}" == refused ]]; then
+      verdict="$(decides "${name}" "" blocked "")"
+      if [[ "${verdict}" == ok ]]; then
+        refused+=("${name}")
+      elif (( paused )) && [[ "${verdict}" == NotFilteredNotFound* ]]; then
+        notes+=("note:${name}, which the service ${id} covers, resolves while the schedule pauses the blocked services")
+      else
+        wrong+=("${name}, which the service ${id} covers, resolves for the household: ${verdict}")
+      fi
+    else
+      verdict="$(decides "${name}" "" kept "")"
+      if [[ "${verdict}" == ok ]]; then kept+=("${name}")
+      else wrong+=("${name}, which the service ${id} covers and ADGUARD_BLOCK does not name, is refused the household: ${verdict}")
+      fi
+    fi
+  done < <(python3 -I -c 'import json, sys
+for p in json.loads(sys.argv[1])["probes"]:
+    print("\t".join(p))' "${full}")
+  if (( ${#wrong[@]} )); then
+    printf '%s\n' "${wrong[@]}"
+    return 1
+  fi
+  printf '%s refused, %s resolving' "${refused[*]:-nothing}" "${kept[*]:-nothing}"
+  (( ${#notes[@]} == 0 )) || printf '\n%s' "${notes[@]}"
+}
+
+# Each topic's list as ADGUARD_BLOCK gives it: added or enabled while it is
+# named, disabled once it is not, judged by what AdGuard holds afterwards.
+converge_topics() {
+  local plan did payload topic name code response after rc=0
+  read_status || return 1
+  plan="$(python3 -I -c "${TOPICS_PY}" lists "${BODY}" "${resolved}")" ||
+    { printf '  FAILED   the topics'"'"' lists: AdGuard'"'"'s blocklist status is not the JSON v1.0.2 serves\n' >&2; return 1; }
+  while IFS=$'\t' read -r did payload topic name; do
+    [[ -n "${did}" ]] || continue
+    case "${did}" in
+      present) printf '  present  %s, for ADGUARD_BLOCK'"'"'s %s\n' "${name}" "${topic}"; continue ;;
+      add) code="$(api POST /control/filtering/add_url "${payload}" 320)" ;;
+      *) code="$(api POST /control/filtering/set_url "${payload}" 180)" ;;
+    esac
+    response="$(head -c 300 "${BODY}")"
+    if ! read_status || ! after="$(python3 -I -c "${TOPICS_PY}" lists "${BODY}" "${resolved}")" ||
+       awk -F'\t' -v t="${topic}" '$3 == t && $1 != "present" { left = 1 } END { exit !left }' <<<"${after}"; then
+      printf '  FAILED   to %s %s, for ADGUARD_BLOCK'"'"'s %s\n           HTTP %s %s\n' \
+        "${did}" "${name}" "${topic}" "${code}" "${response:-no response}" >&2
+      rc=1
+      continue
+    fi
+    case "${did}" in
+      add) printf '  added    %s, for ADGUARD_BLOCK'"'"'s %s (%s)\n' "${name}" "${topic}" "${response#OK }" ;;
+      enable) printf '  enabled  %s, for ADGUARD_BLOCK'"'"'s %s\n' "${name}" "${topic}" ;;
+      disable) printf '  disabled %s, as ADGUARD_BLOCK no longer names %s\n' "${name}" "${topic}" ;;
+    esac
+  done <<<"${plan}"
+  return "${rc}"
+}
+
+# The household's blocked services as ADGUARD_BLOCK gives them, against
+# AdGuard's own catalogue, its schedule kept, judged by what AdGuard holds and
+# refuses afterwards.
+converge_services() {  # converge_services RESOLVED
+  local full="$1" code plan response after why count
+  code="$(api GET /control/blocked_services/get)"
+  [[ "${code}" == 200 ]] ||
+    { printf '  FAILED   the blocked services: HTTP %s reading them\n' "${code}" >&2; return 1; }
+  plan="$(python3 -I -c "${TOPICS_PY}" services "${BODY}" "${full}")" ||
+    { printf '  FAILED   the blocked services: AdGuard'"'"'s answer is not the JSON v1.0.2 serves\n' >&2; return 1; }
+  count="$(python3 -I -c 'import json, sys; print(len(json.loads(sys.argv[1])["services"]))' "${full}")"
+  if [[ "${plan}" != present ]]; then
+    printf '%s' "${plan#*$'\t'}" >"${WORK}/services.json"
+    code="$(api PUT /control/blocked_services/update "@${WORK}/services.json")"
+    response="$(head -c 200 "${BODY}")"
+    if [[ "${code}" != 200 ]] || [[ "$(api GET /control/blocked_services/get)" != 200 ]] ||
+       ! after="$(python3 -I -c "${TOPICS_PY}" services "${BODY}" "${full}")" || [[ "${after}" != present ]]; then
+      printf '  FAILED   the blocked services: HTTP %s %s\n' "${code}" "${response}" >&2
+      return 1
+    fi
+  fi
+  if ! why="$(services_applied "${full}")"; then
+    printf '  FAILED   the blocked services are set, but not working:\n' >&2
+    printf '%s\n' "${why}" | sed 's/^/           /' >&2
+    return 1
+  fi
+  printf '  %-8s the blocked services: %s for the household, %s\n' \
+    "$([[ "${plan}" == present ]] && echo present || echo set)" "${count}" "${why%%$'\n'*}"
+  if [[ "${why}" == *$'\n'* ]]; then
+    printf '%s\n' "${why#*$'\n'}" | sed 's/^note:/           note: /'
+  fi
 }
 
 # The work network's persistent client against WORK_SUBNET, from AdGuard's
@@ -754,9 +1202,38 @@ held_ok() {  # held_ok KIND WANT
 }
 
 if [[ "${MODE}" == check ]]; then
+  if read_status; then
+    python3 -I -c "${TOPICS_PY}" lists-held "${BODY}" "${resolved}" ||
+      printf 'FAIL  AdGuard'"'"'s blocklist status is not the JSON v1.0.2 serves\n'
+  else
+    printf 'FAIL  could not read AdGuard'"'"'s blocklists, so the topics'"'"' lists are unchecked\n'
+  fi
+  if ! full="$(catalogue)"; then
+    printf 'FAIL  the blocked services were not checked: %s\n' "${full//$'\n'/ }"
+  elif [[ "$(api GET /control/blocked_services/get)" != 200 ]]; then
+    printf 'FAIL  could not read AdGuard'"'"'s blocked services\n'
+  else
+    python3 -I -c "${TOPICS_PY}" services-held "${BODY}" "${full}" ||
+      printf 'FAIL  AdGuard'"'"'s blocked services are not the JSON v1.0.2 serves\n'
+    if why="$(services_applied "${full}")"; then
+      printf 'OK    AdGuard answers the household as ADGUARD_BLOCK gives: %s\n' "${why%%$'\n'*}"
+      if [[ "${why}" == *$'\n'* ]]; then
+        printf '%s\n' "${why#*$'\n'}" | sed 's/^note:/note  /'
+      fi
+    else
+      printf '%s\n' "${why}" | sed 's/^/FAIL  /'
+    fi
+  fi
   if held_ok vacuum "${want}" && [[ -n "${host}" ]]; then
     if why="$(applied)"; then
       printf 'OK    AdGuard refuses %s a name outside vacuum.txt, lets it resolve each name in it, and touches no one else\n' "${host}"
+    else
+      printf 'FAIL  %s\n' "${why//$'\n'/ }"
+    fi
+  fi
+  if held_ok tv "${want_tv}" && [[ -n "${tv_host}" ]]; then
+    if why="$(tv_applied)"; then
+      printf 'OK    AdGuard refuses the television at %s each name in tv.txt, whatever the household'"'"'s lists say, and touches no one else\n' "${tv_host}"
     else
       printf 'FAIL  %s\n' "${why//$'\n'/ }"
     fi
@@ -819,11 +1296,11 @@ fi
 # afterwards.
 converge_rules() {  # converge_rules KIND WANT
   local kind="$1" wanted="$2" whose var value plan rc did code response after why count
-  if [[ "${kind}" == vacuum ]]; then
-    whose="the vacuum's rules" var=IOT_VACUUM_HOST value="${host}"
-  else
-    whose="the work network's rules" var=WORK_SUBNET value="${work_net}"
-  fi
+  case "${kind}" in
+    vacuum) whose="the vacuum's rules" var=IOT_VACUUM_HOST value="${host}" ;;
+    tv) whose="the television's rules" var=TV_HOST value="${tv_host}" ;;
+    *) whose="the work network's rules" var=WORK_SUBNET value="${work_net}" ;;
+  esac
   read_status || return 1
   plan="$(python3 -I -c "${RULES_PY}" merge "${kind}" "${BODY}" "${wanted}")"
   rc=$?
@@ -850,11 +1327,11 @@ converge_rules() {  # converge_rules KIND WANT
     printf '  removed  %s, now that %s is empty\n' "${whose}" "${var}"
     return 0
   fi
-  if [[ "${kind}" == vacuum ]]; then
-    why="$(applied)" || rc=1
-  else
-    why="$(work_applied)" || rc=1
-  fi
+  case "${kind}" in
+    vacuum) why="$(applied)" || rc=1 ;;
+    tv) why="$(tv_applied)" || rc=1 ;;
+    *) why="$(work_applied)" || rc=1 ;;
+  esac
   if (( rc != 0 )); then
     printf '  FAILED   %s are %s, but not working:\n' "${whose}" "${did}" >&2
     printf '%s\n' "${why}" | sed 's/^/           /' >&2
@@ -864,6 +1341,9 @@ converge_rules() {  # converge_rules KIND WANT
   if [[ "${kind}" == vacuum ]]; then
     printf '  %-8s the vacuum'"'"'s rules: %s may resolve %d names and those under them, nothing else\n' \
       "${did}" "${host}" "${count}"
+  elif [[ "${kind}" == tv ]]; then
+    printf '  %-8s the television'"'"'s rules: %s is refused %d names and those under them, whatever the household'"'"'s lists say\n' \
+      "${did}" "${tv_host}" "$((count + 1))"
   else
     printf '  %-8s the work network'"'"'s rules: %s is refused %d %s and those under them, and no household list\n' \
       "${did}" "${work_net}" "${count}" "$( ((count == 1)) && echo name || echo names)"
@@ -905,9 +1385,19 @@ converge_client() {
   return 0
 }
 
+# The topics' lists and the services follow ADGUARD_BLOCK only once AdGuard's
+# catalogue knows each of its words, so a mistyped word changes neither.
 converge_all() {
-  local rc=0
+  local rc=0 full
+  if full="$(catalogue)"; then
+    converge_topics || rc=1
+    converge_services "${full}" || rc=1
+  else
+    printf '  FAILED   the topics'"'"' lists and the blocked services, left as they were: %s\n' "${full//$'\n'/ }" >&2
+    rc=1
+  fi
   converge_rules vacuum "${want}" || rc=1
+  converge_rules tv "${want_tv}" || rc=1
   converge_rules work "${want_work}" || rc=1
   converge_client || rc=1
   return "${rc}"

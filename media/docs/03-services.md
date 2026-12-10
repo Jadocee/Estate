@@ -31,6 +31,9 @@
 | Decluttarr | `media-decluttarr` | none | none | none |
 | Janitorr | `media-janitorr` | none | none | all of it, at `/data` |
 | Jellystat's Postgres | `media-jellystat-db` | none | none, `media_db` only | none |
+| Dispatcharr's Celery | `media-dispatcharr-celery` | none | tunnel | `recordings/`, at `/data/recordings` |
+| Dispatcharr's Postgres | `media-dispatcharr-db` | 5432, loopback only | tunnel | none |
+| Dispatcharr's Valkey | `media-dispatcharr-cache` | 6379, loopback only | tunnel | none |
 | config-render | `media-config-render` | none | no network at all | none |
 | the agent's socket proxy | `media-dozzle-socket-proxy` | none | no network at all | none |
 
@@ -356,8 +359,11 @@ Lidarr's, so Jellyfin plays both.
   `AURRAL_OIDC_CLIENT_SECRET`, which the `env` step derives from `SSO_SEED`.
   The client admits `jellyfin-users`, `jellyfin-admins` and
   `gateway-admins`, and Aurral makes `gateway-admins` its administrators,
-  reading the groups again at each sign-in. Its password form stays, for
-  `AURRAL_ADMIN_USER`, who can still sign in while Authentik is down. The
+  reading the groups again at each sign-in. Signing out opens Authentik's
+  page for the client, which offers to end the PurpleCoral session as well
+  (docs/records.md, Aurral's sign-in through Authentik). Its password form
+  stays, for `AURRAL_ADMIN_USER`, who can still sign in while Authentik is
+  down. The
   route has no forward auth, as Jellyfin's has none, so Aurral's own apps
   and Subsonic players reach it with Aurral's credentials.
 - **What it reaches.** The internet, from `media_direct`, for the artist and
@@ -368,8 +374,9 @@ Lidarr's, so Jellyfin plays both.
   `music.${DOMAIN}` alone (`AURRAL_APP_ORIGIN`), not the hosted player at
   music.aurral.org. Its image is upstream's without cloudflared
   (images/aurral), so a share link opens no tunnel around the gateway, and
-  `make smoke` fails while the program is there. Its folder browser opens
-  nothing outside `/data`.
+  `make smoke` fails while the program is there. Its Subsonic API answers
+  429 to an address after ten wrong passwords in a quarter hour, as its
+  sign-in does. Its folder browser opens nothing outside `/data`.
 - **Jellyfin's play history** is not imported. Aurral reads it through
   Jellyfin's Playback Reporting plugin, and Jellyfin here runs no plugin but
   its two pinned ones (below), so Aurral learns the household's taste from
@@ -400,6 +407,16 @@ first, so the `firstrun` step makes `DISPATCHARR_USER` with
 Dispatcharr takes three sign-ins a minute from one address, so a rerun that
 finds the limit reached waits once for it.
 
+Dispatcharr runs in upstream's modular mode, four containers in the
+namespace: its web, its Celery workers from the same image, its own
+Postgres, which `config/static/postgres/start.sh` sizes to the VM, and a
+Valkey that keeps nothing on disk. Each server asks a password on the
+namespace's loopback, and the post-rules keep both off `media_apps`.
+`scripts/dispatcharr-db.sh` makes Postgres's directory, and on a VM that
+ran the all-in-one image it first carries that image's database across, as
+`make dispatcharr-db` explains (docs/decisions.md, Dispatcharr in modular
+mode, its Postgres its own).
+
 **Profilarr** is pinned at V1. V2 is published, and its own README calls it
 a closed beta not ready for production. It manages Sonarr's and Radarr's
 quality: `make downloads` gives it the login `ARR_USER` and clones
@@ -418,14 +435,17 @@ Profilarr is left as it is, and `make downloads` says so.
 **Tdarr** runs with its own authentication on (`auth`). Its internal node
 presents `TDARR_API_KEY`, which the server is seeded with, or the server
 refuses it. Its administrator is `admin`, which it makes at its first start
-with that key as the password, and it takes no registration. It uses the
-FFmpeg its image carries, jellyfin-ffmpeg8 at 3.11.00: with `ffmpegVersion`
-set, the container would download and install another from GitHub at every
-start, as root. Its code editor, Monaco, which the plugin and flow pages open,
-comes from Tdarr itself: the VM builds its image (images/tdarr) with the
-release the page asks for, which upstream's would fetch from jsDelivr.
-`make smoke` checks that the page asks Tdarr for it. The `firstrun` step adds
-its libraries while it holds none (docs/02-install.md, section 4, step 9).
+with `TDARR_ADMIN_PASSWORD` as the password, and it takes no registration.
+The `firstrun` step moves an `admin` made before 3.12.00, whose password was
+the key, onto `TDARR_ADMIN_PASSWORD`, and `make smoke` fails the key signing
+in. It uses the FFmpeg its image carries, jellyfin-ffmpeg8 at 3.12.00: with
+`ffmpegVersion` set, the container would download and install another from
+GitHub at every start, as root. Its code editor, Monaco, which the plugin
+and flow pages open, comes from Tdarr itself: the VM builds its image
+(images/tdarr) with the release the page asks for, which upstream's would
+fetch from jsDelivr. `make smoke` checks that the page asks Tdarr for it.
+The `firstrun` step adds its libraries while it holds none
+(docs/02-install.md, section 4, step 9).
 
 **Bazarr** runs an image the VM builds as well (images/bazarr), which asks
 GitHub for its announcements, four times a day, where upstream's asks jsDelivr
@@ -467,7 +487,7 @@ rewrite carries the plugin's links from Authentik accounts to Jellyfin users
 with it, because the plugin replaces a provider's configuration whole.
 Browsers sign in through Authentik, and television and phone apps by Quick
 Connect, approved from a signed-in browser. Seerr signs in through Jellyfin,
-by the same Quick Connect.
+by the same Quick Connect (docs/records.md).
 
 **Single-sign-on accounts** appear in Jellyfin as `sso-<username>`: the
 Authentik username, prefixed. The gateway's Authentik adds the prefix to the

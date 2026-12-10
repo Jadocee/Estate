@@ -265,5 +265,104 @@ out="$(with_url 'https://ntfy.example/another')"
 expect "a new URL replaces the secret" test "$(base64 -d <<<"$(sed -n 's/.*secret name=path,value=//p' /etc/pve/priv/notifications.cfg)")" = another
 expect "... one target and one matcher still" test "$(grep -c '^webhook: selfhost-alert$\|^matcher: selfhost-alert-every$' /etc/pve/notifications.cfg)" -eq 2
 
+section "8. the card for the media VM"
+# The host the media VM's docs are written for, as sysfs shows it: a GTX
+# 1070 Ti and its HDMI audio behind a root port, in one IOMMU group, the
+# card the firmware booted on, nouveau holding both.
+F=/fake/sys P=/fake/proc
+fake_dev() {
+  local addr="$1" vendor="$2" device="$3" class="$4" group="$5" drv="$6" d
+  d="${F}/bus/pci/devices/${addr}"
+  mkdir -p "${d}" "${F}/kernel/iommu_groups/${group}/devices" "${F}/bus/pci/drivers/${drv}"
+  printf '0x%s\n' "${vendor}" >"${d}/vendor"
+  printf '0x%s\n' "${device}" >"${d}/device"
+  printf '0x%s\n' "${class}" >"${d}/class"
+  ln -sfn "${F}/kernel/iommu_groups/${group}" "${d}/iommu_group"
+  ln -sfn "${d}" "${F}/kernel/iommu_groups/${group}/devices/${addr}"
+  ln -sfn "${F}/bus/pci/drivers/${drv}" "${d}/driver"
+}
+bind_to() { local a; for a in 0000:01:00.0 0000:01:00.1; do ln -sfn "${F}/bus/pci/drivers/$1" "${F}/bus/pci/devices/${a}/driver"; done; }
+fake_dev 0000:00:03.1 1022 1453 060400 14 pcieport
+fake_dev 0000:01:00.0 10de 1b82 030000 14 nouveau
+fake_dev 0000:01:00.1 10de 10f0 040300 14 snd_hda_intel
+fake_dev 0000:02:00.0 1022 43b7 010601 15 ahci
+echo 1 >"${F}/bus/pci/devices/0000:01:00.0/boot_vga"
+mkdir -p "${P}" "${F}/bus/pci/drivers/vfio-pci"
+echo 'BOOT_IMAGE=/boot/vmlinuz-6.17.2-1-pve root=/dev/mapper/pve-root ro quiet' >"${P}/cmdline"
+printf 'cpu  1 2 3 4\nbtime %s\n' "$(( $(date +%s) - 3600 ))" >"${P}/stat"
+for c in update-initramfs update-grub proxmox-boot-tool; do
+  printf '#!/bin/sh\necho "%s $*" >>/tmp/boot-calls\n' "${c}" >"/usr/local/sbin/${c}"
+  chmod 0755 "/usr/local/sbin/${c}"
+done
+gpu_apply() { sed -e "s#^SYS=/sys\$#SYS=${F}#" -e "s#^PROC=/proc\$#PROC=${P}#" "${S}" | bash -s -- "$@" 2>&1; }
+VFIO=/etc/modprobe.d/selfhost-vfio.conf MODS=/etc/modules-load.d/selfhost-vfio.conf GRUBD=/etc/default/grub.d/selfhost-passthrough.cfg
+calls() { cat /tmp/boot-calls 2>/dev/null; }
+: >/tmp/boot-calls
+
+out="$(gpu_apply --gpu 1:0)"; rc=$?
+expect "an address lspci never prints: exit 1" test "${rc}" -eq 1
+expect "... saying so" has "${out}" "'1:0' is no PCI address"
+out="$(gpu_apply --gpu 02:00)"; rc=$?
+expect "the SATA controller's address: refused" has "${out}" "0000:02:00.0 is no display controller"
+mv "${F}/kernel/iommu_groups" "${F}/kernel/groups.off"
+mkdir "${F}/kernel/iommu_groups"
+out="$(gpu_apply --gpu 01:00)"; rc=$?
+rmdir "${F}/kernel/iommu_groups"
+mv "${F}/kernel/groups.off" "${F}/kernel/iommu_groups"
+expect "the IOMMU off in the firmware: exit 1" test "${rc}" -eq 1
+expect "... naming the firmware's settings" has "${out}" "turn on SVM and IOMMU (AMD)"
+expect "... and nothing changed" bash -c '[[ ! -e "$1" && ! -e "$2" && ! -s /tmp/boot-calls ]]' _ "${VFIO}" "${GRUBD}"
+fake_dev 0000:00:14.0 1022 149c 0c0330 14 xhci_hcd
+out="$(gpu_apply --gpu 01:00)"; rc=$?
+expect "a USB controller in the card's group: exit 1" test "${rc}" -eq 1
+expect "... naming it and the way out" has "${out}" "0000:00:14.0 shares the IOMMU group of 0000:01:00.0"
+expect "... and nothing changed" test ! -e "${VFIO}"
+rm -f "${F}/kernel/iommu_groups/14/devices/0000:00:14.0"
+
+out="$(gpu_apply --gpu 01:00.0)"; rc=$?
+expect "the card at 01:00.0: exit 0" test "${rc}" -eq 0
+expect "... both functions' IDs to vfio-pci, ahead of nouveau, nvidia and the sound driver" test "$(grep -v '^#' "${VFIO}" | paste -sd '|')" = \
+  "options vfio-pci ids=10de:1b82,10de:10f0|softdep nouveau pre: vfio-pci|softdep nvidia pre: vfio-pci|softdep nvidiafb pre: vfio-pci|softdep snd_hda_intel pre: vfio-pci|blacklist nouveau"
+expect "... vfio's modules at boot" test "$(grep -v '^#' "${MODS}" | paste -sd ' ')" = "vfio vfio_iommu_type1 vfio_pci"
+expect "... the IOMMU in passthrough mode, and the framebuffer left alone" grep -qxF 'GRUB_CMDLINE_LINUX_DEFAULT="${GRUB_CMDLINE_LINUX_DEFAULT} iommu=pt initcall_blacklist=sysfb_init"' "${GRUBD}"
+expect "... the initramfs and GRUB written again" test "$(calls | paste -sd '|')" = "update-initramfs -u -k all|update-grub "
+expect "... saying to reboot" has "${out}" "goes to vfio-pci from the host's next boot: reboot the host"
+expect "... and that the screen goes dark" has "${out}" "its screen goes dark as its kernel starts"
+: >/tmp/boot-calls
+out="$(gpu_apply --gpu 0000:01:00)"; rc=$?
+expect "again: nothing to change" has "${out}" "Nothing to change"
+expect "... nothing run again" test -z "$(calls)"
+
+out="$(gpu_apply --check)"; rc=$?
+expect "--check before the reboot: exit 1" test "${rc}" -eq 1
+expect "... the functions not vfio-pci's yet, as the file is newer than the boot" has "${out}" "the card is not yet vfio-pci's (0000:01:00.0 on nouveau, 0000:01:00.1 on snd_hda_intel): reboot the host"
+expect "... and the kernel without iommu=pt" has "${out}" "was not started with iommu=pt"
+bind_to vfio-pci
+echo 'BOOT_IMAGE=/boot/vmlinuz-6.17.2-1-pve root=/dev/mapper/pve-root ro quiet iommu=pt initcall_blacklist=sysfb_init' >"${P}/cmdline"
+printf 'cpu  1 2 3 4\nbtime %s\n' "$(( $(date +%s) + 60 ))" >"${P}/stat"
+out="$(gpu_apply --check)"; rc=$?
+expect "--check after it: exit 0" test "${rc}" -eq 0
+expect "... both functions vfio-pci's" has "${out}" "OK    the card's functions are vfio-pci's, for the media VM: 0000:01:00.0, 0000:01:00.1"
+out="$(gpu_apply --check --gpu 01:00)"; rc=$?
+expect "--check --gpu: the files as it writes them" test "${rc}" -eq 0
+bind_to nouveau
+out="$(gpu_apply --check)"; rc=$?
+expect "nouveau first after a later boot: exit 1" has "${out}" "a host driver claimed the card before vfio-pci"
+bind_to vfio-pci
+echo 'BOOT_IMAGE=/boot/vmlinuz-6.17.2-1-pve root=/dev/mapper/pve-root ro quiet iommu=pt' >"${P}/cmdline"
+out="$(gpu_apply --check)"; rc=$?
+expect "the framebuffer's option lost: exit 1" has "${out}" "was not started with initcall_blacklist=sysfb_init"
+
+rm -f "${GRUBD}"
+echo 'root=ZFS=rpool/ROOT/pve-1 boot=zfs' >/etc/kernel/cmdline
+echo 'ABCD-1234' >/etc/kernel/proxmox-boot-uuids
+: >/tmp/boot-calls
+out="$(gpu_apply --gpu 01:00)"; rc=$?
+expect "a host booted by proxmox-boot-tool: exit 0" test "${rc}" -eq 0
+expect "... the options added to /etc/kernel/cmdline" test "$(cat /etc/kernel/cmdline)" = "root=ZFS=rpool/ROOT/pve-1 boot=zfs iommu=pt initcall_blacklist=sysfb_init"
+expect "... refreshed by proxmox-boot-tool, not update-grub" test "$(calls)" = "proxmox-boot-tool refresh"
+expect "... and no GRUB file" test ! -e "${GRUBD}"
+rm -f /etc/kernel/cmdline /etc/kernel/proxmox-boot-uuids
+
 printf '\n%d passed, %d failed\n' "${passed}" "${failed}"
 (( failed == 0 ))

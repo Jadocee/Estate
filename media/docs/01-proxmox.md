@@ -27,17 +27,18 @@ its lack of integrated graphics sets how the card is handed over (section
 The gateway's `scripts/proxmox-vm.sh` creates the VM on the Proxmox host
 with these settings and installs Debian on it (the gateway's
 docs/08-proxmox.md, section 10). The web UI shows them under the VM's
-**Hardware** and **Options**. Sections 2 and 3 then add the data disk and the
-card by hand.
+**Hardware** and **Options**. With `--data-disk` and `--gpu` it attaches the
+library disk and the card as well, and setup's `storage` and `gpu` steps make
+each ready in the VM (sections 2 and 3).
 
 | Setting | Value | Why |
 |---|---|---|
-| Machine | `q35`, BIOS `OVMF (UEFI)`, with an EFI disk on `local-lvm` holding Secure Boot's keys | PCIe passthrough, section 3, needs both |
+| Machine | `q35`, BIOS `OVMF (UEFI)`, with an EFI disk on `local-lvm` holding Secure Boot's keys, or none with the card, which leaves Secure Boot off | PCIe passthrough, section 3, needs both. Secure Boot would refuse NVIDIA's driver until its key was enrolled at the VM's console by hand (docs/decisions.md) |
 | CPU | type `host`, 4 cores | FlareSolverr's Chromium and the transcoders use instructions the default `x86-64-v2-AES` model hides, AVX2 among them. 4 + 2 + 2 + 1 for the four LAN VMs, with the DMZ's, fit the host's 12 threads |
 | Memory | 6 GiB, all of it pinned once the card is passed through (section 3) | below |
 | OS disk | Debian 13's cloud image, grown to 64 GiB, SCSI controller VirtIO SCSI single, Discard, IO thread and SSD emulation on, on SSD storage | images (about 15 GB), `CONFIG_ROOT` and Jellyfin's metadata. The databases want low latency |
 | Network | VirtIO on `vmbr0`, the LAN bridge, VLAN Tag `1`, *Firewall* ticked | Proxmox filters the VM from outside it once section 6 gives it rules. Until then the tick passes everything. With no tag the VM's port joins every VLAN the bridge carries, the DMZ's included, and Proxmox's firewall checks a tagged frame's source MAC alone (the gateway's docs/08-proxmox.md, section 5) |
-| Options | Qemu Agent on. **Start at boot** left off by the script, and set by hand in the VM's Options once section 3's passthrough is proven (the host back from a reboot with the card on `vfio-pci`, `nvidia-smi` naming it in the VM and `make transcode` passing) | clean shutdowns from the host, and the VM's address shown in the web UI. This VM takes the card the host boots on: started by hand, a passthrough that misbehaves fails one start you are watching, not every boot of a host whose screen is dark |
+| Options | Qemu Agent on. **Start at boot** left off by the script, and set in the VM's Options, or by `qm set <vmid> --onboot 1`, once section 3's passthrough is proven (the host back from a reboot with the card on `vfio-pci`, `nvidia-smi` naming it in the VM and `make transcode` passing) | clean shutdowns from the host, and the VM's address shown in the web UI. This VM takes the card the host boots on: started by hand, a passthrough that misbehaves fails one start you are watching, not every boot of a host whose screen is dark |
 
 **Memory.** This VM gets 6 GiB, and once the card is passed through all of
 it is pinned for the card's use, so none of it goes back to the host while
@@ -68,11 +69,21 @@ The cheapest change in the whole system is the host's memory. 32 GB of DDR4,
 two 16 GB modules or two more 8 GB ones where the board has free slots,
 gives this VM 8 GiB and the personal VM 4 GiB, with room to spare.
 
-From the admin machine's checkout, in `gateway/`:
+From the admin machine's checkout, in `gateway/`, once the host's `--check`
+passes with the card handed over (section 3), and with the library disk's
+name found (section 2):
 
 ```bash
-ssh root@<the Proxmox host> bash -s -- media 192.168.0.22 <you> --dns 192.168.0.2 < scripts/proxmox-vm.sh
+ssh root@<the Proxmox host> bash -s -- media 192.168.0.22 <you> --dns 192.168.0.2 \
+  --gpu 01:00 --data-disk /dev/disk/by-id/ata-<model>_<serial> < scripts/proxmox-vm.sh
 ```
+
+Without `--gpu` the VM has no card, and Jellyfin transcodes on the CPU.
+Without `--data-disk` the library and the archives stay on the VM's own
+disk. Either is added later by hand (sections 2 and 3). The script attaches
+both once Debian's first boot is done, then starts the VM. Should it not
+start with the card, Debian is made all the same, and the script names the
+host's log that says why and the command that starts the VM without it.
 
 `<you>` is your own account, the operator. The script gives it your SSH keys
 and a password for sudo, and gives root a password that opens the VM's
@@ -137,26 +148,42 @@ ls -l /dev/disk/by-id/ | grep -v part   # ata-<model>_<serial> -> ../../sdb
 lsblk -f /dev/sdb                       # the name above. FSTYPE and LABEL: empty, or an old library?
 ```
 
-**2. Pass it to the VM.** The web UI has no field for a whole disk, so this
-step is a command, in the same Shell:
+**2. Pass it to the VM.** A new VM takes it with `--data-disk` and that name
+(section 1). The script takes a disk by its name under `/dev/disk/by-id`,
+never by `/dev/sdX`, which can change at boot. It refuses a partition, a disk
+the host has mounted, holds open or takes up at boot as an LVM, ZFS, RAID or
+swap member, and a disk another VM has. Once Debian's first boot is done it
+attaches the disk as `scsi1`, with an IO thread and `backup=0`, which keeps
+the multi-terabyte disk out of the host's weekly dump of the VM, as that
+copies its OS disk alone (section 4). An SSD gets `discard=on` and SSD
+emulation as well. An HDD has no TRIM, so neither buys anything there.
+
+An existing VM takes the disk by a command in the host's Shell, as the web UI
+has no field for a whole disk:
 
 ```bash
-# by-id, never /dev/sdX, which can change at boot
-qm set <vmid> --scsi1 /dev/disk/by-id/ata-<model>_<serial>,backup=0
+qm set <vmid> --scsi1 /dev/disk/by-id/ata-<model>_<serial>,backup=0,iothread=1
 ```
 
-`backup=0` keeps the multi-terabyte disk out of the host's weekly dump of
-the VM, which copies its OS disk alone (section 4). An HDD has no TRIM, so
-`discard=on` buys nothing here. Add it for an SSD.
+**3. In the VM, setup's `storage` step**, or `make storage` on its own,
+partitions and mounts it. `MEDIA_DISK` in `.env` names the disk. Left empty,
+it is the one `--data-disk` attached. A blank disk gets two ext4 partitions:
+`backup`, a fifth of the disk up to 200 GiB, for the nightly archives, and
+`media`, the rest, for the library. The library's filesystem has an inode
+per MiB rather than per 16 KiB, with none of it reserved for root, which
+leaves tens of GiB of a multi-terabyte disk to the library. Each is mounted
+by its label from `/etc/fstab`:
 
-**3. In the VM, the disk is `/dev/sdb`.** Give it two partitions: 200 GiB for
-the nightly archives, and the rest for the library. This erases the disk.
-
-```bash
-printf 'label: gpt\nsize=200GiB, name=backup\nname=media\n' | sfdisk /dev/sdb
-mkfs.ext4 -L backup /dev/sdb1
-mkfs.ext4 -L media /dev/sdb2
 ```
+LABEL=media   /srv/media/data ext4 defaults,noatime 0 2
+LABEL=backup  /srv/backup ext4 defaults,noatime 0 2
+```
+
+`DATA_ROOT=/srv/media/data` and `BACKUP_DEST=/srv/backup/media`, the
+defaults, are then both on the HDD, and the `host` step makes the trees on
+them. The step never mounts over files on the VM's own disk, which the mount
+would hide. With no disk attached and `MEDIA_DISK` empty, it says that both
+stay on the VM's own disk.
 
 They are two filesystems on purpose. The \*arrs mount `DATA_ROOT` whole, and
 an archive holds every app's keys, so the archives stay outside it. 200 GiB
@@ -164,23 +191,14 @@ leaves room for `BACKUP_KEEP`'s fourteen archives as Jellyfin's metadata
 grows. `df -h /srv/backup` shows how much is left.
 
 A disk that already holds a library worth keeping, on ext4 or XFS, needs no
-formatting. Label its filesystem `media` instead (`e2label`, or
-`xfs_admin -L`), give the archives room elsewhere and rearrange its tree as
-docs/05-operations.md describes. On NTFS or exFAT a library cannot serve:
-copy it off, format the disk and copy it back.
-
-**4. Mount both.**
-
-```bash
-cat >> /etc/fstab <<'EOF'
-LABEL=media  /srv/media/data ext4 defaults,noatime 0 2
-LABEL=backup /srv/backup     ext4 defaults,noatime 0 2
-EOF
-mkdir -p /srv/media/data /srv/backup && mount -a
-```
-
-`DATA_ROOT=/srv/media/data` and `BACKUP_DEST=/srv/backup/media`, the
-defaults, are then both on the HDD.
+formatting. Label its filesystem `media` (`e2label`, or `xfs_admin -L`), and
+the step mounts it as it is, with a filesystem labelled `backup` beside it if
+the disk has one. Without one, `BACKUP_DEST` stays on the VM's own disk. Then
+rearrange the library's tree as docs/05-operations.md describes. Any other
+disk that is not blank is refused untouched, with a list of what it holds. On
+NTFS or exFAT a library cannot serve: copy it off, start the disk blank and
+copy it back. Starting it blank erases it: `wipefs -a` on each of its
+partitions, then on the disk.
 
 The host still sees the physical disk, so it goes on watching its
 S.M.A.R.T. health in the same **Disks** list. Its notifications report a
@@ -214,11 +232,14 @@ containers never reach the LAN costs nothing. The account's IDs, `PUID` and
 ## 3. GPU passthrough
 
 Optional. Without a GPU, Jellyfin and Tdarr transcode on the CPU, which is
-fine for direct play and one or two software transcodes. With one, add the
-matching file to `COMPOSE_FILE` in `.env`, and not before, because a
-`devices:` entry for an absent device stops the container starting at all.
+fine for direct play and one or two software transcodes. With one, the
+firmware's settings are made by hand, and three scripts do the rest: the
+host's hands the card to `vfio-pci`, the VM builder attaches it to the VM
+and setup's `gpu` step installs its driver there. Each changes only what
+differs from what it leaves, and each refuses, with nothing changed, what
+would leave the card half given.
 
-First, the host's firmware, in its setup screen as the PC starts (Del or F2
+**1. The host's firmware**, in its setup screen as the PC starts (Del or F2
 on most boards). The names vary by board and firmware version. These are the
 usual ones on an AMD board such as this host's:
 
@@ -231,44 +252,103 @@ usual ones on an AMD board such as this host's:
 - **Restore on AC Power Loss** set to Power On, so the host comes back after
   a power cut.
 - The card in the top x16 slot, the one wired to the CPU, where it normally
-  gets an IOMMU group of its own: check it as the NVIDIA steps below do
-  before passing it through.
+  gets an IOMMU group of its own.
 
-Both vendors need IOMMU on the host first, set in the node's Shell:
+**2. The host.** From the admin machine's checkout, in `gateway/`, find the
+card's address, hand the card over, reboot the host and check it:
 
 ```bash
-# GRUB: add to GRUB_CMDLINE_LINUX_DEFAULT in /etc/default/grub
-#   iommu=pt          (the IOMMU itself is on by default: on AMD, and on Intel from kernel 6.8)
-update-grub
-# systemd-boot (ZFS root, Secure Boot off): add the same to /etc/kernel/cmdline, then
-proxmox-boot-tool refresh
-
-printf 'vfio\nvfio_iommu_type1\nvfio_pci\n' > /etc/modules-load.d/vfio.conf
-update-initramfs -u -k all
-reboot
-dmesg | grep -e DMAR -e IOMMU -e AMD-Vi   # "IOMMU enabled", and on AMD "AMD-Vi: Interrupt remapping enabled"
+ssh root@<the Proxmox host> lspci -nn | grep -iE 'vga|3d|display'
+#   01:00.0 VGA compatible controller [0300]: ... GP104 [GeForce GTX 1070 Ti] [10de:1b82]
+ssh root@<the Proxmox host> bash -s -- --gpu 01:00 < scripts/proxmox-host.sh
+ssh root@<the Proxmox host> reboot
+ssh root@<the Proxmox host> bash -s -- --check < scripts/proxmox-host.sh
 ```
 
-This host's root is `ext4`, not ZFS, so it boots with GRUB.
+The address, `01:00` here, is the board's: on this host's AMD board it may
+well be another. `--gpu` takes the one `lspci` prints at the start of the
+card's line, without its `.0`, for all of the card's functions.
+
+`--gpu` hands each function, the GPU and its HDMI audio, to `vfio-pci` at
+every boot from the next, so that no host driver claims either. It writes
+their IDs to `/etc/modprobe.d/selfhost-vfio.conf`, ahead of each driver that
+would take one, with `nouveau` blacklisted for NVIDIA's card. It loads
+vfio's modules from `/etc/modules-load.d/selfhost-vfio.conf` and puts the
+IOMMU in passthrough mode, `iommu=pt`. With GRUB, which this host boots with
+as its root is `ext4`, the kernel's options go in
+`/etc/default/grub.d/selfhost-passthrough.cfg`. With systemd-boot they go in
+`/etc/kernel/cmdline`. It refuses while the IOMMU is off, and it refuses a
+card that shares its IOMMU group with another device, as Proxmox passes a
+group whole: move the card to another slot rather than pass that device too.
+After the reboot, `--check` says whether each function is `vfio-pci`'s and
+whether the kernel started with each option. A later run without `--gpu`
+leaves the card as it was handed over.
+
+**This host boots on the card.** The Ryzen 5 2600 has no integrated graphics,
+so the GTX 1070 Ti is the host's own display as well. The firmware's
+framebuffer on it keeps part of the card's memory, and the host's `dmesg` then
+shows `BAR 1: can't reserve` when the VM starts, and the card fails in the
+VM. So the kernel must leave that framebuffer alone, and `--gpu` adds
+`initcall_blacklist=sysfb_init` to the kernel's options whenever the host
+booted on the card it is given. From then on the host's screen goes dark as
+its kernel starts, and stays dark while the card is `vfio-pci`'s: the host is
+reached through its web UI and SSH, from `ADMIN_SUBNET` (the gateway's
+docs/08-proxmox.md, section 8). If neither answers, bring the screen back
+for one boot by hand. The firmware still drives the card until the kernel
+starts, so the GRUB menu shows (Esc as the host starts, if it does not):
+press `e` on the first entry, delete `initcall_blacklist=sysfb_init` from the
+line that begins `linux`, and press Ctrl-X. That boot has a console and no
+working passthrough. Mend what kept the network away, then reboot as normal.
+This is why the VM's **Start at boot** stays off until passthrough is proven
+(section 1).
+
+**3. The VM.** `scripts/proxmox-vm.sh media ... --gpu 01:00` (section 1)
+makes the VM with the card. It refuses the card while any of its functions
+is not yet `vfio-pci`'s, or while another VM has it. Debian's first boot runs
+without the card and blacklists `nouveau`, the kernel's own driver for
+NVIDIA's cards, so that it never takes the card ahead of NVIDIA's driver.
+The script then attaches the card as `hostpci0`, with all its functions and
+PCI-Express, and starts the VM. Ballooning is off for this VM, card or none:
+passthrough pins all of the VM's memory for the card's DMA, so a balloon
+could never give any back, and the host needs the VM's whole memory free to
+start it. Primary GPU stays off: the card transcodes, and the VM keeps its
+own console.
+
+With the card, the VM is made with Secure Boot off, as its EFI disk holds no
+keys. With Secure Boot on, the kernel would refuse NVIDIA's module until the
+key DKMS signs it with was enrolled at the VM's console by hand
+(docs/decisions.md).
+
+An existing VM takes the card by hand once the host's `--check` passes: the
+VM's **Hardware > Add > PCI Device**, *Raw Device* `0000:01:00.0`, the GP104
+[GeForce GTX 1070 Ti], with **All Functions** ticked and **Primary GPU** left
+unticked, and under *Advanced*, **PCI-Express**. Then **Hardware > Memory**:
+under *Advanced*, untick **Ballooning Device**. The same in the host's Shell:
+
+```bash
+qm set <vmid> --hostpci0 0000:01:00,pcie=1 --balloon 0
+```
+
+**4. In the VM, setup's `gpu` step**, or `make gpu` on its own. `GPU` in
+`.env` names the card's maker: `nvidia`, `intel`, `amd` or `none`. Left
+empty, as `.env.example` leaves it, the step takes the maker of the card it
+finds on the VM's bus and writes it there. Once the card is proven, it names
+the maker's file in `COMPOSE_FILE`, `compose.gpu-nvidia.yaml` or
+`compose.gpu-intel.yaml`, and not before, because a `devices:` entry for an
+absent device stops the container starting at all. With no card it says that
+Jellyfin transcodes on the CPU, and takes any GPU file out. `GPU=none` leaves
+a card unused. `make smoke` runs the step's own check daily.
 
 ### Intel iGPU (Quick Sync)
 
-Pass the whole iGPU to the VM. The host then has no console on it. In the
-web UI: the VM's **Hardware > Add > PCI Device**, *Raw Device* `0000:00:02.0`,
-and under *Advanced*, **PCI-Express**. The same in the Shell:
-
-```bash
-qm set <vmid> --hostpci0 0000:00:02.0,pcie=1
-```
-
-In the VM, `ls /dev/dri` should show `renderD128`. The containers carry their
-own media drivers. The VM's kernel needs the GPU firmware for low-power
-encoding (`apt install firmware-intel-graphics`, from the `non-free-firmware`
-component). Then:
-
-```
-COMPOSE_FILE=compose.yaml:compose.gpu-intel.yaml
-```
+Pass the whole iGPU to the VM, `--gpu 00:02` to both scripts. The host then
+has no console on it. In the VM the `gpu` step adds `non-free-firmware` to
+Debian's sources and installs `firmware-intel-graphics`, the GPU firmware for
+low-power encoding, then looks for the render node, `/dev/dri/renderD128`.
+The kernel loads the firmware at boot, so a first run may ask for a reboot
+and `make gpu` again. The containers carry their own media drivers. An AMD
+card takes the same path, with `firmware-amd-graphics` and the same file,
+`compose.gpu-intel.yaml`, which hands the containers the render node.
 
 Sharing the iGPU between host and guests instead, through SR-IOV virtual
 functions on 12th-generation and later parts, needs an out-of-tree kernel
@@ -281,139 +361,61 @@ Written for the GTX 1070 Ti, a Pascal (GP104) card. Another NVIDIA card
 differs in its PCI IDs, its driver branch and the codecs it does, and the
 steps are otherwise the same.
 
-**On the Proxmox host**, in the node's Shell, bind both of the card's
-functions, the GPU and its HDMI audio, to `vfio-pci`, so that no host driver
-claims either:
+**The driver.** Debian 13 packages NVIDIA's 550 driver, which supports
+Pascal, and the `gpu` step takes it from Debian and from nowhere else. The
+580 branch is the last to support Pascal, and NVIDIA's own CUDA repository
+for Debian 13 carries only 590 and later: its driver would not know the
+card, and one has been reported to leave a GTX 1070 Ti's machine unable to
+boot. The VM stays on trixie's own kernel as well, since DKMS must build the
+module for every kernel installed, and the 550 module does not build against
+the newer kernels in trixie-backports.
 
-```bash
-lspci -nn | grep -i nvidia
-#   01:00.0 VGA compatible controller [0300]: ... GP104 [GeForce GTX 1070 Ti] [10de:1b82]
-#   01:00.1 Audio device [0403]: ... GP104 High Definition Audio Controller [10de:10f0]
-ls /sys/bus/pci/devices/0000:01:00.0/iommu_group/devices   # these two, and at most a PCIe bridge
-echo 'options vfio-pci ids=10de:1b82,10de:10f0' > /etc/modprobe.d/vfio.conf
-echo 'softdep snd_hda_intel pre: vfio-pci' >> /etc/modprobe.d/vfio.conf
-printf 'blacklist nouveau\nblacklist nvidia\n' > /etc/modprobe.d/blacklist-gpu.conf
-update-initramfs -u -k all && reboot
-lspci -nnk -s 01:00 | grep 'in use'                         # vfio-pci, twice
-```
-
-The address, `01:00` here, is the board's: on this host's AMD board it may
-well be another, and every command here and below takes the one `lspci`
-prints at the start of the card's line.
-
-Another device in the card's IOMMU group would have to go to the VM with it:
-move the card to another slot rather than pass that device too.
-
-**This host boots on the card.** The Ryzen 5 2600 has no integrated graphics,
-so the GTX 1070 Ti is the host's own display as well. The firmware's
-framebuffer on it keeps part of the card's memory, and the host's `dmesg` then
-shows `BAR 1: can't reserve` when the VM starts, and the card fails in the
-VM. So the kernel must leave that framebuffer alone: on this host the line in
-`/etc/default/grub` reads, in full,
-
-```
-GRUB_CMDLINE_LINUX_DEFAULT="quiet iommu=pt initcall_blacklist=sysfb_init"
-```
-
-then `update-grub` and a reboot. From then on the host's screen goes dark as
-its kernel starts, and stays dark while the card is `vfio-pci`'s: the host is
-reached through its web UI and SSH, from `ADMIN_SUBNET` (the gateway's
-docs/08-proxmox.md, section 8). If neither answers, bring the screen back
-for one boot by hand. The firmware still drives the card until the kernel
-starts, so the GRUB menu shows (Esc as the host starts, if it does not):
-press `e` on the first entry, delete `initcall_blacklist=sysfb_init` from the
-line that begins `linux`, and press Ctrl-X. That boot has a console and no
-working passthrough. Mend what kept the network away, then reboot as normal.
-This is why the VM's **Start at boot** stays off until passthrough is proven
-(section 1).
-
-Pass the card to the VM with ballooning off. Passthrough pins all of the VM's
-memory for the card's DMA, so a balloon could never give any back, and the
-host needs the VM's whole memory free to start it. Leave Primary GPU off: the
-card transcodes, and the VM keeps its own console. In the web UI:
-
-1. The VM's **Hardware > Memory**: under *Advanced*, untick **Ballooning
-   Device**.
-2. **Hardware > Add > PCI Device**: *Raw Device* `0000:01:00.0`, the GP104
-   [GeForce GTX 1070 Ti], with **All Functions** ticked and **Primary GPU**
-   left unticked. Under *Advanced*, tick **PCI-Express**.
-
-The same in the Shell:
-
-```bash
-qm set <vmid> --hostpci0 0000:01:00,pcie=1 --balloon 0
-```
-
-**In the VM, the driver.** Debian 13 packages NVIDIA's 550 driver, which
-supports Pascal. Take it from Debian and from nowhere else. The 580 branch is
-the last to support Pascal, and NVIDIA's own CUDA repository for Debian 13
-carries only 590 and later: its driver would not know the card, and one has
-been reported to leave a GTX 1070 Ti's machine unable to boot. Stay on
-trixie's own kernel as well, since DKMS must build the module for every
-kernel installed, and the 550 module does not build against the newer
-kernels in trixie-backports.
-
-Add `contrib non-free` to the components of the VM's Debian sources
-(`Components:` in `/etc/apt/sources.list.d/debian.sources`, or each line of
-`/etc/apt/sources.list`), then:
-
-```bash
-apt update
-apt install linux-headers-amd64
-apt install nvidia-kernel-dkms nvidia-driver firmware-misc-nonfree \
-  nvidia-smi libcuda1 libnvcuvid1 libnvidia-encode1
-```
-
-The last four are what the container toolkit hands Jellyfin: `nvidia-smi`,
-CUDA, NVDEC and NVENC. They are named so that each is installed whatever the
-driver's package recommends.
-
-With Secure Boot on, which Proxmox's OVMF does when the EFI disk pre-enrols
-keys, the kernel refuses a module it cannot verify. DKMS signs the module
-with a key of its own, and the firmware must be told to trust that key:
-
-```bash
-mokutil --sb-state                          # "SecureBoot enabled": enrol DKMS's key
-mokutil --import /var/lib/dkms/mok.pub      # choose a one-time password
-reboot                                      # on the VM's console: Enroll MOK, Continue, Yes, the password
-```
-
-Then `nvidia-smi` names the card:
+The step adds `contrib`, `non-free` and `non-free-firmware` to Debian's
+sources for trixie, keeping each file it changes in
+`/var/backups/selfhost-apt` first. It installs the kernel's headers and the
+driver without a desktop's packages: `nvidia-kernel-dkms`, `nvidia-smi`,
+`libcuda1`, `libnvcuvid1`, `libnvidia-encode1` and `nvidia-persistenced`.
+The libraries are what the container toolkit hands Jellyfin: CUDA, NVDEC and
+NVENC. DKMS builds the module for each kernel installed, and the step loads
+it and has `nvidia-smi` name the card:
 
 ```bash
 nvidia-smi --query-gpu=name,driver_version --format=csv,noheader
 # NVIDIA GeForce GTX 1070 Ti, 550.163.01
 ```
 
-**In the VM, the NVIDIA Container Toolkit**, from NVIDIA's repository for it.
-That repository carries the toolkit and no drivers:
+On a VM given the card by hand, `nouveau` may hold it already. The driver's
+package keeps `nouveau` off from the next boot, so the step says to reboot
+the VM and run `make gpu` again.
 
-```bash
-apt install curl gpg
-curl -fsSL https://nvidia.github.io/libnvidia-container/gpgkey \
-  | gpg --dearmor -o /usr/share/keyrings/nvidia-container-toolkit-keyring.gpg
-curl -fsSL https://nvidia.github.io/libnvidia-container/stable/deb/nvidia-container-toolkit.list \
-  | sed 's#deb https://#deb [signed-by=/usr/share/keyrings/nvidia-container-toolkit-keyring.gpg] https://#g' \
-  > /etc/apt/sources.list.d/nvidia-container-toolkit.list
-apt update && apt install nvidia-container-toolkit
+**Secure Boot.** A VM made with the card has it off. On one with it on, the
+kernel refuses a module it cannot verify. DKMS signs the module with a key of
+its own, `/var/lib/dkms/mok.pub`, and the firmware must be told to trust that
+key. The step queues it with `mokutil`, prints a one-time password and stops.
+Open the VM's **Console** in Proxmox and reboot the VM from there. At the
+blue MOK management screen: Enroll MOK, Continue, Yes, the password, then
+Reboot. Then `make gpu` again.
+
+**The container toolkit**, from NVIDIA's repository for it, which carries the
+toolkit and no drivers. The step writes that repository's source with the key
+the estate keeps, `tools/apt-keys/nvidia.asc`, installs
+`nvidia-container-toolkit-base` at `tools/host-packages.txt`'s pin and holds
+it there. Renovate proposes each newer release of it. Podman reaches the card
+through CDI, so `nvidia-ctk runtime configure`, which is for Docker's engine,
+is not run. The toolkit's own `nvidia-cdi-refresh` writes the card's spec,
+`/var/run/cdi/nvidia.yaml`, at each boot and after each driver upgrade. The
+step enables it and runs it once. Jellyfin's unit names the device from that
+spec, `nvidia.com/gpu=all`, and starts after it is written.
+
+**Jellyfin.** Once the step has named `compose.gpu-nvidia.yaml` in
+`COMPOSE_FILE`, these two lists in `.env` are what the GTX 1070 Ti does, and
+`.env.example` ships them:
+
 ```
-
-Skip `nvidia-ctk runtime configure`, which is for Docker's engine. Podman
-reaches the card through CDI: whenever `COMPOSE_FILE` names
-`compose.gpu-nvidia.yaml`, the host step has `nvidia-ctk cdi generate` write
-`/etc/cdi/nvidia.yaml`, the card's spec, and Jellyfin's unit names the
-device from it, `nvidia.com/gpu=all`. The spec lists the driver's own files,
-so after a driver upgrade `make reload` writes it again.
-
-**Jellyfin.** In `.env`:
-
-```
-COMPOSE_FILE=compose.yaml:compose.gpu-nvidia.yaml
 JELLYFIN_HW_DECODE=h264,hevc,hevc-10bit,mpeg2video,mpeg4,vc1,vp8,vp9,vp9-10bit
 JELLYFIN_HW_ENCODE=h264,hevc
 ```
 
-The two lists are what the GTX 1070 Ti does, and `.env.example` ships them.
 Setup's `transcode` step, or `make transcode` later, proves each one on the
 card before Jellyfin is told of it. It runs Jellyfin's own FFmpeg inside its
 container, as its account, the way Jellyfin 12.4 does. A codec passes only if
@@ -450,11 +452,12 @@ GPU workers. A Dispatcharr stream profile whose FFmpeg arguments use
 
 | What you see | What it means |
 |---|---|
-| host `dmesg`: `BAR 1: can't reserve` | the host booted on the card: `initcall_blacklist=sysfb_init`, above |
-| `nvidia-smi` in the VM: `couldn't communicate with the NVIDIA driver` | the module is not loaded: `mokutil --sb-state`, then `dkms status` for the running kernel |
-| Jellyfin's unit fails: `setting up CDI devices: unresolvable CDI devices nvidia.com/gpu=all` | `/etc/cdi/nvidia.yaml` is missing: `make reload`, whose host step writes it |
+| host `dmesg`: `BAR 1: can't reserve` | the host booted on the card without `initcall_blacklist=sysfb_init`: the host's `--check` says so, and `--gpu` adds it |
+| `proxmox-vm.sh`: `did not start with the card` | the host's `journalctl -k -b \| grep -i vfio` says why. `qm set <vmid> --delete hostpci0` starts the VM without it meanwhile |
+| `nvidia-smi` in the VM: `couldn't communicate with the NVIDIA driver` | the module is not loaded: `make gpu` says why, from Secure Boot's key to a module built for another kernel |
+| Jellyfin's unit fails: `setting up CDI devices: unresolvable CDI devices nvidia.com/gpu=all` | `/var/run/cdi/nvidia.yaml` is missing: `make gpu` runs `nvidia-cdi-refresh` again, and `journalctl -u nvidia-cdi-refresh` says why it failed |
 | `make transcode`: `nvidia-smi is not in the container` | Jellyfin's unit was rendered without the card: `make up` renders it from `COMPOSE_FILE` again and restarts it |
-| `make transcode`: `Cannot load libnvidia-encode.so.1`, or `libnvcuvid.so.1` | the VM lacks that library: `apt install libnvidia-encode1 libnvcuvid1` |
+| `make transcode`: `Cannot load libnvidia-encode.so.1`, or `libnvcuvid.so.1` | the VM lacks that library: `make gpu` installs it |
 | `make transcode`: `the card refused it` | the card cannot decode that codec: take it out of `JELLYFIN_HW_DECODE` |
 | `make transcode`: `NVDEC was not tried on` | FFmpeg could not make that codec's sample, so the card was never asked: run it again, and if it still fails, take the codec out of `JELLYFIN_HW_DECODE` for the CPU to decode |
 
@@ -527,9 +530,10 @@ section 12, "After a lost SSD", then the newest archive over it, as step 4
 below restores it, for the nights since the dump. Without a dump:
 
 1. Reinstall Proxmox VE on the new SSD (the gateway's docs/08-proxmox.md).
-2. Create this VM again (section 1) and pass the HDD to it: section 2a,
-   steps 1 and 2. **Skip step 3**, which would erase the archives and the
-   library. Then mount both (step 4).
+2. Create this VM again (section 1), giving it the HDD with `--data-disk`.
+   Setup's `storage` step, in step 3, finds its filesystems labelled `media`
+   and `backup` and mounts them as they are: it partitions a blank disk
+   alone, so neither the archives nor the library is erased.
 3. Install the stack with a copy of your saved `.env`, the archive's
    `env.age` decrypted or your own (docs/02-install.md, section 3). The
    empty Jellyfin, autobrr and Homarr refuse the keys it holds, so the

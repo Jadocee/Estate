@@ -102,8 +102,9 @@ has no integrated graphics, so that card is also the only display the host has.
 The firmware, the boot menu and the installer draw on it. Once the media VM
 holds it, the host's own screen stays dark from the moment the kernel starts.
 From then on the web UI, and SSH from `${ADMIN_SUBNET}`, are the host's console.
-The media VM's docs/01-proxmox.md §3 sets this up, and says how to get the
-screen back for one boot. Every guest fits into the 16 GB as §10 sets out.
+`scripts/proxmox-host.sh --gpu` sets this up (§6), and the media VM's
+docs/01-proxmox.md §3 says how to get the screen back for one boot. Every guest
+fits into the 16 GB as §10 sets out.
 
 **The host's firmware (BIOS or UEFI setup).** The names below are AMD's on
 AM4 boards. Where each sits, and its exact label, varies by maker:
@@ -114,7 +115,8 @@ AM4 boards. Where each sits, and its exact label, varies by maker:
 - **Above 4G Decoding on**, where offered: a passed-through card's memory is
   mapped there.
 - **The card in the top full-length slot**, the one wired to the CPU, where it
-  normally has an IOMMU group of its own (media/docs/01-proxmox.md §3 checks).
+  normally has an IOMMU group of its own, which `scripts/proxmox-host.sh
+  --gpu` checks (§6).
 - **Restore on AC Power Loss: Power On.** The host then comes back after a
   power cut by itself, and so does every VM set to start at boot.
 - **UEFI boot, with CSM off.** The host then boots the way
@@ -314,6 +316,14 @@ compares alone, exiting 1 on any difference. It:
    `ssh root@`. It writes the policy only while root's `authorized_keys`
    holds a key the policy takes, and takes it back if `sshd -t` refuses it.
    Forwarding is left as Debian has it and no group is named.
+6. With `--gpu <address>`, the card's address as `lspci` prints it (`01:00`
+   for all of its functions), hands the media VM's card to `vfio-pci` from
+   the next boot: its IDs ahead of each host driver, vfio's modules and
+   `iommu=pt` on the kernel's command line, with
+   `initcall_blacklist=sysfb_init` beside it when the host boots on the
+   card. It refuses, with nothing changed, while the IOMMU is off or another
+   device shares the card's IOMMU group. A run without `--gpu` leaves a card
+   handed over before as it is (media/docs/01-proxmox.md §3).
 
 It ends by printing the host keys as a `known_hosts` file takes them. Log in
 afresh from another terminal before closing this one, as a reload spares the
@@ -322,7 +332,9 @@ way in if the key is lost. `tests/proxmox-host.sh` runs the script in a
 container dressed as a fresh Proxmox VE 9 host (records.md).
 
 `--check` also notes, without failing, the upgrades that wait and a kernel
-installed but not yet booted.
+installed but not yet booted. With a card handed over, it fails one whose
+functions are not yet `vfio-pci`'s, or a kernel started without the options
+`--gpu` wrote: reboot the host after `--gpu`, then check.
 
 Then, under **Updates**:
 
@@ -519,6 +531,13 @@ name but `root` and `debian`. The options:
   `local-lvm`.
 - `--convert` gives the apps VM its `convert` profile's memory, and `--omada`
   its `omada` profile's.
+- `--gpu <address>` gives the media VM the card `proxmox-host.sh --gpu` handed
+  to `vfio-pci` (§6). It refuses the card while any of its functions is not
+  yet `vfio-pci`'s, or while another VM has it.
+- `--data-disk /dev/disk/by-id/<disk>` gives the media VM its library disk,
+  whole, by a name that stays the same from boot to boot. It refuses a
+  partition, a disk the host has mounted, holds open or takes up at boot as
+  an LVM, ZFS, RAID or swap member, and a disk another VM has.
 
 It:
 
@@ -530,19 +549,26 @@ It:
 3. Creates the VM with its own docs/01-proxmox.md §1 settings: that image as
    its OS disk, grown to its size, an EFI disk with Microsoft's keys enrolled,
    so that Secure Boot is on as the wizard would set it, and a cloud-init
-   drive.
+   drive. With `--gpu` the EFI disk holds no keys, and Secure Boot is off, as
+   it would refuse NVIDIA's driver until its key was enrolled at the VM's
+   console by hand (media/docs/decisions.md).
 4. Writes cloud-init's files as snippets: the address (§1), the host's name and
    time zone, the operator in group `sudo` with the keys, a random password
    for the operator and another for root, no password logins over SSH, an
    upgrade of everything with OpenSSH from trixie-backports, pinned as
    `../tools/host-packages.sh` pins it, and what `make setup` needs to start:
-   `qemu-guest-agent`, `sudo`, `git`, `make` and `ca-certificates`.
+   `qemu-guest-agent`, `sudo`, `git`, `make` and `ca-certificates`. With
+   `--gpu`, the first boot also keeps `nouveau` off the card from the next.
 5. Starts the VM and waits up to 20 minutes for that first boot, reading
    cloud-init's status through the guest agent.
 6. Checks the guest through the agent: the operator in `sudo`, each package
    installed, OpenSSH at 10.6 or later, and the address and route on `ens18`.
 7. Turns cloud-init off for good, shuts the VM down, removes the cloud-init
-   drive and the snippets, sets **Start at boot** and starts the VM again.
+   drive and the snippets, sets **Start at boot**, attaches the media VM's
+   library disk as `scsi1` and its card as `hostpci0`, and starts the VM
+   again. Should it not start with the card, Debian is made all the same,
+   and the script names the host's log that says why and the command that
+   starts the VM without it.
 
 It ends by printing the VM's host keys as `known_hosts` takes them, then two
 passwords, shown this once: the operator's, which sudo asks for, and root's,
@@ -553,12 +579,15 @@ the repository and follow the VM's docs/02-install.md. Once it runs, its
 `/etc/pve/firewall/<vmid>.fw`, which needs §8 here. What the gateway expects of
 each VM is in docs/04-services.md.
 
-**The media VM** takes three steps by hand after the script, from
-media/docs/01-proxmox.md: the data disk of its §2, the GTX 1070 Ti of its §3,
-and **Options > Start at boot**, which the script leaves off for it alone. Set
-it only once the card has been passed through and the host has come back from
-a reboot with it. Set to start sooner, a VM that hangs the host as it takes the
-card hangs it at every boot.
+**The media VM** is made with `--gpu` and `--data-disk` once
+`proxmox-host.sh --check` passes with the card handed over (§6), and its
+setup's `storage` and `gpu` steps make the disk and the card ready inside it
+(media/docs/01-proxmox.md §2 and §3). One step stays by hand: **Options >
+Start at boot**, which the script leaves off for this VM alone, or
+`qm set <vmid> --onboot 1`. Set it only once the host has come back from a
+reboot with the card on `vfio-pci`, `nvidia-smi` names the card in the VM
+and `make transcode` passes there. Set to start sooner, a VM that hangs the
+host as it takes the card hangs it at every boot.
 
 **When the first boot fails**, the script stops and leaves the VM as it is, to
 look into from its Console, and prints how to remove it. A first boot that
@@ -697,10 +726,10 @@ VM's `docs/records.md`: that is the number a lost SSD will cost.
    `management` set among them.
 2. Add the `vmbackup` storage again, as above: the same NAS share, or the
    same USB disk, with **Is Mountpoint**.
-3. Before the media VM, set up the host's half of its passthrough from
-   media/docs/01-proxmox.md §3: the IOMMU, `vfio-pci` for both of the card's
-   functions and `initcall_blacklist=sysfb_init`, then a reboot. Its dump keeps
-   `hostpci0`, which would fail on a host that does not yet give the card up.
+3. Before the media VM, hand the card to `vfio-pci` again:
+   `proxmox-host.sh --gpu 01:00` (§6), a reboot, then `--check`. Its dump
+   keeps `hostpci0`, which would fail on a host that does not yet give the
+   card up.
 4. Restore each VM to its own ID, from its newest dump:
 
    ```bash
@@ -709,8 +738,11 @@ VM's `docs/records.md`: that is the number a lost SSD will cost.
 
    Without `--unique` each keeps its MAC, which the router's reservation
    names, and its firewall file comes back with it.
-5. The media VM's library: its `scsi1` line came back commented out, so pass the
-   HDD to it again (media/docs/01-proxmox.md §2a, step 2), then start it.
+5. The media VM's library: its `scsi1` line came back commented out, so pass
+   the HDD to it again with `qm set <vmid> --scsi1
+   /dev/disk/by-id/<disk>,backup=0,iothread=1` (media/docs/01-proxmox.md
+   §2a, step 2), then start it. Its `fstab` already mounts both of the
+   disk's filesystems by label.
 6. Start the others. On each VM, restore its newest nightly archive over the
    dump, for the nights since it was taken, then run `sudo make smoke`. Each
    VM's docs/01-proxmox.md says where its archive is and how to restore it (§4

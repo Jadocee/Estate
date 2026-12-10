@@ -21,7 +21,7 @@
   // for an Action's, typed by the first two package rules. The action is
   // written in lower case and the line left as it is, since Renovate would
   // otherwise lower all of it, a name's capitals too (compileCommitMessage,
-  // lib/workers/repository/updates/generate.ts at 45.24.5). The scope is not
+  // lib/workers/repository/updates/generate.ts at 45.25.0). The scope is not
   // a directory: a branch takes its scope from whichever move sorts first by
   // its place in its own file (generateBranchConfig, in the same file), so a
   // pin two directories share, AdGuard's or Postgres's, would carry either
@@ -50,12 +50,15 @@
   // Each image built here is named for the release it builds from. Every
   // validate.sh holds the two together, and this moves the name with the pin.
   // docs/facts.md and the image scan's list, renovate/estate-images.txt, are
-  // generated from the files, and CI fails either stale.
+  // generated from the files, and CI fails either stale. Renovate's image
+  // carries no Python, so each task installs it first, as the image installs
+  // any tool a run needs (binarySource "install", Renovate's default).
   postUpgradeTasks: {
     commands: [
       "python3 tools/estate.py sync-local-tags",
       "python3 tools/estate.py facts --write",
     ],
+    installTools: { python: {} },
     fileFilters: [
       "**/stacks/*.yaml",
       "docs/facts.md",
@@ -77,10 +80,10 @@
 
   customManagers: [
     {
-      // The CrowdSec plugin Traefik fetches at start, a Go module, not an image.
+      // The CrowdSec plugin Traefik's image carries, a Go module, not an image.
       customType: "regex",
-      managerFilePatterns: ["/^gateway/config/templates/traefik/traefik\\.yaml\\.tmpl$/"],
-      matchStrings: ["moduleName: (?<depName>github\\.com/maxlerebourg/crowdsec-bouncer-traefik-plugin)\\s+version: (?<currentValue>v\\S+)"],
+      managerFilePatterns: ["/^gateway/images/traefik/Dockerfile$/"],
+      matchStrings: ["ARG PLUGIN_VERSION=(?<currentValue>v\\S+)\\nADD \\S+ https://plugins\\.traefik\\.io/public/download/(?<depName>github\\.com/maxlerebourg/crowdsec-bouncer-traefik-plugin)/"],
       datasourceTemplate: "go",
     },
     {
@@ -93,6 +96,18 @@
       datasourceTemplate: "deb",
       versioningTemplate: "deb",
       registryUrlTemplate: "https://packagecloud.io/crowdsec/crowdsec/any?suite=any&components=main&binaryArch=arm64",
+    },
+    {
+      // NVIDIA's container toolkit on the media VM, from NVIDIA's flat
+      // repository, which the deb datasource cannot read: its releases on
+      // GitHub stand in, and the package's own revision, -1, stays.
+      customType: "regex",
+      managerFilePatterns: ["/^tools/host-packages\\.txt$/"],
+      matchStrings: ["\\nnvidia[ \\t]+(?<depName>[a-z0-9.+-]+)[ \\t]+=(?<currentValue>\\d+\\.\\d+\\.\\d+)-1[ \\t]"],
+      datasourceTemplate: "github-releases",
+      packageNameTemplate: "NVIDIA/nvidia-container-toolkit",
+      extractVersionTemplate: "^v(?<version>\\d+\\.\\d+\\.\\d+)$",
+      versioningTemplate: "semver",
     },
     {
       // The commands the hosts build from a Go module's source:
@@ -135,7 +150,7 @@
     // Not here: Chromium's floor in media/images/flaresolverr/Dockerfile,
     // nor Debian's floors in tools/host-packages.txt. Debian's security
     // archive publishes Packages.xz alone, and the deb datasource asks for
-    // Packages.gz (lib/modules/datasource/deb/packages.ts at 45.24.5), so
+    // Packages.gz (lib/modules/datasource/deb/packages.ts at 45.25.0), so
     // the media VM's check-tags.sh reports the first, and tools/estate.py
     // floors, on the dashboard, the rest.
   ],
@@ -187,6 +202,12 @@
       prBodyNotes: ["The gateway's validate.sh holds the bouncer's template to the keys one release reads: read this release's source against config/templates/bouncer/ before merging. The bouncer step installs the pin at the next make reload."],
     },
     {
+      matchDatasources: ["github-releases"],
+      matchPackageNames: ["nvidia-container-toolkit-base"],
+      labels: ["pins", "read-the-notes"],
+      prBodyNotes: ["The media VM's gpu step installs this pin at its next make reload with GPU=nvidia, from nvidia.github.io/libnvidia-container/stable/deb/amd64/, whose Packages must list it first: a release on GitHub can come before the package. Its nvidia-cdi-refresh service writes the card's spec for Podman, so read the release's notes for CDI before merging."],
+    },
+    {
       matchDatasources: ["go"],
       matchPackageNames: ["filippo.io/age"],
       labels: ["pins", "read-the-notes"],
@@ -222,6 +243,14 @@
       prBodyNotes: ["This pin guards the boundary: read its release notes and the source of what changed before merging."],
     },
     {
+      matchPackageNames: ["traefik"],
+      prBodyNotes: ["Move the gw-traefik tag in gateway/stacks/core.yaml with this pin: gateway/images/traefik/Dockerfile builds it."],
+    },
+    {
+      matchPackageNames: ["github.com/maxlerebourg/crowdsec-bouncer-traefik-plugin"],
+      prBodyNotes: ["gateway/images/traefik/Dockerfile's build fails until its ADD carries this release's sha256: fetch the archive its address names, read it against the release's tag, and set the checksum it hashes to."],
+    },
+    {
       matchPackageNames: ["adguard/adguardhome", "klutchell/unbound"],
       prBodyNotes: ["The Pi runs this pin, and so does the standby where failover is on. CI and the gateway's validate.sh hold the two equal. With a standby, move it first, then the Pi (gateway/docs/07-standby.md)."],
     },
@@ -247,7 +276,7 @@
     },
     {
       matchPackageNames: ["ghcr.io/dispatcharr/dispatcharr"],
-      prBodyNotes: ["media/images/dispatcharr/Dockerfile purges this release's Redis packages and has docker/uwsgi.ini start valkey-server in Redis's place: its build fails when that line moves."],
+      prBodyNotes: ["media/stacks/vpn.yaml runs this image twice, as Dispatcharr's web container and as its Celery workers: move both pins together, which media/scripts/validate.sh holds them to. Read the release's docker/entrypoint.celery.sh and docker/uwsgi.modular.ini for a change to modular mode, and its docker/init/02-postgres.sh for a newer Postgres it requires."],
     },
     {
       matchPackageNames: ["ghcr.io/lklynet/aurral"],
@@ -256,10 +285,10 @@
     {
       matchPackageNames: ["docker.io/valkey/valkey"],
       matchFileNames: ["media/images/**"],
-      prBodyNotes: ["Homarr's and Dispatcharr's images copy this release's server and client in: build both and run each, as their Dockerfiles say."],
+      prBodyNotes: ["Homarr's image copies this release's server and client in: build it and run it, as its Dockerfile says."],
     },
     {
-      description: "Held, as each check-tags.sh holds it: a Postgres major is a pg_upgrade once there is data, not a tag.",
+      description: "Held, as each check-tags.sh holds it: a Postgres major moves once its data is carried to a new cluster, not with a tag.",
       matchPackageNames: ["postgres", "docker.io/library/postgres"],
       matchUpdateTypes: ["major"],
       enabled: false,
@@ -314,6 +343,7 @@
       dependencyDashboardApproval: false,
       postUpgradeTasks: {
         commands: ["python3 tools/estate.py vm-image --write"],
+        installTools: { python: {} },
         fileFilters: ["gateway/scripts/proxmox-vm.sh"],
         executionMode: "branch",
       },

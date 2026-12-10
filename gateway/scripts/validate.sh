@@ -8107,13 +8107,14 @@ else
 fi
 
 # ---------------------------------------------------------------------------
-# Images built here: Uptime Kuma's alone (images/uptime-kuma), with its flag
-# font served by Kuma rather than asked of cdn.jsdelivr.net. Tagged
+# Images built here: Traefik's with the CrowdSec plugin inside
+# (images/traefik), and Uptime Kuma's with its flag font served by Kuma rather
+# than asked of cdn.jsdelivr.net (images/uptime-kuma). Each is tagged
 # gw-<service>:<the release its Dockerfile's upstream stage builds from>,
 # never pulled, since a registry's image of that name is no one's here, and
-# fetching nothing. Its health check is declared in the stack: a Podman build
-# writes OCI's format, which holds none, so the image loses upstream's. Every
-# profile is read.
+# fetches nothing that a sha256 in its Dockerfile does not pin. Its health
+# check is declared in the stack: a Podman build writes OCI's format, which
+# holds none, so the image loses upstream's. Every profile is read.
 # ---------------------------------------------------------------------------
 if command -v python3 >/dev/null; then
   built_rc=0
@@ -8125,7 +8126,7 @@ try:
     services = json.load(open(compose))["services"]
 except (OSError, ValueError, KeyError):
     sys.exit(print("UNREADABLE"))
-BUILT = {"uptime-kuma": "images/uptime-kuma"}
+BUILT = {"traefik": "images/traefik", "uptime-kuma": "images/uptime-kuma"}
 problems = []
 for name in sorted(set(BUILT) - set(services)):
     problems.append("BUILT in validate.sh names %s, which no stack declares" % name)
@@ -8133,7 +8134,7 @@ for name, svc in sorted(services.items()):
     image = str(svc.get("image") or "")
     if name not in BUILT:
         if svc.get("build"):
-            problems.append("%s is built here: Uptime Kuma's is the one image built on the Pi" % name)
+            problems.append("%s is built here, and BUILT in validate.sh names no Dockerfile for it" % name)
         elif image.startswith("gw-"):
             problems.append("%s runs %s, a name no upstream registry holds, and nothing builds it" % (name, image))
         continue
@@ -8158,8 +8159,9 @@ for name, svc in sorted(services.items()):
     if os.path.realpath(str((svc.get("build") or {}).get("context") or "")) != os.path.realpath(context):
         problems.append("%s is not built from %s" % (name, BUILT[name]))
     for line in re.findall(r"(?m)^ADD\b.*$", dockerfile):
-        problems.append("%s/Dockerfile adds a file, though it is built from upstream's image alone: %s"
-                        % (BUILT[name], line.strip()[:90]))
+        if not re.fullmatch(r"ADD --checksum=sha256:[0-9a-f]{64} https://\S+ /\S+", line.strip()):
+            problems.append("%s/Dockerfile adds a file no sha256 pins, or from no https address: %s"
+                            % (BUILT[name], line.strip()[:90]))
     hc = svc.get("healthcheck") or {}
     test = hc.get("test") or []
     first = str(test[0] if isinstance(test, list) else test).upper() if test else "NONE"
@@ -8170,7 +8172,7 @@ print("\n".join("FAIL " + p for p in problems) if problems else "OK")
 BUILTPY
 )" || built_rc=$?
   case "${built_rc}:${built}" in
-    0:OK) pass "Uptime Kuma's image is built here from images/uptime-kuma, tagged with the release it builds from, never pulled, fetching nothing, its health check declared in the stack. No other service is built" ;;
+    0:OK) pass "Traefik's and Uptime Kuma's images are built here from images/, each tagged with the release it builds from, never pulled, fetching only what a sha256 pins, its health check declared in the stack. No other service is built" ;;
     0:UNREADABLE*) bad "could not read every service from the stacks' model: the images built here are unverified, not passed" ;;
     0:*FAIL*)
       while IFS= read -r line; do
@@ -8181,6 +8183,60 @@ BUILTPY
   esac
 else
   note "python3 absent: the images built here NOT checked"
+fi
+
+# ---------------------------------------------------------------------------
+# Traefik's CrowdSec plugin is in its image (images/traefik), so a start
+# fetches nothing. The static configuration declares it under localPlugins,
+# by a module the Dockerfile fetches against a sha256, and declares no remote
+# plugin, which Traefik would ask plugins.traefik.io for at every start. A
+# plugin that fails to build stops Traefik, rather than leaving every router
+# that names it answering 404 (docs/decisions.md, The CrowdSec plugin is built
+# into Traefik's image).
+# ---------------------------------------------------------------------------
+if python3 -c 'import yaml' 2>/dev/null; then
+  tplugins_rc=0
+  tplugins="$(python3 - "${RENDERED}/traefik/traefik.yaml" "${ROOT}/images/traefik/Dockerfile" 2>&1 <<'TPLUGINSPY'
+import re, sys, yaml
+try:
+    exp = (yaml.safe_load(open(sys.argv[1])) or {}).get("experimental") or {}
+    dockerfile = open(sys.argv[2], encoding="utf-8").read()
+except (OSError, yaml.YAMLError) as exc:
+    sys.exit("could not read the rendered traefik.yaml or images/traefik/Dockerfile: %s" % exc)
+fetched = set(re.findall(r"(?m)^ADD --checksum=sha256:[0-9a-f]{64} "
+                         r"https://plugins\.traefik\.io/public/download/(\S+)/\$\{PLUGIN_VERSION\} /\S+$", dockerfile))
+if not re.search(r"(?m)^ARG PLUGIN_VERSION=v\d+\.\d+\.\d+$", dockerfile):
+    sys.exit("images/traefik/Dockerfile pins no exact PLUGIN_VERSION")
+problems = []
+if exp.get("plugins"):
+    problems.append("experimental.plugins declares %s, which Traefik fetches from plugins.traefik.io at every "
+                    "start: declare it under localPlugins and fetch it in images/traefik/Dockerfile"
+                    % ", ".join(sorted(exp["plugins"])))
+local = exp.get("localPlugins") or {}
+if "crowdsec" not in local:
+    problems.append("experimental.localPlugins declares no crowdsec, which every chain naming the crowdsec middleware needs")
+for name, desc in sorted(local.items()):
+    module = str((desc or {}).get("moduleName") or "")
+    if module not in fetched:
+        problems.append("localPlugins.%s names %s, which images/traefik/Dockerfile does not fetch"
+                        % (name, module or "no module"))
+if exp.get("abortOnPluginFailure") is not True:
+    problems.append("abortOnPluginFailure is not true, so a plugin that fails to build leaves every router "
+                    "that names it answering 404 while Traefik runs")
+print("\n".join("FAIL " + p for p in problems) if problems else "OK")
+TPLUGINSPY
+)" || tplugins_rc=$?
+  case "${tplugins_rc}:${tplugins}" in
+    0:OK) pass "Traefik's CrowdSec plugin is a local plugin in its image, fetched by images/traefik/Dockerfile against a sha256, so a start fetches nothing, and a plugin that fails to build stops Traefik" ;;
+    0:*FAIL*)
+      while IFS= read -r line; do
+        [[ "${line}" == FAIL* ]] && bad "Traefik's plugins: ${line#FAIL }"
+      done <<<"${tplugins}" ;;
+    *) bad "the check of Traefik's plugins did not run to completion: unverified, not passed:"
+       printf '%s\n' "${tplugins}" | sed 's/^/      /' ;;
+  esac
+else
+  note "PyYAML absent: Traefik's plugins NOT checked"
 fi
 
 # ---------------------------------------------------------------------------
@@ -9360,27 +9416,27 @@ if [[ -f "${FILTERS}" ]]; then
   fi
 fi
 
-# The robot vacuum's rules (docs/09-iot.md §8.3), asked of adguard-filters.sh
-# as make reload asks it, which refuses a vacuum.txt it cannot write rules
-# from and an address that is not four plain numbers. Where the address may
-# be is judged here: on LAN_SUBNET or IOT_SUBNET, where AdGuard meets the
-# robot by its own address, and at none of the estate's own, whose lookups
-# the rules would cut to Roborock's and the time servers'. Inside
-# ADMIN_SUBNET the robot would pass admin-only too.
+# The appliances' rules, the robot vacuum's (docs/09-iot.md §8.3) and the
+# television's (§6), asked of adguard-filters.sh as make reload asks it, which
+# refuses a vacuum.txt or tv.txt it cannot write rules from and an address
+# that is not four plain numbers. Where each address may be is judged here: on
+# LAN_SUBNET or IOT_SUBNET, where AdGuard meets the device by its own address,
+# and at none of the estate's own, whose lookups the rules would cut. Inside
+# ADMIN_SUBNET the device would pass admin-only too. The two may not share an
+# address, as one device cannot be both.
 rules_written=1
 vacuum_rules="$(./scripts/adguard-filters.sh --print-rules 2>&1)" || rules_written=0
-if (( rules_written == 0 )); then
-  bad "AdGuard's rules cannot be written: ${vacuum_rules}"
-elif [[ -z "${IOT_VACUUM_HOST:-}" ]]; then
-  pass "the vacuum's names in config/static/adguard/vacuum.txt are well formed, and no rules are written while IOT_VACUUM_HOST is empty"
-elif ! placed="$(IOT_VACUUM_HOST="${IOT_VACUUM_HOST}" LAN_SUBNET="${LAN_SUBNET:-}" IOT_SUBNET="${IOT_SUBNET:-}" \
-                 ADMIN_SUBNET="${ADMIN_SUBNET:-}" PI_LAN_IP="${PI_LAN_IP:-}" ROUTER_IP="${ROUTER_IP:-}" \
-                 DNS_VIP="${DNS_VIP:-}" STANDBY_LAN_IP="${STANDBY_LAN_IP:-}" PROXMOX_HOST="${PROXMOX_HOST:-}" \
-                 env "${vm_env[@]}" VMS="${vms[*]}" python3 - <<'VACPY'
+placement() {  # placement VAR WHAT CUT
+  PLACED_VAR="$1" PLACED_WHAT="$2" PLACED_CUT="$3" PLACED_HOST="${!1}" \
+    LAN_SUBNET="${LAN_SUBNET:-}" IOT_SUBNET="${IOT_SUBNET:-}" ADMIN_SUBNET="${ADMIN_SUBNET:-}" \
+    PI_LAN_IP="${PI_LAN_IP:-}" ROUTER_IP="${ROUTER_IP:-}" DNS_VIP="${DNS_VIP:-}" \
+    STANDBY_LAN_IP="${STANDBY_LAN_IP:-}" PROXMOX_HOST="${PROXMOX_HOST:-}" \
+    IOT_VACUUM_HOST="${IOT_VACUUM_HOST:-}" env "${vm_env[@]}" VMS="${vms[*]}" python3 - <<'PLACEPY'
 import ipaddress, os
 
 env = os.environ
-host = ipaddress.ip_address(env["IOT_VACUUM_HOST"])
+var, what, cut = env["PLACED_VAR"], env["PLACED_WHAT"], env["PLACED_CUT"]
+host = ipaddress.ip_address(env["PLACED_HOST"])
 out = []
 nets = {}
 for name in ("LAN_SUBNET", "IOT_SUBNET", "ADMIN_SUBNET"):
@@ -9390,25 +9446,32 @@ for name in ("LAN_SUBNET", "IOT_SUBNET", "ADMIN_SUBNET"):
         nets[name] = None
 home = [n for n in ("IOT_SUBNET", "LAN_SUBNET") if nets[n] is not None and host in nets[n]]
 if not home:
-    out.append("FAIL IOT_VACUUM_HOST %s is a host of neither LAN_SUBNET nor IOT_SUBNET: AdGuard meets the "
-               "robot by its own address, on one of the two, and the rules would name no device" % host)
+    out.append("FAIL %s %s is a host of neither LAN_SUBNET nor IOT_SUBNET: AdGuard meets the "
+               "%s by its own address, on one of the two, and the rules would name no device" % (var, host, what))
 elif host in (nets[home[0]].network_address, nets[home[0]].broadcast_address):
-    out.append("FAIL IOT_VACUUM_HOST %s is the network or broadcast address of %s" % (host, home[0]))
+    out.append("FAIL %s %s is the network or broadcast address of %s" % (var, host, home[0]))
 if nets["ADMIN_SUBNET"] is not None and host in nets["ADMIN_SUBNET"]:
-    out.append("FAIL IOT_VACUUM_HOST %s is inside ADMIN_SUBNET %s: membership of that range is the "
-               "credential chain-admin accepts, and an appliance is no administrator" % (host, nets["ADMIN_SUBNET"]))
-for name in ("PI_LAN_IP", "ROUTER_IP", "DNS_VIP", "STANDBY_LAN_IP", "PROXMOX_HOST") + tuple(env["VMS"].split()):
+    out.append("FAIL %s %s is inside ADMIN_SUBNET %s: membership of that range is the "
+               "credential chain-admin accepts, and an appliance is no administrator" % (var, host, nets["ADMIN_SUBNET"]))
+others = ("PI_LAN_IP", "ROUTER_IP", "DNS_VIP", "STANDBY_LAN_IP", "PROXMOX_HOST") + tuple(env["VMS"].split())
+if var != "IOT_VACUUM_HOST":
+    others += ("IOT_VACUUM_HOST",)
+for name in others:
     try:
         if env.get(name) and ipaddress.ip_address(env[name]) == host:
-            out.append("FAIL IOT_VACUUM_HOST is %s's address, %s: the rules would refuse that host every name "
-                       "but Roborock's and the time servers'" % (name, host))
+            out.append("FAIL %s is %s's address, %s: the rules would %s" % (var, name, host, cut))
     except ValueError:
         pass
 if not out:
     out.append("OK %s" % (home[0] if home else ""))
 print("\n".join(out))
-VACPY
-)"; then
+PLACEPY
+}
+if (( rules_written == 0 )); then
+  bad "AdGuard's rules cannot be written: ${vacuum_rules}"
+elif [[ -z "${IOT_VACUUM_HOST:-}" ]]; then
+  pass "the vacuum's names in config/static/adguard/vacuum.txt are well formed, and no rules are written while IOT_VACUUM_HOST is empty"
+elif ! placed="$(placement IOT_VACUUM_HOST robot "refuse that host every name but Roborock's and the time servers'")"; then
   bad "the vacuum's address could not be judged: unverified, not passed"
 elif [[ "${placed}" == OK* ]]; then
   pass "the vacuum's rules are written for IOT_VACUUM_HOST ${IOT_VACUUM_HOST}, a host of ${placed#OK } and none of the estate's own, which may resolve $(grep -c '^@@||' <<<"${vacuum_rules}") names of vacuum.txt and those under them"
@@ -9420,6 +9483,23 @@ else
     [[ -n "${line}" ]] && bad "${line#FAIL }"
   done <<<"${placed}"
 fi
+if (( rules_written == 1 )); then
+  if [[ -z "${TV_HOST:-}" ]]; then
+    pass "the television's names in config/static/adguard/tv.txt are well formed, and no rules are written while TV_HOST is empty"
+  elif ! placed="$(placement TV_HOST television "refuse that host the television's names, Samsung's viewing data, advertising and log hosts")"; then
+    bad "the television's address could not be judged: unverified, not passed"
+  elif [[ "${placed}" == OK* ]]; then
+    refused="$(awk -v s="\$client=${TV_HOST},important" 'substr($0, 1, 2) == "||" && substr($0, length($0) - length(s) + 1) == s' <<<"${vacuum_rules}" | grep -c .)"
+    pass "the television's rules are written for TV_HOST ${TV_HOST}, a host of ${placed#OK } and none of the estate's own, which refuse it the ${refused} names of tv.txt and those under them, whatever the household's lists say"
+    if [[ "${placed#OK }" == IOT_SUBNET ]]; then
+      note "the television is on the IoT network, where lan-only answers it 403 for media.${DOMAIN:-DOMAIN}: docs/decisions.md, The wired TV stays on the LAN, unsegmented"
+    fi
+  else
+    while IFS= read -r line; do
+      [[ -n "${line}" ]] && bad "${line#FAIL }"
+    done <<<"${placed}"
+  fi
+fi
 
 # The work network's rules (docs/10-work-devices.md §7), from the same
 # --print-rules, which refuses a work.txt it cannot write rules from and a
@@ -9429,10 +9509,41 @@ if (( rules_written == 1 )); then
   if [[ -z "${WORK_SUBNET:-}" ]]; then
     pass "the work network's names in config/static/adguard/work.txt are well formed, and no rules are written while WORK_SUBNET is empty"
   elif grep -qxF "@@*\$client=${WORK_SUBNET}" <<<"${vacuum_rules}"; then
-    refused="$(grep -c '^||' <<<"${vacuum_rules}")"
+    refused="$(awk -v s="\$client=${WORK_SUBNET},important" 'substr($0, 1, 2) == "||" && substr($0, length($0) - length(s) + 1) == s' <<<"${vacuum_rules}" | grep -c .)"
     pass "the work network's rules are written for WORK_SUBNET ${WORK_SUBNET}, which may not resolve the ${refused} $( ((refused == 1)) && echo name || echo names) of work.txt and those under them, and meets no household list"
   else
     bad "the work network's rules for WORK_SUBNET ${WORK_SUBNET} lack the exception that keeps the household's lists off it"
+  fi
+fi
+
+# The household's blocked topics (docs/decisions.md, The household's blocked
+# topics follow .env), resolved as make reload resolves them before it asks
+# AdGuard's catalogue, which refuses a topics.tsv it cannot read, a list there
+# that filters.tsv also holds, and a word that is not one in lower case. A
+# word that is no topic must be a service or group of AdGuard's catalogue,
+# which only AdGuard holds, so make reload judges it, and changes nothing
+# while one is unknown.
+if ! topics="$(./scripts/adguard-filters.sh --print-topics 2>&1)"; then
+  bad "ADGUARD_BLOCK cannot be applied: ${topics}"
+elif ! said="$(python3 -c 'import json, sys
+d = json.loads(sys.argv[1])
+def words(xs):
+    return ", ".join(xs[:-1]) + " and " + xs[-1] if len(xs) > 1 else "".join(xs)
+t, o = d["topics"], d["others"]
+said = "the %s %s of topics.tsv, each with its list" % ("topic" if len(t) == 1 else "topics", words(t)) if t \
+    else "no topic of topics.tsv"
+if o:
+    said += ", besides %s, which AdGuard'"'"'s catalogue must hold at make reload" % words(o)
+elif not t:
+    said = "nothing, so the household meets no topic'"'"'s list and no blocked service"
+print(said)' "${topics}" 2>&1)"; then
+  bad "adguard-filters.sh --print-topics did not print the JSON this check reads: ${said}"
+else
+  if [[ -n "${ADGUARD_BLOCK+set}" ]]; then
+    pass "ADGUARD_BLOCK=${ADGUARD_BLOCK} names ${said}"
+  else
+    pass "ADGUARD_BLOCK, which .env leaves out, takes .env.example's $(sed -n 's/^ADGUARD_BLOCK=//p' .env.example), which names ${said}"
+    note "ADGUARD_BLOCK is not in .env, so make reload blocks .env.example's topics: add the line to choose them"
   fi
 fi
 
@@ -10473,7 +10584,9 @@ if homarr:
 # Aurral turns away whoever its OIDC_ALLOWED_GROUPS leaves out, after
 # Authentik has let them through, and makes administrators of
 # OIDC_ADMIN_GROUPS: the groups its client admits, its administrators among
-# them, and the issuer and return address it is given, all files there.
+# them, and the issuer, return address and sign-out page it is given, all
+# files there. Without its client's sign-out page, Aurral leaves Authentik's
+# session as it was, and nobody is offered the end of it.
 aurral = clients.get("Aurral")
 if aurral:
     try:
@@ -10513,11 +10626,17 @@ if aurral:
                                         % (host.group(1), re.escape(host.group(2))), back):
             wrong.append("Aurral returns to %r, not the one address its client allows, %s"
                          % (back, ", ".join(returns) or "none"))
+        leave = str(environment.get("OIDC_LOGOUT_URL") or "")
+        end = re.fullmatch(r"https://auth\.\$\{DOMAIN(?::?[?-][^}]*)?\}/application/o/([^/]+)/end-session/", leave)
+        if not end or end.group(1) != aurral["app"]:
+            wrong.append("Aurral signs out to %r, not https://auth.${DOMAIN}/application/o/%s/end-session/, the "
+                         "page that ends its client's session in Authentik" % (leave, aurral["app"]))
         if wrong:
             print("FAIL the media VM's " + "; ".join(wrong))
         else:
             print("OK   the media VM's Aurral admits exactly the groups its client does (%s), makes gateway-admins"
-                  " its administrators, asks its issuer and returns where its client allows" % ", ".join(admitted))
+                  " its administrators, asks its issuer, returns where its client allows and signs out through"
+                  " its client's end-session page" % ", ".join(admitted))
 
 env = repo / ".env"
 if env.is_file():
@@ -10728,7 +10847,7 @@ fi
 # ---------------------------------------------------------------------------
 # Deliberately not setup steps: sourced libraries, things other scripts call,
 # work the schedule timers run, and operator tools.
-outside=(lib.sh trusted-admin.sh render.sh setup.sh gateway-ctl.sh backup.sh backup-push.sh restore.sh cache-report.sh check-tags.sh alert.sh heartbeat.sh client-check.sh lan-inventory.sh failover-ctl.sh standby-sync.sh invite.sh authentik-password.sh wg-easy-totp.sh geo-allow.sh crowdsec-summary.sh updates-summary.sh renovate-key.sh personal-profile.sh log-prune.sh proxmox-host.sh proxmox-vm.sh)
+outside=(lib.sh pg-lib.sh trusted-admin.sh render.sh setup.sh gateway-ctl.sh backup.sh backup-push.sh restore.sh cache-report.sh check-tags.sh alert.sh heartbeat.sh client-check.sh lan-inventory.sh failover-ctl.sh standby-sync.sh invite.sh authentik-password.sh wg-easy-totp.sh geo-allow.sh crowdsec-summary.sh updates-summary.sh renovate-key.sh personal-profile.sh log-prune.sh proxmox-host.sh proxmox-vm.sh)
 uncovered=""
 for script in scripts/*.sh; do
   base="$(basename "${script}")"

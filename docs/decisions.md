@@ -85,12 +85,12 @@ otherwise ([registry.md](registry.md)).
 
 ### Patched upstream images are kept (2026-11-06)
 
-Thirteen of the fourteen images made here change upstream's image. Nine
-serve a file from the household's own origin that a page or job asked a third
-party for. The others run Valkey in Redis's place, Debian's current Chromium
-or Inbox Zero on a read-only root, or leave out Aurral's tunnel program. Each
-change is small, and its build asserts what it changes
-([upstream.md](upstream.md)).
+Fourteen of the fifteen images made here change upstream's image. Nine serve a
+file from the household's own origin that a page or job asked a third party
+for. The others run Valkey in Redis's place, Debian's current Chromium or Inbox
+Zero on a read-only root, leave out Aurral's tunnel program and limit guesses at
+its Subsonic API, or carry Traefik's CrowdSec plugin. Each change is small, and
+its build asserts what it changes ([upstream.md](upstream.md)).
 
 **Why.** Apps that need no patch were weighed against the two that need the
 most, changedetection.io and BentoPDF. Each patch is small, and its build
@@ -99,6 +99,55 @@ it.
 
 **Do not** drop a patch's assertion to make a build pass. The patch would
 then do nothing, unnoticed.
+
+### Every Postgres starts through one start script (2026-12-09)
+
+The seven Postgres servers, Authentik's on the Pi and six on the VMs,
+start through `config/static/postgres/start.sh`, the same file on each host,
+mounted read-only and run ahead of the image's own entrypoint. It does two
+things the image does not.
+
+It refuses a start that would make an empty cluster beside a full one. From
+18 the image keeps its cluster in `/var/lib/postgresql/<major>/docker`, so a
+new major's image on old data finds no cluster of its own and initialises
+one, silently, and the app migrates it and looks like a working install with
+every row gone. An older major beside a newer cluster is refused too, since
+it would serve the data as it stood before the upgrade, and so is an image
+older than 18, whose `PGDATA` is elsewhere. A directory below
+`/var/lib/postgresql` that is not a major's number is not looked at, so a
+cluster set aside is renamed out of the way.
+
+It sizes the server to its host. `PG_MEMORY_PERCENT`, set in each stack, is
+the share of the host's memory, or of the container's limit where that is
+smaller, the server plans for: a quarter of it as `shared_buffers`, three
+quarters as `effective_cache_size`, a sixteenth as `maintenance_work_mem`,
+and `work_mem` from what is left over 100 connections, each held within
+bounds and never below the image's own default. The rest is the same
+everywhere: `wal_compression=lz4`, `checkpoint_timeout=15min`,
+`random_page_cost=1.1` and `jit=off`. A `-c` in a stack's `command` after
+`postgres` still wins.
+
+**Why.** Each server holds one app's database, tens of megabytes to a few
+hundred, on a Pi's SD card or a VM's SSD, where the image's defaults assume
+neither. On the Pi's settings, 19.0 under `pgbench` ran 2% more transactions
+and wrote 205 MB of WAL where the defaults wrote 446 MB
+(gateway/docs/records.md, PostgreSQL 19 on the Pi), and on an SD card the
+writes are the wear. The queries are an app's short ones, where JIT's compile
+costs more than it saves, and flash makes a random read nearly as cheap as a
+sequential one. Planning by share keeps each server inside what its host
+has, and `tools/estate.py postgres` fails a server that does not start
+through the script or names no share, and a host whose shares pass half its
+memory.
+
+A major moves with its data carried across: on the Pi by `pg-upgrade.sh`
+(gateway/docs/decisions.md, Postgres 19, carried between majors by
+`pg-upgrade.sh`), on a VM by a dump with the old major and a replay into the
+new before its tag moves.
+
+**Do not** mount a server's volume anywhere but `/var/lib/postgresql`, or
+set `PGDATA`: the guard looks only there. Do not take the script out to get
+past a refusal. The refusal is all that stands between a new tag and an
+empty database that looks like a working one.
 
 ## Hosts
 

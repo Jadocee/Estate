@@ -35,7 +35,6 @@ VOLUMES=(
   gw_traefik_conf
   gw_traefik_acme
   gw_traefik_logs
-  gw_traefik_plugins
   gw_crowdsec_config
   gw_crowdsec_data
   gw_squid_conf
