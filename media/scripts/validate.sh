@@ -566,6 +566,17 @@ for f in files:
         fail(f"COMPOSE_FILE names {f}, which does not exist")
 if "compose.gpu-intel.yaml" in files and "compose.gpu-nvidia.yaml" in files:
     fail("COMPOSE_FILE names both GPU files. A VM passes one kind through")
+# The gpu step sets GPU from the card it finds, and adds its file once the card
+# is proven, so a file missing is its to add. A file for another maker, or for
+# none, is a contradiction it would not resolve.
+gpu = env.get("GPU", "")
+gpu_file = {"nvidia": "compose.gpu-nvidia.yaml", "intel": "compose.gpu-intel.yaml", "amd": "compose.gpu-intel.yaml"}
+if gpu not in ("", "none", *gpu_file):
+    fail(f"GPU is {gpu!r}: nvidia, intel, amd, none, or empty for the card the gpu step finds")
+else:
+    for f in ("compose.gpu-intel.yaml", "compose.gpu-nvidia.yaml"):
+        if f in files and gpu and gpu_file.get(gpu) != f:
+            fail(f"COMPOSE_FILE names {f}, and GPU is {gpu}: make gpu sets COMPOSE_FILE from GPU")
 
 # --- transcoding on an NVIDIA card ------------------------------------------------
 # jellyfin-transcode.sh proves each name on the card before Jellyfin is told of

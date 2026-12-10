@@ -101,31 +101,47 @@ planted.
 
 Not run: the whole of this VM's `setup.sh` after a purge.
 
-### The Proxmox VM's page (2026-11-07)
+### The library disk and the card, by script (2026-12-10)
 
-In a Debian 13.7 container with trixie's own archive.
+`tests/media-vm.sh` ran the `storage` and `gpu` steps in a privileged
+container of the pinned `debian:trixie` image, with trixie's own archive, on
+kernel 6.18: 79 passed, 0 failed, 0 skipped.
 
-- Every package docs/01-proxmox.md and docs/02-install.md install exists at
-  trixie's version, `qemu-guest-agent` 10.0.13, `nftables` 1.1.3,
-  `python3-yaml` 6.0.2, `age` 1.2.1 and `linux-headers-amd64` 6.12.115 among
-  them. With `contrib non-free non-free-firmware`, NVIDIA's packages are
-  550.163.01-2, the branch and the version section 3 gives.
-- DKMS 3.2.2's `dkms generate_mok` wrote `/var/lib/dkms/mok.pub`, the file
-  section 3's `mokutil --import` names.
-- Section 2a's partitioning, on a 300 GiB sparse stand-in, made a GPT disk
-  of a 200 GiB `backup` and the rest as `media`. Both took ext4 by label and
-  mounted by their `fstab` lines. A hardlink from `torrents/` to `media/`
-  worked, and one into the archives failed with EXDEV, as two filesystems
-  are meant to.
-- NVIDIA's toolkit list gives `deb [signed-by=...]` lines for its stable
-  repository, and its key is NVIDIA's open-source projects' key,
-  C95B321B61E88C1809C4F759DDCAE044F796ECB0.
-- `qemu-guest-agent` is a static unit, started by udev, so the page starts
-  it rather than enabling it.
-- `sysfb_init` is still a `device_initcall` in Linux 7.4-rc1, so
-  `initcall_blacklist=sysfb_init` still names it on Proxmox VE 9.2's kernel.
-
-Not run: a Proxmox host, the card and the HDD.
+- `storage`, on loop disks. With no disk it changed nothing and said so. A
+  blank 20 GiB disk took a GPT table of `backup`, a fifth of it, and
+  `media`, the rest, ext4 with nothing reserved for root and an inode per
+  MiB, both mounted by label from `fstab` under one marker. A second run
+  changed nothing, and an unmounted library was mounted again from `fstab`.
+  Refused untouched: a disk under 16 GiB, one with another filesystem, one
+  with a partition table and no filesystem, a `media` label on neither ext4
+  nor XFS, a partition, an `fstab` mounting the label elsewhere and a mount
+  over files. A whole-disk XFS labelled `media` was adopted as it was.
+- On kernel 6.18, sfdisk's re-read of a loop device's table added no
+  partition, with partscan on, and `partx -a` added both. The step falls
+  back to it.
+- `gpu`, on a stand-in PCI bus. No card, a card of no maker it knows, two
+  makers' cards with `GPU` empty and `GPU` naming another maker were each
+  noted or refused, and `COMPOSE_FILE` lost the GPU file. `.env` kept its
+  mode, 0600.
+- Intel's card: `non-free-firmware` joined `main` in each of the release's
+  stanzas, the original kept, and `firmware-intel-graphics` 20250410-2 was
+  installed. With no render node it asked for a reboot, and with one it
+  named `compose.gpu-intel.yaml`.
+- NVIDIA's card: `contrib` and `non-free` joined the sources, and the
+  driver's packages were installed at 550.163.01-2. DKMS 3.2.2 built the
+  module for `linux-headers-amd64` 6.12.121-1. With Secure Boot on, DKMS's
+  key was queued with a one-time password given twice and printed, and the
+  step stopped. `nouveau` holding the card and a module that would not load
+  were each refused, the second showing what DKMS built. NVIDIA's
+  repository was written with the key kept here, and
+  `nvidia-container-toolkit-base` was installed at its pin, 1.20.2-1, held,
+  with `nvidia-cdi-refresh`'s service and path, which the step enabled and
+  ran. A second run installed and changed nothing. `--check` failed a
+  missing spec and a refresh disabled, and the step refused a refresh that
+  failed.
+- Not run: a card. `modprobe`, `nvidia-smi`, `mokutil` and the refresh
+  were stood in for, the last writing a spec `nvidia-ctk` listed as
+  `nvidia.com/gpu=all` (docs/gaps.md, item 5).
 
 ### sudo-rs in sudo's place (2026-11-23)
 

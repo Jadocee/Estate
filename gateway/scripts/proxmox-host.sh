@@ -30,16 +30,27 @@
 # - The estate's SSH policy, with root's logins by key alone, written only
 #   while root's authorized_keys holds a key it takes, and taken back if
 #   sshd -t refuses it.
+# - With --gpu <address>, the card at that PCI address, as lspci prints it,
+#   handed to vfio-pci at every boot from the next, for the media VM to take
+#   whole: its functions' IDs to vfio-pci ahead of each host driver,
+#   vfio's modules loaded, the IOMMU in passthrough mode, and the firmware's
+#   framebuffer left alone when the host boots on the card. Refused, with
+#   nothing changed, while the IOMMU is off or another device shares the
+#   card's IOMMU group. A run without it leaves a card handed over before as
+#   it is (media/docs/01-proxmox.md section 3).
 # --check also notes, without failing, the upgrades waiting and a kernel
-# installed that has not booted.
+# installed that has not booted, and checks a card handed over, if any.
 set -euo pipefail
 
-mode=apply
-case "${1:-}" in
-  "") ;;
-  --check) mode=check ;;
-  *) echo "usage: proxmox-host.sh [--check]" >&2; exit 2 ;;
-esac
+usage() { echo "usage: proxmox-host.sh [--check] [--gpu <address>]" >&2; exit 2; }
+mode=apply gpu=""
+while (( $# )); do
+  case "$1" in
+    --check) mode=check; shift ;;
+    --gpu) [[ $# -ge 2 && -n "$2" ]] || usage; gpu="$2"; shift 2 ;;
+    *) usage ;;
+  esac
+done
 [[ $EUID -eq 0 ]] || { echo "Run as root, as ssh root@ does." >&2; exit 1; }
 command -v pveversion >/dev/null || { echo "This is no Proxmox host: pveversion is missing." >&2; exit 1; }
 # shellcheck source=/dev/null
@@ -233,6 +244,7 @@ same() { [[ -f "$1" ]] && cmp -s "$1" <(printf '%s\n' "$2"); }
 put_file() {
   local path="$1" text="$2" tmp
   same "${path}" "${text}" && return 1
+  mkdir -p "${path%/*}"
   tmp="$(mktemp "${path}.XXXXXX")"
   printf '%s\n' "${text}" >"${tmp}"
   chmod 0644 "${tmp}"
@@ -335,6 +347,149 @@ kernel_waiting() {
   return 0
 }
 
+# --- the card for the media VM -------------------------------------------------
+SYS=/sys
+PROC=/proc
+VFIO_CONF=/etc/modprobe.d/selfhost-vfio.conf
+VFIO_MODULES=/etc/modules-load.d/selfhost-vfio.conf
+GRUB_DROPIN=/etc/default/grub.d/selfhost-passthrough.cfg
+SDBOOT_CMDLINE=/etc/kernel/cmdline
+BOOT_UUIDS=/etc/kernel/proxmox-boot-uuids
+
+dev_path() { echo "${SYS}/bus/pci/devices/$1"; }
+hex_of() { local v; v="$(cat "$1" 2>/dev/null)"; echo "${v#0x}"; }
+driver_of() { local l; l="$(readlink "$(dev_path "$1")/driver" 2>/dev/null)" || { echo none; return 0; }; echo "${l##*/}"; }
+gpu_refuse() { printf '%s\n' "$@" "Nothing was changed." >&2; exit 1; }
+
+slot=""
+if [[ -n "${gpu}" ]]; then
+  [[ "${gpu,,}" =~ ^(([0-9a-f]{4}):)?([0-9a-f]{2}):([0-9a-f]{2})(\.[0-7])?$ ]] ||
+    gpu_refuse "'${gpu}' is no PCI address. lspci prints the card's as 01:00.0, and --gpu takes 01:00 for all of its functions."
+  slot="${BASH_REMATCH[2]:-0000}:${BASH_REMATCH[3]}:${BASH_REMATCH[4]}"
+fi
+
+# The card at slot, read from sysfs alone: its functions and their IDs, the
+# host drivers that would claim them, and the kernel's options it needs.
+# Refused while the IOMMU is off, or while a device that is neither one of
+# its functions nor a bridge shares one of their groups, as Proxmox passes a
+# group whole.
+gpu_plan() {
+  local dev fn member mfn id
+  [[ -e "$(dev_path "${slot}.0")" ]] ||
+    gpu_refuse "No PCI device is at ${slot}.0 here: lspci -nn | grep -iE 'vga|3d|display' names the card's address."
+  [[ "$(hex_of "$(dev_path "${slot}.0")/class")" == 03* ]] ||
+    gpu_refuse "${slot}.0 is no display controller: lspci -nn | grep -iE 'vga|3d|display' names the card's address."
+  case "$(hex_of "$(dev_path "${slot}.0")/vendor")" in
+    10de) card=NVIDIA host_drivers=(nouveau nvidia nvidiafb) ;;
+    8086) card=Intel host_drivers=(i915 xe) ;;
+    1002) card=AMD host_drivers=(amdgpu radeon) ;;
+    *) gpu_refuse "${slot}.0 is a card of a vendor this script does not know: NVIDIA, Intel and AMD alone." ;;
+  esac
+  [[ -n "$(ls -A "${SYS}/kernel/iommu_groups" 2>/dev/null)" ]] ||
+    gpu_refuse "The IOMMU is off, so no device can pass to a VM. In the firmware's setup, turn on SVM and IOMMU (AMD)" \
+      "or VT-d (Intel), then run this again (media/docs/01-proxmox.md section 3)."
+  functions=() ids=() audio=0
+  for dev in "$(dev_path "${slot}")".[0-7]; do
+    [[ -e "${dev}" ]] || continue
+    functions+=("${dev##*/}")
+    id="$(hex_of "${dev}/vendor"):$(hex_of "${dev}/device")"
+    [[ " ${ids[*]} " == *" ${id} "* ]] || ids+=("${id}")
+    [[ "$(hex_of "${dev}/class")" == 0403* ]] && audio=1
+  done
+  for fn in "${functions[@]}"; do
+    for member in "$(dev_path "${fn}")"/iommu_group/devices/*; do
+      [[ -e "${member}" ]] || continue
+      mfn="${member##*/}"
+      [[ "${mfn}" == "${slot}".? || "$(hex_of "${member}/class")" == 0604* ]] && continue
+      gpu_refuse "${mfn} shares the IOMMU group of ${fn}, and Proxmox passes a group whole: move the card to another slot," \
+        "the top x16 one wired to the CPU, where it normally has a group of its own (media/docs/01-proxmox.md section 3)."
+    done
+  done
+  tokens=(iommu=pt)
+  [[ "$(cat "$(dev_path "${slot}.0")/boot_vga" 2>/dev/null)" == 1 ]] && tokens+=(initcall_blacklist=sysfb_init)
+  return 0
+}
+
+vfio_text() {
+  local d
+  cat <<EOF
+# Written by gateway/scripts/proxmox-host.sh --gpu ${slot}: the ${card} card's
+# functions to vfio-pci at boot, ahead of each host driver that would claim
+# one, for the media VM to take it whole (media/docs/01-proxmox.md section 3).
+options vfio-pci ids=$(IFS=,; echo "${ids[*]}")
+EOF
+  for d in "${host_drivers[@]}"; do echo "softdep ${d} pre: vfio-pci"; done
+  (( audio )) && echo "softdep snd_hda_intel pre: vfio-pci"
+  [[ "${card}" == NVIDIA ]] && echo "blacklist nouveau"
+  return 0
+}
+
+modules_text() {
+  cat <<'EOF'
+# Written by gateway/scripts/proxmox-host.sh --gpu: vfio's modules at every
+# boot, for the card the media VM takes.
+vfio
+vfio_iommu_type1
+vfio_pci
+EOF
+}
+
+grub_text() {
+  local why="the IOMMU in passthrough mode"
+  (( ${#tokens[@]} > 1 )) && why="${why}, and the firmware's framebuffer left alone, as the host boots on the card"
+  printf '# Written by gateway/scripts/proxmox-host.sh --gpu %s: %s.\n' "${slot}" "${why}"
+  printf '%s="%s{%s} %s"\n' GRUB_CMDLINE_LINUX_DEFAULT '$' GRUB_CMDLINE_LINUX_DEFAULT "${tokens[*]}"
+}
+
+# The devices vfio-pci takes by the IDs in VFIO_CONF, each as its address and
+# the driver that holds it now.
+vfio_devices() {
+  local ids_line dev id
+  ids_line="$(sed -n 's/^options vfio-pci ids=//p' "${VFIO_CONF}" 2>/dev/null)"
+  [[ -n "${ids_line}" ]] || return 0
+  for dev in "${SYS}"/bus/pci/devices/*; do
+    [[ -e "${dev}/vendor" ]] || continue
+    id="$(hex_of "${dev}/vendor"):$(hex_of "${dev}/device")"
+    [[ ",${ids_line}," == *",${id},"* ]] && echo "${dev##*/} $(driver_of "${dev##*/}")"
+  done
+  return 0
+}
+
+gpu_check() {
+  local devs loose dev boot written token need=(iommu=pt)
+  [[ -e "${VFIO_CONF}" || -n "${slot}" ]] || return 0
+  if [[ -n "${slot}" ]] && ! { same "${VFIO_CONF}" "$(vfio_text)" && same "${VFIO_MODULES}" "$(modules_text)"; }; then
+    bad "${VFIO_CONF} or ${VFIO_MODULES} is not as --gpu ${slot} writes it: run this script with --gpu ${slot}"
+  fi
+  devs="$(vfio_devices)"
+  if [[ -z "${devs}" ]]; then
+    bad "no device here has the IDs ${VFIO_CONF} hands to vfio-pci: the card is gone, or moved to other IDs"
+    return 0
+  fi
+  loose="$(awk '$2 != "vfio-pci" {printf "%s%s on %s", sep, $1, $2; sep = ", "}' <<<"${devs}")"
+  boot="$(awk '/^btime / {print $2}' "${PROC}/stat" 2>/dev/null)"
+  written="$(stat -c %Y "${VFIO_CONF}" 2>/dev/null || echo 0)"
+  if [[ -z "${loose}" ]]; then
+    ok "the card's functions are vfio-pci's, for the media VM: $(awk '{printf "%s%s", sep, $1; sep = ", "}' <<<"${devs}")"
+  elif [[ -n "${boot}" ]] && (( written > boot )); then
+    bad "${VFIO_CONF} was written after this boot, so the card is not yet vfio-pci's (${loose}): reboot the host"
+  else
+    bad "a host driver claimed the card before vfio-pci (${loose}), though ${VFIO_CONF} hands it over (media/docs/01-proxmox.md section 3)"
+  fi
+  while read -r dev _; do
+    [[ "${dev}" == *.0 && "$(cat "$(dev_path "${dev}")/boot_vga" 2>/dev/null)" == 1 ]] && need+=(initcall_blacklist=sysfb_init)
+  done <<<"${devs}"
+  for token in "${need[@]}"; do
+    [[ " $(cat "${PROC}/cmdline" 2>/dev/null) " == *" ${token} "* ]] ||
+      bad "the running kernel was not started with ${token}: run this script with --gpu, then reboot the host"
+  done
+  [[ -n "$(ls -A "${SYS}/kernel/iommu_groups" 2>/dev/null)" ]] ||
+    bad "the IOMMU is off, so the card cannot pass to the VM: turn it on in the firmware's setup"
+  return 0
+}
+
+[[ -z "${slot}" ]] || gpu_plan
+
 if [[ "${mode}" == check ]]; then
   left="$(enterprise_on | sort -u | tr '\n' ' ')"
   if [[ -n "${left}" ]]; then bad "Proxmox's enterprise repositories are on in ${left% }: without a subscription they refuse every update"
@@ -382,6 +537,7 @@ if [[ "${mode}" == check ]]; then
   else
     note "no target sends Proxmox's notifications to ALERT_URL, so they reach root's mail alone (docs/08-proxmox.md §9)"
   fi
+  gpu_check
   mapfile -t pending < <(waiting)
   if (( ${#pending[@]} > 0 )); then
     more=""
@@ -488,6 +644,47 @@ if ! same "${DROPIN}" "${policy}"; then
   systemctl reload ssh.service
   echo "SSH holds the estate's policy. Log in afresh from another terminal before closing this one."
   changed=1
+fi
+
+# What a tool printed, shown only when it fails.
+quietly() {
+  local out
+  out="$("$@" 2>&1)" && return 0
+  echo "$* failed. What it said:" >&2
+  printf '%s\n' "${out}" | tail -n 15 | sed 's/^/  /' >&2
+  exit 1
+}
+
+if [[ -n "${slot}" ]]; then
+  initramfs=0 boot=0
+  put_file "${VFIO_CONF}" "$(vfio_text)" && initramfs=1
+  put_file "${VFIO_MODULES}" "$(modules_text)" && initramfs=1
+  if [[ -e "${SDBOOT_CMDLINE}" ]]; then
+    line="$(head -n 1 "${SDBOOT_CMDLINE}")"
+    new="${line}"
+    for t in "${tokens[@]}"; do [[ " ${new} " == *" ${t} "* ]] || new="${new} ${t}"; done
+    if [[ "${new}" != "${line}" ]]; then
+      put_file "${SDBOOT_CMDLINE}" "${new}" && boot=1
+    fi
+  else
+    install -d -m 0755 "${GRUB_DROPIN%/*}"
+    put_file "${GRUB_DROPIN}" "$(grub_text)" && boot=1
+  fi
+  (( initramfs )) && quietly update-initramfs -u -k all
+  if (( boot )); then
+    if [[ -s "${BOOT_UUIDS}" ]]; then quietly proxmox-boot-tool refresh; else quietly update-grub; fi
+  fi
+  if (( initramfs || boot )); then
+    changed=1
+    echo "The ${card} card at ${slot} goes to vfio-pci from the host's next boot: reboot the host, then run"
+    echo "this script with --check, which says whether it did."
+    if (( ${#tokens[@]} > 1 )); then
+      echo "The host boots on this card, so from then on its screen goes dark as its kernel starts. Reach it by"
+      echo "its web UI or SSH from ADMIN_SUBNET (media/docs/01-proxmox.md section 3 gives the screen back for a boot)."
+    fi
+  fi
+  others="$(vfio_devices | awk -v s="${slot}." 'index($1, s) != 1 {printf "%s%s", sep, $1; sep = ", "}')"
+  [[ -z "${others}" ]] || echo "Note: ${others} share the card's IDs, so vfio-pci takes them too."
 fi
 (( changed )) || echo "Nothing to change: the host is as this script leaves it."
 

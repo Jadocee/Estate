@@ -7,16 +7,29 @@ its fix is described where it now lives. A new gap takes the next number,
 
 ### 5. No GPU has run here
 
-The test environment has no GPU. `tools/quadlet.py` renders the Intel file,
-but it has not met an iGPU. The NVIDIA card's CDI spec, which the host step
-has `nvidia-ctk` write, has not met a card either: only Podman's refusal
-without one was seen (docs/05-operations.md). `jellyfin-transcode.sh` ran
-with a stand-in for the card, an `nvidia-smi` and a wrapper around
-jellyfin-ffmpeg that answers NVENC and CUDA calls, refusing the codecs it is
-told to as NVDEC and NVENC refuse them. The samples it decodes were made by
-the real FFmpeg for all twelve names, and the tone-mapping filter's options
-were checked against it (docs/records.md). The card's own answers are first
-seen on the VM, by `make transcode` there.
+The test environment has no GPU, and QEMU without KVM passes no device
+through. What ran in its place (docs/records.md):
+
+- `gateway/scripts/proxmox-host.sh --gpu` against a sysfs of stand-in
+  devices: the files it writes, its refusals and its `--check`.
+- `gateway/scripts/proxmox-vm.sh --gpu` against a stand-in Proxmox: its
+  refusals, `hostpci0` as Proxmox takes it, and a first boot that blacklists
+  `nouveau` and rebuilds the initramfs, booted under QEMU.
+- The `gpu` step on Debian 13 with a stand-in PCI bus: Debian's 550 driver
+  installed and its module built by DKMS for trixie's kernel, the toolkit
+  installed at its pin and `firmware-intel-graphics` installed, with
+  `modprobe`, `nvidia-smi` and `nvidia-cdi-refresh` stood in for.
+- `jellyfin-transcode.sh` with a stand-in for the card, an `nvidia-smi` and a
+  wrapper around jellyfin-ffmpeg that answers NVENC and CUDA calls, refusing
+  the codecs it is told to as NVDEC and NVENC refuse them. The samples it
+  decodes were made by the real FFmpeg for all twelve names, and the
+  tone-mapping filter's options were checked against it.
+
+Not seen: the card on `vfio-pci` after the host's reboot, the VM starting
+with it, NVIDIA's module loaded on it, the spec `nvidia-cdi-refresh` writes
+from the real driver, and the card's own answers to `make transcode`. Each
+is first seen on the host and the VM, by `proxmox-host.sh --check`,
+`make gpu` and `make transcode`.
 
 ### 7. Intro Skipper's detection has not run on real episodes
 
@@ -126,7 +139,9 @@ five of the stack's services ran there with the stack's own capability flags
 - the stack's own services on their units
 - heal's repair of a member stranded otherwise
 - gluetun's tunnel and its health check
-- the GPU (item 5).
+- the GPU (item 5)
+- the `storage` step on the library HDD itself, which ran on a stand-in
+  disk in a VM under QEMU and on loop devices (docs/records.md).
 
 `make setup` then `make smoke` on the VM is the proof of each.
 

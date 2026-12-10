@@ -6,12 +6,12 @@
 #   <source> <package> <version> <hosts> [when=<VAR>] [by=<step>] [src=<name>]
 #                                         [mod=<module>]
 #
-# source   crowdsec: that vendor's apt repository, which host-packages.sh
-#          adds with the key committed beside this file in apt-keys/. The
-#          version is exact (=): installed, then held with apt-mark, so that
-#          neither unattended-upgrades nor an upgrade by hand moves it.
-#          Renovate proposes each move (renovate.json5), and the next make
-#          reload on each host takes it.
+# source   crowdsec or nvidia: that vendor's apt repository, which
+#          host-packages.sh adds with the key committed beside this file in
+#          apt-keys/. The version is exact (=): installed, then held with
+#          apt-mark, so that neither unattended-upgrades nor an upgrade by
+#          hand moves it. Renovate proposes each move (renovate.json5), and
+#          the next make reload on each host takes it.
 #          debian: the host's own archive, Debian's or Raspberry Pi OS's. The
 #          version is a floor (>=): the archive's newest build when it was
 #          last raised, in trixie, its point updates or its security suite,
@@ -38,7 +38,8 @@
 #          needs: age's, for its post-quantum recipients
 #          (docs/decisions.md). Renovate proposes each move.
 # hosts    the directories that run it, comma-separated, or all
-# when     only while that variable is set in the host's .env
+# when     only while that variable is set in the host's .env, or, as
+#          <VAR>=<value>, while it holds that value
 # by       installed by that step of setup.sh, not the packages step, which
 #          adds its source; --check holds it to its version all the same
 # src      backports' lines alone: the source package that builds it, whose
@@ -47,6 +48,7 @@
 # mod      go's lines alone: the module whose cmd/<package> is built
 
 crowdsec crowdsec-firewall-bouncer-nftables  =0.0.38                        gateway  by=bouncer
+nvidia   nvidia-container-toolkit-base       =1.20.2-1                      media    when=GPU=nvidia by=gpu
 
 debian   ca-certificates                     >=20250419+deb13u1             all
 debian   curl                                >=8.14.1-2+deb13u7             all

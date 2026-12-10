@@ -116,7 +116,8 @@ own OOM killer chooses a container.
 ### This host boots on the GTX 1070 Ti (2026-10-11)
 
 `initcall_blacklist=sysfb_init` sits beside `iommu=pt` on the host's kernel
-command line, with GRUB's editor the way back for one boot. The VM's **Start
+command line, written by `gateway/scripts/proxmox-host.sh --gpu` whenever
+the host booted on the card, with GRUB's editor the way back for one boot. The VM's **Start
 at boot** stays off until passthrough is proven, and the docs give the AMD
 firmware's settings by their usual names (docs/01-proxmox.md, sections 1, 3
 and 5).
@@ -155,6 +156,70 @@ may outrun them. Direct play avoids it.
 **What a naive change would break.** **Start at boot** on before passthrough
 is proven: a failing passthrough at every boot, with no screen to show it.
 `initcall_blacklist=sysfb_init` left out: the card fails in the VM.
+
+### The card is handed over by script, from the host to the guest (2026-12-10)
+
+`gateway/scripts/proxmox-host.sh --gpu` hands the card to `vfio-pci` on the
+host, `gateway/scripts/proxmox-vm.sh --gpu` attaches it to this VM and
+setup's `gpu` step installs its driver here (docs/01-proxmox.md, section 3).
+Only the firmware's settings stay by hand. Each script changes only what
+differs, refuses with nothing changed what would leave the card half given,
+and has a `--check`, which `make smoke` runs on the VM.
+
+**Why.** The steps were a page of commands across two machines, any of which
+typed wrong left a host whose screen is dark or a VM whose card fails, with
+nothing to say which. The host's script reads the card's functions, its
+IOMMU group and whether the host boots on it from sysfs, so the IDs, the
+driver ordering and the framebuffer option are written from what is there,
+not copied. A group shared with another device, or the IOMMU off, is refused
+before anything is written. The VM's script refuses a card not yet
+`vfio-pci`'s, so no VM is made that the host cannot start. `GPU` in `.env`
+names the card's maker, taken from the card found when left empty, and
+`COMPOSE_FILE` gains the maker's file only once the card is proven.
+
+**What a naive change would break.** The GPU file in `COMPOSE_FILE` before
+the step proves the card: a `devices:` entry for an absent device stops
+Jellyfin's container starting at all. The card given to the VM before the
+host gives it up: the VM fails to start, or a host driver holds the card.
+
+### Secure Boot is off on a VM made with the card (2026-12-10)
+
+`proxmox-vm.sh --gpu` makes the VM's EFI disk with no keys enrolled
+(`pre-enrolled-keys=0`), so Secure Boot is off. On a VM given the card by
+hand with Secure Boot on, the `gpu` step queues DKMS's key with `mokutil`,
+prints a one-time password for the VM's console and stops.
+
+**Why.** NVIDIA's module is built on the VM by DKMS and signed with a key
+made there, which the firmware trusts only once someone enrols it at the
+VM's console, a screen no script reaches. With keys enrolled, every new VM
+and every rebuild would stop at that console. Secure Boot's check of the
+boot chain is weighed against a driver the card needs and a step by hand at
+every rebuild. The other VMs keep Secure Boot on, as they load no module
+built locally.
+
+**What a naive change would break.** Keys enrolled on a VM with the card:
+the kernel refuses NVIDIA's module until the key is enrolled by hand, and
+`make gpu` stops for the console.
+
+### The card and the library disk are attached after Debian's first boot (2026-12-10)
+
+`proxmox-vm.sh` attaches the library disk as `scsi1` and the card as
+`hostpci0` once cloud-init's first boot is done and the VM is shut down.
+With `--gpu`, that first boot blacklists `nouveau` and rebuilds the
+initramfs.
+
+**Why.** A first boot with the card would load `nouveau`, the kernel's own
+driver, on it, which then holds the card from NVIDIA's driver until a
+reboot. The blacklist must be in the initramfs before the next boot, and
+the script waits for cloud-init to finish, the rebuild included, before it
+shuts the VM down. Attached afterwards, a first boot that fails is removed and run again
+with neither the card nor the disk in it, and a card that fails to start
+leaves the VM made all the same, to start without it.
+
+**What a naive change would break.** The card at the first boot: `nouveau`
+takes it, and the `gpu` step must ask for a reboot. The blacklist without
+the rebuild: the initramfs loads `nouveau` before the root filesystem's
+blacklist is read.
 
 ## The tunnel
 
@@ -907,6 +972,32 @@ library every week. Unpacking in `/tmp` fails the drill and the restore once
 an archive outgrows half the VM's memory, and holds it in RAM beside the
 stack until then.
 
+### The storage step partitions a blank disk alone (2026-12-10)
+
+Setup's `storage` step gives a blank library disk two ext4 partitions:
+`backup`, a fifth of the disk up to 200 GiB, and `media`, the rest, made
+with `-T largefile -m 0`. A disk with a filesystem labelled `media`, ext4 or
+XFS, is kept as it is. Any other disk is refused untouched. Each filesystem
+is mounted by its label from `/etc/fstab`, and never over files on the VM's
+own disk. Where the kernel declines sfdisk's re-read of the table,
+`partx -a` hands it each partition.
+
+**Why.** A script that erases a disk must be sure it holds nothing: `wipefs`
+finds no signature on the disk or any partition, and it has no partitions.
+A library worth keeping is adopted by a label someone sets, never guessed
+from what the disk holds. A fifth up to 200 GiB keeps `BACKUP_KEEP`'s
+archives and leaves a small disk room for both. A library is few, large
+files, so an inode per MiB rather than per 16 KiB, and no blocks reserved
+for root, who writes nothing there, give tens of GiB of a multi-terabyte
+disk back. Labels hold when `/dev/sdX` changes between boots. The `partx`
+fallback was found on kernel 6.18, whose loop devices took no partitions
+from sfdisk's re-read (docs/records.md).
+
+**What a naive change would break.** Partitioning a disk that is not blank
+erases a library. Mounting over files hides them, and the stack seems to
+have lost them. `/dev/sdb` in `fstab` mounts the wrong disk after a boot
+that names the disks in another order.
+
 ### One `/data` tree (2026-10-08)
 
 The \*arrs mount it whole. qBittorrent, Unpackerr and qui see `torrents/`,
@@ -1487,6 +1578,10 @@ play, not a smoke failure.
 
 ### Debian's own NVIDIA driver, 550 in trixie, on trixie's own kernel (2026-10-08)
 
+The `gpu` step installs it without a desktop's packages:
+`nvidia-kernel-dkms`, `nvidia-smi`, `libcuda1`, `libnvcuvid1`,
+`libnvidia-encode1` and `nvidia-persistenced`, with the kernel's headers.
+
 **Why.** The 580 branch is Pascal's last. NVIDIA's CUDA repository for
 Debian 13 carries only 590 and later, which does not know the card, and 590
 has been reported to leave a GTX 1070 Ti's machine unable to boot. The 550
@@ -1496,6 +1591,30 @@ drivers.
 
 **What a naive change would break.** Adding NVIDIA's CUDA repository, or a
 backports kernel, trades a working card for one that no longer loads.
+
+### The card's spec is `nvidia-cdi-refresh`'s, in `/var/run/cdi` (2026-12-10)
+
+`nvidia-container-toolkit-base` alone, from NVIDIA's flat repository with
+the key kept as `tools/apt-keys/nvidia.asc`, is installed at
+`tools/host-packages.txt`'s pin and held there, and Renovate proposes each
+newer release. Its `nvidia-cdi-refresh` writes the card's spec,
+`/var/run/cdi/nvidia.yaml`, at each boot and when the driver changes, and
+Jellyfin's unit is ordered after it. Debian's driver packages are the `gpu`
+step's, not `tools/host-packages.txt`'s.
+
+**Why.** The spec lists the driver's own files, so a spec written once goes
+stale with the next driver update, and Jellyfin's unit then fails to start.
+Written at each boot by the toolkit's own units, it follows the driver. The
+base package carries `nvidia-ctk` and those units without the hooks for
+Docker's engine, which nothing here runs. Debian's driver moves with
+trixie's point releases and security updates, which a pin would hold back,
+and comes from `non-free`, which only a VM with the card adds to its
+sources.
+
+**What a naive change would break.** A spec written once by hand: the next
+driver update leaves it naming files that are gone, and Jellyfin's unit
+fails at start. The driver pinned in `tools/host-packages.txt`: a security
+update waits on a pin, and every VM without the card is asked for it.
 
 ### Intro Skipper, pinned by SHA-256 and tied to the Jellyfin pin, from `scripts/jellyfin-plugins.sh` (2026-10-08)
 

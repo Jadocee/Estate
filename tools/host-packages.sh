@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
 # The packages each host runs outside its containers, at the versions
 # tools/host-packages.txt gives them: the gateway's CrowdSec firewall bouncer
-# at an exact version from its vendor's repository and held there, and
-# Debian's own, Podman's among them, at or above a floor, which
-# unattended-upgrades keeps them above (tools/host-baseline.sh). OpenSSH's
-# come from Debian's backports for the release, the rest from the release.
+# and the media VM's NVIDIA container toolkit at an exact version from each
+# vendor's repository and held there, and Debian's own, Podman's among them,
+# at or above a floor, which unattended-upgrades keeps them above
+# (tools/host-baseline.sh). OpenSSH's come from Debian's backports for the
+# release, the rest from the release.
 # age is built from its Go module's source at an exact version
 # (tools/go/Containerfile).
 #
@@ -105,7 +106,7 @@ while read -r src pkg ver hosts extra; do
       *) list_error "${n}" "no host is called '${h}'" ;;
     esac
   done
-  case "${src}" in crowdsec | debian | backports | go) ;; *) list_error "${n}" "no source is called '${src}'" ;; esac
+  case "${src}" in crowdsec | nvidia | debian | backports | go) ;; *) list_error "${n}" "no source is called '${src}'" ;; esac
   case "${ver}" in
     '>='?*) rel=ge; ver="${ver#>=}" ;;
     '='?*) rel=eq; ver="${ver#=}" ;;
@@ -123,7 +124,7 @@ while read -r src pkg ver hosts extra; do
       by=?*) by="${kv#by=}" ;;
       src=?*) srcpkg="${kv#src=}" ;;
       mod=?*) mod="${kv#mod=}" ;;
-      *) list_error "${n}" "'${kv}' is none of when=<VAR>, by=<step>, src=<source package> and mod=<module>" ;;
+      *) list_error "${n}" "'${kv}' is none of when=<VAR>[=<value>], by=<step>, src=<source package> and mod=<module>" ;;
     esac
   done
   if [[ "${src}" == go ]]; then
@@ -147,7 +148,11 @@ while read -r src pkg ver hosts extra; do
     echo "${ver}"
     exit 0
   fi
-  [[ -z "${when}" || -n "$(env_value "${when}")" ]] || continue
+  if [[ "${when}" == *=* ]]; then
+    [[ "$(env_value "${when%%=*}")" == "${when#*=}" ]] || continue
+  else
+    [[ -z "${when}" || -n "$(env_value "${when}")" ]] || continue
+  fi
   entries+=("${src}|${pkg}|${rel}|${ver}|${by}|${mod}")
   [[ "${src}" != backports || " ${backports[*]} " == *" ${srcpkg} "* ]] || backports+=("${srcpkg}")
 done <"${LIST}"
@@ -220,14 +225,25 @@ source_def() {
       SUITE=any COMPONENT=main
       HOSTRE='packagecloud\.io/crowdsec/crowdsec'
       ;;
+    nvidia)
+      LABEL="NVIDIA's repository for its container toolkit"
+      KEYRING=/etc/apt/keyrings/nvidia-container-toolkit-keyring.asc
+      SRCFILE=/etc/apt/sources.list.d/nvidia-container-toolkit.sources
+      URI="https://nvidia.github.io/libnvidia-container/stable/deb/${arch}/"
+      SUITE=/ COMPONENT=""
+      HOSTRE='nvidia\.github\.io/libnvidia-container'
+      ;;
   esac
 }
+# A flat repository, NVIDIA's, names its directory as the suite and no
+# components.
 source_text() {
   printf '%s\n' \
     "# Written by tools/host-packages.sh at each run of setup's packages step: what" \
     "# is installed from here, and at what version, is tools/host-packages.txt's." \
-    "Types: deb" "URIs: ${URI}" "Suites: ${SUITE}" "Components: ${COMPONENT}" \
-    "Architectures: ${arch}" "Signed-By: ${KEYRING}"
+    "Types: deb" "URIs: ${URI}" "Suites: ${SUITE}"
+  [[ -z "${COMPONENT}" ]] || echo "Components: ${COMPONENT}"
+  printf '%s\n' "Architectures: ${arch}" "Signed-By: ${KEYRING}"
 }
 # Debian's backports for the release, as Debian's own sources name its
 # archive: over HTTP, whose indexes apt checks against Debian's archive key,
@@ -780,7 +796,7 @@ if (( ${#debian_want[@]} + ${#vendor_want[@]} )); then
   if [[ -n "${gone}" ]]; then
     echo "apt's sources offer none of these, so nothing was installed:" >&2
     sed 's/^/  /' <<<"${gone}" >&2
-    echo "A pin CrowdSec has not published, or a source that did not update, says why." >&2
+    echo "A pin its vendor has not published, or a source that did not update, says why." >&2
     exit 1
   fi
 fi

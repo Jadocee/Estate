@@ -99,10 +99,13 @@ PACKAGES = ROOT / "tools" / "host-packages.txt"
 APT_KEYS = ROOT / "tools" / "apt-keys"
 # The primary key of each vendor's repository that tools/apt-keys/ holds, by
 # its fingerprint: CrowdSec's is the one packagecloud.io/crowdsec/crowdsec/gpgkey
-# served on 2026-11-07, which signs that repository's InRelease. A key file
-# changed without this fails.
+# served on 2026-11-07, and NVIDIA's the one
+# nvidia.github.io/libnvidia-container/gpgkey served on 2026-12-10, each of
+# which signs its repository's InRelease. A key file changed without this
+# fails.
 KEY_FINGERPRINTS = {
     "crowdsec": "6A89E3C2303A901A889971D3376ED5326E93CD0C",
+    "nvidia": "C95B321B61E88C1809C4F759DDCAE044F796ECB0",
 }
 # What every host runs its containers with, and what Debian's podman depends
 # on beside it, PyYAML for tools/quadlet.py, which reads the stacks, and what
@@ -417,7 +420,8 @@ def facts_text():
     for e in host_packages():
         hosts = "all" if e["hosts"] == DIRS else ", ".join(e["hosts"])
         if e["when"]:
-            hosts += " (while `%s` is set)" % e["when"]
+            var, _, value = e["when"].partition("=")
+            hosts += (" (while `%s` is `%s`)" % (var, value)) if value else (" (while `%s` is set)" % var)
         origin = "go, `%s`" % e["module"] if e["src"] == "go" else e["src"]
         lines.append("| %s | %s | `%s%s` | %s | %s step |" % (
             e["pkg"], origin, e["rel"], cell(e["ver"]), hosts, e["by"] or "packages"))
@@ -918,12 +922,12 @@ def host_packages():
         if not f or f[0].startswith("#"):
             continue
         if len(f) < 4:
-            report("error", rel, n, "a line is <source> <package> <version> <hosts> [when=<VAR>] [by=<step>] "
+            report("error", rel, n, "a line is <source> <package> <version> <hosts> [when=<VAR>[=<value>]] [by=<step>] "
                    "[src=<source package>] [mod=<module>]")
             continue
         src, pkg, ver, hosts = f[:4]
         problems_before = len(problems)
-        if src not in ("crowdsec", "debian", "backports", "go"):
+        if src not in ("crowdsec", "nvidia", "debian", "backports", "go"):
             report("error", rel, n, "no source is called '%s'" % src)
         m = re.fullmatch(r"(>=|=)(.+)", ver)
         if src == "go" and not (m and m.group(1) == "=" and GO_VERSION.fullmatch(m.group(2))):
@@ -942,7 +946,7 @@ def host_packages():
         for kv in f[4:]:
             k, _, v = kv.partition("=")
             if k not in ("when", "by", "src", "mod") or not v:
-                report("error", rel, n, "'%s' is none of when=<VAR>, by=<step>, src=<source package> and "
+                report("error", rel, n, "'%s' is none of when=<VAR>[=<value>], by=<step>, src=<source package> and "
                        "mod=<module>" % kv)
             extra[k] = v
         if src == "go" and not GO_MODULE.fullmatch(extra.get("mod", "")):

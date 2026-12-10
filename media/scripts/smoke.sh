@@ -1041,4 +1041,20 @@ if [[ -x "${pkgcheck}" ]]; then
   (( checked )) || bad "tools/host-packages.sh --check printed nothing, so the host's packages are unchecked"
 fi
 
+# The library disk's mounts and the card's driver, as setup's storage and
+# gpu steps left them.
+for step in storage gpu; do
+  checked=0
+  while IFS= read -r line; do
+    checked=1
+    case "${line}" in
+      "OK    "*) pass "${line#OK    }" ;;
+      "FAIL  "*) bad "${line#FAIL  }" ;;
+      "note  "*) note "${line#note  }" ;;
+      *) bad "scripts/${step}.sh --check: ${line}" ;;
+    esac
+  done < <("${ROOT}/scripts/${step}.sh" --check 2>&1)
+  (( checked )) || bad "scripts/${step}.sh --check printed nothing, so its step is unchecked"
+done
+
 exit "${fail}"

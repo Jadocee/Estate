@@ -7,14 +7,17 @@
 # cloud-init's files and a socket for the guest agent. The run makes the apps
 # VM from the pinned cloud image, logs in as the operator with a post-quantum
 # key and over the host key the script printed, reads the VM back, and plants
-# the faults the script must refuse or name. Each case states what it
-# expects, and the run exits 1 if any does not hold. Run it when the script
-# or its image changes (the estate's AGENTS.md).
+# the faults the script must refuse or name. It then makes the media VM with
+# a card from a PCI bus made of files and a library disk, which the guest's
+# own storage step partitions and mounts. Each case states what it expects,
+# and the run exits 1 if any does not hold. Run it when the script or its
+# image changes (the estate's AGENTS.md).
 #
 #   tests/proxmox-vm.sh           needs Podman, or Docker, Debian's archive,
 #                                 and the guest's mirror over HTTPS. About
 #                                 fifteen minutes, as QEMU emulates the CPU
-#   tests/proxmox-vm.sh --quick   the refusals and cloud-init's files alone
+#   tests/proxmox-vm.sh --quick   the refusals and cloud-init's files alone,
+#                                 in about a minute
 #
 # The image is fetched once into ~/.cache/estate and checked against the
 # script's own SHA-512. The container runs on the host's network so that a
@@ -47,7 +50,7 @@ if [[ "${1:-}" != --inside ]]; then
     pinned "${image}.part" || { rm -f "${image:?}.part"; echo "The image fetched is not the one the script pins." >&2; exit 2; }
     mv -f "${image}.part" "${image}"
   fi
-  "${engine}" run --rm --init --network host --cap-add NET_RAW -e QUICK="${quick}" -e HTTP_PROXY -e HTTPS_PROXY -e NO_PROXY \
+  "${engine}" run --rm --init --network host --cap-add NET_RAW --cap-add MKNOD -e QUICK="${quick}" -e HTTP_PROXY -e HTTPS_PROXY -e NO_PROXY \
     -e http_proxy -e https_proxy -e no_proxy -v "${ROOT}:/tree:ro" -v "${cache}:/image:ro" "${IMAGE}" \
     bash /tree/tests/proxmox-vm.sh --inside
   exit $?
@@ -137,6 +140,42 @@ cat /keys/weak.pub /root/.ssh/id_rsa.pub >/root/.ssh/authorized_keys
 out="$(apply apps "${NET[@]}" alex)"; rc=$?
 expect "root's keys only weak or the host's own: refused" has "${out}" "holds none the policy takes"
 mv -f /root/authorized_keys.kept /root/.ssh/authorized_keys
+out="$(apply apps "${NET[@]}" alex --gpu 01:00)"; rc=$?
+expect "--gpu for the apps VM: refused" has "${out}" "--gpu is the media VM's alone"
+out="$(apply apps "${NET[@]}" alex --data-disk /dev/disk/by-id/ata-TEST_DISK)"; rc=$?
+expect "--data-disk for the apps VM: refused" has "${out}" "--data-disk is the media VM's alone"
+out="$(apply media "${NET[@]}" alex --data-disk /dev/sdb)"; rc=$?
+expect "a library disk by a name that can change at boot: refused" has "${out}" "is not a whole disk under /dev/disk/by-id"
+out="$(apply media "${NET[@]}" alex --data-disk /dev/disk/by-id/ata-TEST_DISK-part1)"; rc=$?
+expect "a partition as the library disk: refused" has "${out}" "is not a whole disk under /dev/disk/by-id"
+out="$(apply media "${NET[@]}" alex --gpu 1:0)"; rc=$?
+expect "a card's address lspci would not print: refused" has "${out}" "'1:0' is no PCI address"
+
+# The script with the PCI bus it reads made of files: an NVIDIA card and its
+# audio on vfio-pci, a NIC, a card by no maker the stacks serve, and Intel's
+# card still on its driver.
+FS=/tmp/proxmox-vm-fakesys.sh
+sed 's|^SYS=/sys$|SYS=/fake/sys|' "${S}" >"${FS}"
+grep -qx 'SYS=/fake/sys' "${FS}" || { echo "proxmox-vm.sh no longer sets SYS on a line of its own, which this test replaces."; exit 2; }
+applyf() { bash -s -- "$@" <"${FS}" 2>&1; }
+pci() {
+  local d="/fake/sys/bus/pci/devices/$1"
+  mkdir -p "${d}"
+  echo "$2" >"${d}/class"
+  echo "$3" >"${d}/vendor"
+  [[ -z "${4:-}" ]] || ln -sfn "../../../bus/pci/drivers/$4" "${d}/driver"
+}
+pci 0000:01:00.0 0x030000 0x10de vfio-pci
+pci 0000:01:00.1 0x040300 0x10de vfio-pci
+pci 0000:02:00.0 0x020000 0x8086 igb
+pci 0000:03:00.0 0x030000 0x1234
+pci 0000:04:00.0 0x030000 0x8086 i915
+out="$(applyf media "${NET[@]}" alex --gpu 07:00)"; rc=$?
+expect "no device at the address: refused" has "${out}" "No device is at 0000:07:00 here"
+out="$(applyf media "${NET[@]}" alex --gpu 02:00.0)"; rc=$?
+expect "a device that is no display card: refused" has "${out}" "0000:02:00.0 is no display card"
+out="$(applyf media "${NET[@]}" alex --gpu 03:00)"; rc=$?
+expect "a card by a maker the stacks do not serve: refused" has "${out}" "is not NVIDIA's, Intel's or AMD's"
 
 section "3. cloud-init's files"
 out="$(apply apps "${NET[@]}" alex --render /render --mac BC:24:11:AA:BB:CC)"; rc=$?
@@ -179,7 +218,20 @@ L='d["network"]["ethernets"]["lan"]'
 expect "the NIC matched by its MAC and named ens18" test "$(lan "(${L}['match'], ${L}['set-name'])")" = "({'macaddress': 'bc:24:11:aa:bb:cc'}, 'ens18')"
 expect "... the fixed address, its route and resolver" test "$(lan "(${L}['addresses'], ${L}['routes'], ${L}['nameservers']['addresses'])")" = "(['10.0.2.15/24'], [{'to': 'default', 'via': '10.0.2.2'}], ['10.0.2.3'])"
 expect "... no DHCP and no router advertisements" test "$(lan "(${L}['dhcp4'], ${L}['dhcp6'], ${L}['accept-ra'])")" = "(False, False, False)"
-(( QUICK )) && finish
+expect "no card: nouveau left alone" test "$(q "${ud}" '[f["path"] for f in d["write_files"] if "nouveau" in f["path"]]')" = "[]"
+out="$(applyf media "${NET[@]}" alex --render /render-nvidia --mac BC:24:11:AA:BB:CD --gpu 0000:01:00 --data-disk /dev/disk/by-id/ata-TEST_DISK)"; rc=$?
+expect "the media VM with NVIDIA's card and a library disk, --render: exit 0" test "${rc}" -eq 0
+out="$(cloud-init schema -c /render-nvidia/user-data 2>&1)"
+expect "... its user-data in cloud-init's schema" has "${out}" "Valid schema"
+ud="$(read_yaml /render-nvidia/user-data)"
+NV='[f for f in d["write_files"] if f["path"] == "/etc/modprobe.d/selfhost-nouveau.conf"]'
+expect "... nouveau kept off the card from the first boot" test "$(q "${ud}" "${NV}[0]['content'].split(chr(10))[-3:]")" = "['blacklist nouveau', 'options nouveau modeset=0', '']"
+expect "... and out of the initramfs before the agent starts" test "$(q "${ud}" 'd["runcmd"][-2:]')" = "[['update-initramfs', '-u', '-k', 'all'], ['systemctl', 'start', 'qemu-guest-agent.service']]"
+out="$(applyf media "${NET[@]}" alex --render /render-intel --mac BC:24:11:AA:BB:CE --gpu 04:00)"; rc=$?
+expect "the media VM with Intel's card, --render: exit 0" test "${rc}" -eq 0
+ud="$(read_yaml /render-intel/user-data)"
+expect "... nouveau left alone" test "$(q "${ud}" "len(${NV})")" = 0
+expect "... and the initramfs as it is" test "$(q "${ud}" '"update-initramfs" in str(d["runcmd"])')" = False
 
 # --- the stand-in for Proxmox VE ----------------------------------------------
 mkdir -p "${FAKE}" /usr/local/lib
@@ -190,7 +242,7 @@ STATE = "/var/lib/fakepve"
 VZ = "/var/lib/vz"
 OVMF = "/usr/share/OVMF"
 KNOWN = {"name", "ostype", "machine", "bios", "efidisk0", "cpu", "cores", "memory", "balloon", "scsihw",
-         "scsi0", "net0", "agent", "ide2", "boot", "onboot", "description", "cicustom"}
+         "scsi0", "net0", "agent", "ide2", "boot", "onboot", "description", "cicustom", "hostpci0", "scsi1"}
 
 
 def die(msg, code=255):
@@ -366,6 +418,16 @@ def start(vmid):
             "-device", "virtserialport,chardev=qga0,name=org.qemu.guest_agent.0",
             "-display", "none", "-serial", "file:%s" % path(vmid, "console"),
             "-daemonize", "-pidfile", path(vmid, "pid")]
+    if "scsi1" in conf:
+        # The host's disk, which a container cannot open, as a sparse file
+        # of 20 GiB under the name Proxmox gives the drive.
+        lib = path(vmid, "scsi1.raw")
+        if not os.path.exists(lib):
+            with open(lib, "wb") as f:
+                f.truncate(20 << 30)
+        cmd += ["-device", "virtio-scsi-pci,id=virtioscsi1,bus=pci.3,addr=0x2",
+                "-drive", "file=%s,if=none,id=drive-scsi1,format=raw,cache=unsafe" % lib,
+                "-device", "scsi-hd,bus=virtioscsi1.0,drive=drive-scsi1,id=scsi1"]
     if "ide2" in conf:
         if "cicustom" not in conf:
             die("fake: a cloud-init drive without cicustom is not in this test")
@@ -430,6 +492,13 @@ def qm(args):
             else:
                 if k == "cicustom":
                     cicustom(v)
+                elif k == "scsi1":
+                    m = re.fullmatch(r"(/dev/disk/by-id/[^,]+),(.*)", v)
+                    if not m or not os.path.exists(m.group(1)):
+                        die("400 Parameter verification failed.\nscsi1: unable to parse drive options")
+                    v = "%s,%s,size=20G" % (m.group(1), m.group(2))
+                elif k == "hostpci0" and not re.fullmatch(r"0000:[0-9a-f]{2}:[0-9a-f]{2},pcie=1", v):
+                    die("400 Parameter verification failed.\nhostpci0: invalid format")
                 conf[k] = v
         save(vmid, conf)
     elif cmd == "disk resize":
@@ -564,8 +633,66 @@ vm_ssh() {
     -o StrictHostKeyChecking=yes -o HostKeyAlgorithms=ssh-mldsa44-ed25519 "$@" 2>&1
 }
 
-section "4. refused on the host"
-mkdir -p "${FAKE}"
+section "4. the media VM's card and disk, refused on the host"
+# lsblk as the host would answer for the disk, from /fake/lsblk/<column>: a
+# line for the disk, then one for each partition.
+mkdir -p /fake/lsblk /dev/disk/by-id
+cat >/usr/local/sbin/lsblk <<'STUB'
+#!/bin/bash
+col="" first=0
+for a; do
+  case "${a}" in
+    -*d*o) first=1 ;;
+  esac
+  [[ "${a}" =~ ^[A-Z]+$ ]] && col="${a}"
+done
+[[ -n "${col}" && -f "/fake/lsblk/${col}" ]] || exit 32
+if (( first )); then head -n 1 "/fake/lsblk/${col}"; else cat "/fake/lsblk/${col}"; fi
+STUB
+chmod 0755 /usr/local/sbin/lsblk
+disk_is() {
+  printf '%s\n' disk part >/fake/lsblk/TYPE
+  printf '%s\n' "" "" >/fake/lsblk/MOUNTPOINT
+  printf '%s\n' "" ext4 >/fake/lsblk/FSTYPE
+  printf '%s\n' 1 1 >/fake/lsblk/ROTA
+}
+disk_is
+MEDIA_NET=(10.0.2.16/24 --gateway 10.0.2.2 --dns 10.0.2.3)
+DISK=/dev/disk/by-id/ata-TEST_DISK
+out="$(applyf media "${MEDIA_NET[@]}" alex --gpu 04:00)"; rc=$?
+expect "a card still on its own driver: refused" has "${out}" "0000:04:00.0 is bound to i915, not vfio-pci"
+expect "... naming the host's step and its check" has "${out}" "run proxmox-host.sh --gpu 04:00 and reboot"
+printf '{"name": "old-media", "hostpci0": "0000:01:00,pcie=1", "net0": "virtio=BC:24:11:00:00:02,bridge=vmbr0"}\n' >"${FAKE}/106.json"
+out="$(applyf media "${MEDIA_NET[@]}" alex --gpu 01:00)"; rc=$?
+expect "a card another VM has: refused" has "${out}" "VM 106 has the card at 0000:01:00 already"
+rm -f "${FAKE}/106.json"
+out="$(applyf media "${MEDIA_NET[@]}" alex --data-disk "${DISK}")"; rc=$?
+expect "a library disk that is not here: refused" has "${out}" "${DISK} is no disk here"
+mknod /dev/sdx b 8 240 && ln -sfn ../../sdx "${DISK}" || { echo "mknod could not make a disk's node: is the container given MKNOD?"; exit 2; }
+printf '%s\n' part >/fake/lsblk/TYPE
+out="$(applyf media "${MEDIA_NET[@]}" alex --data-disk "${DISK}")"; rc=$?
+expect "a partition behind the by-id name: refused" has "${out}" "${DISK} is /dev/sdx, which is no whole disk"
+disk_is
+printf '%s\n' "" /srv/old >/fake/lsblk/MOUNTPOINT
+out="$(applyf media "${MEDIA_NET[@]}" alex --data-disk "${DISK}")"; rc=$?
+expect "a disk the host has mounted: refused" has "${out}" "The host has /dev/sdx mounted at /srv/old"
+disk_is
+printf '%s\n' "" LVM2_member >/fake/lsblk/FSTYPE
+out="$(applyf media "${MEDIA_NET[@]}" alex --data-disk "${DISK}")"; rc=$?
+expect "a disk holding the host's LVM: refused" has "${out}" "/dev/sdx holds LVM2_member"
+disk_is
+printf '%s\n' disk crypt >/fake/lsblk/TYPE
+out="$(applyf media "${MEDIA_NET[@]}" alex --data-disk "${DISK}")"; rc=$?
+expect "a disk the host has open: refused" has "${out}" "The host has /dev/sdx open as crypt"
+disk_is
+printf '{"name": "old-media", "scsi1": "%s,backup=0,iothread=1,size=20G", "net0": "virtio=BC:24:11:00:00:02,bridge=vmbr0"}\n' "${DISK}" >"${FAKE}/107.json"
+out="$(applyf media "${MEDIA_NET[@]}" alex --data-disk "${DISK}")"; rc=$?
+expect "a disk another VM has: refused" has "${out}" "VM 107 has ${DISK} already"
+rm -f "${FAKE}/107.json"
+expect "no VM made by any of them" test "$(pvesh get /cluster/resources --type vm --output-format json)" = "[]"
+(( QUICK )) && finish
+
+section "5. refused on the host"
 printf '{"name": "apps", "net0": "virtio=BC:24:11:00:00:01,bridge=vmbr0"}\n' >"${FAKE}/105.json"
 out="$(apply apps "${NET[@]}" alex)"; rc=$?
 expect "a VM called apps already: exit 1" test "${rc}" -eq 1
@@ -587,7 +714,7 @@ expect "... saying so" has "${out}" "is not the one pinned"
 expect "... nothing left in the import directory" test -z "$(ls -A "${IMPORT}")"
 expect "... and no VM made" test "$(pvesh get /cluster/resources --type vm --output-format json)" = "[]"
 
-section "5. the apps VM, made"
+section "6. the apps VM, made"
 : >"${IMPORT}/debian-13-generic-amd64-20260101-0001.qcow2"
 start=${SECONDS}
 out="$(apply apps "${NET[@]}" alex)"; rc=$?
@@ -625,7 +752,7 @@ echo "sshd answered ${waited} seconds after the script returned"
 out="$(tail -n 40 "${FAKE}/100.console" 2>/dev/null)"
 expect "sshd answering within ten minutes of the restart" test "${waited}" -lt 600
 
-section "6. the VM, as the operator finds it"
+section "7. the VM, as the operator finds it"
 out="$(vm_ssh 100 -v alex@127.0.0.1 echo in)"
 expect "alex logs in with the ML-DSA-44 key" bash -c 'grep -qx in <<<"$1" && grep -q "Remote: /home/alex/.ssh/authorized_keys:1: key options" <<<"$1"' _ "${out}"
 expect "... the host signing with ML-DSA-44" has "${out}" "Server host key: ssh-mldsa44-ed25519"
@@ -656,13 +783,13 @@ out="$(timeout 30 ssh -p "${port}" -o BatchMode=yes -o PreferredAuthentications=
        -o StrictHostKeyChecking=yes alex@127.0.0.1 true 2>&1)"
 expect "a password not offered over SSH" has "${out}" "Permission denied (publickey)"
 
-section "7. again, for the same VM"
+section "8. again, for the same VM"
 out="$(apply apps "${NET[@]}" alex)"; rc=$?
 expect "refused: exit 1" test "${rc}" -eq 1
 expect "... as apps exists" has "${out}" "A VM called apps exists already"
 qm shutdown 100 --timeout 300
 
-section "8. a first boot that never reaches Debian's mirror"
+section "9. a first boot that never reaches Debian's mirror"
 start=${SECONDS}
 export FAKEPVE_MIRROR=dead
 out="$(apply personal "${NET[@]}" bea)"; rc=$?
@@ -677,5 +804,45 @@ expect "the VM left stopped" test "$(qm status 101)" = "status: stopped"
 expect "... with its cloud-init drive and snippets, to start again" test -s /var/lib/vz/snippets/estate-personal-user.yaml
 expect "... and Start at boot still off" grep -qx "onboot: 0" <<<"$(qm config 101)"
 expect "no password shown for a VM that is not made" lacks "${out}" "password, for sudo"
+
+section "10. the media VM, with NVIDIA's card and a library disk"
+disk_is
+start=${SECONDS}
+out="$(applyf media "${MEDIA_NET[@]}" alex --gpu 01:00 --data-disk "${DISK}")"; rc=$?
+echo "the script took $(( (SECONDS - start) / 60 )) minutes"
+expect "exit 0" test "${rc}" -eq 0
+expect "... VM 102, sized as media/docs/01-proxmox.md says" has "${out}" "Creating VM 102, media: 4 cores, 6144 MiB, a 64 GiB disk on local-lvm."
+expect "... the disk named as its scsi1" has "${out}" "The library disk ${DISK} is its scsi1, left out of the host's backups."
+expect "... the card as its hostpci0, with Secure Boot off" has "${out}" "The NVIDIA card at 0000:01:00 is its hostpci0, and Secure Boot is off for its driver."
+media_pw="$(awk '/password, for sudo:/ {print $NF}' <<<"${out}")"
+conf="$(qm config 102)"
+expect "config: EFI with no keys enrolled" grep -qE '^efidisk0: local-lvm:vm-102-disk-0,efitype=4m,pre-enrolled-keys=0' <<<"${conf}"
+expect "config: the card, PCI Express" grep -qx "hostpci0: 0000:01:00,pcie=1" <<<"${conf}"
+expect "config: the disk out of backups, with its own I/O thread" grep -qx "scsi1: ${DISK},backup=0,iothread=1,size=20G" <<<"${conf}"
+expect "config: Start at boot off until the card is proven" grep -qx "onboot: 0" <<<"${conf}"
+port="$(cat "${FAKE}/102.port")"
+awk -v p="[127.0.0.1]:${port}" '/for known_hosts:/ {k = 1; next} k && $2 ~ /^ssh-/ {print p, $2, $3; next} {k = 0}' <<<"${out}" >/tmp/known_hosts
+start=${SECONDS}
+until [[ "$(banner "${port}")" == SSH- ]] || (( SECONDS - start >= 600 )); do sleep 5; done
+out="$(vm_ssh 102 alex@127.0.0.1 'cat /etc/modprobe.d/selfhost-nouveau.conf; lsinitramfs "/boot/initrd.img-$(uname -r)" | grep -c "modprobe.d/selfhost-nouveau.conf"; [ "$(od -An -t u1 /sys/firmware/efi/efivars/SecureBoot-8be4df61-93ca-11d2-aa0d-00e098032b8c 2>/dev/null | awk "{print \$NF}")" = 1 ] || echo secure-boot-off; readlink -f /dev/disk/by-id/scsi-0QEMU_QEMU_HARDDISK_drive-scsi1')"
+expect "nouveau kept off the card" grep -qx "blacklist nouveau" <<<"${out}"
+expect "... in the initramfs the VM boots" grep -qx 1 <<<"${out}"
+expect "Secure Boot off" grep -qx secure-boot-off <<<"${out}"
+expect "the library disk under the name setup's storage step looks for" grep -qxE '/dev/sd[a-z]' <<<"${out}"
+# The guest's own storage step on that disk: udev, the guest's kernel and
+# the cloud image's tools, from the fixture's .env.
+tar -C /tree -cf - media/scripts/storage.sh media/scripts/lib.sh tools/podman.sh | vm_ssh 102 alex@127.0.0.1 'mkdir -p t && tar -C t -xf -'
+vm_ssh 102 alex@127.0.0.1 'cat >t/media/.env' </tree/tests/fixtures/media.env
+out="$(printf '%s\n' "${media_pw}" | vm_ssh 102 alex@127.0.0.1 'sudo -S -p "" sh -c "t/media/scripts/storage.sh && t/media/scripts/storage.sh --check && findmnt -nro SOURCE,TARGET,FSTYPE /srv/media/data /srv/backup && grep ^LABEL= /etc/fstab"')"
+expect "the storage step partitions and mounts the blank disk" has "${out}" "Partitioning /dev/disk/by-id/scsi-0QEMU_QEMU_HARDDISK_drive-scsi1, which is blank: 4096 MiB labelled backup"
+expect "... media at DATA_ROOT, ext4" grep -qxE '/dev/sd[a-z]2 /srv/media/data ext4' <<<"${out}"
+expect "... backup at BACKUP_DEST's parent" grep -qxE '/dev/sd[a-z]1 /srv/backup ext4' <<<"${out}"
+expect "... its check passing" bash -c 'grep -q "^OK    .*labelled media, is mounted at /srv/media/data" <<<"$1" && ! grep -q "^FAIL" <<<"$1"' _ "${out}"
+printf '%s\n' "${media_pw}" | vm_ssh 102 alex@127.0.0.1 'sudo -S -p "" reboot' >/dev/null
+start=${SECONDS}
+until (( SECONDS - start >= 30 )) && [[ "$(banner "${port}")" == SSH- ]] || (( SECONDS - start >= 600 )); do sleep 5; done
+out="$(vm_ssh 102 alex@127.0.0.1 'findmnt -nro TARGET /srv/media/data /srv/backup')"
+expect "both mounted again by fstab after a reboot" test "$(paste -sd ' ' <<<"${out}")" = "/srv/media/data /srv/backup"
+qm shutdown 102 --timeout 300
 
 finish

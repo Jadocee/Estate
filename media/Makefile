@@ -5,6 +5,7 @@ STACK := ../tools/stack.sh .
 
 .PHONY: help setup purge reinstall packages reload validate up down restart pull build update logs ps smoke heal \
         backup backup-push backup-verify drill restore firewall firewall-check proxmox-firewall check-tags downloads seeding aurral jellyfin firstrun plugins sso dashboard transcode \
+        storage gpu \
         dispatcharr-db tunnel-key
 
 help:
@@ -116,6 +117,12 @@ downloads: ## Converge the download side's wiring to config/static/downloads/dow
 
 seeding: ## Converge qBittorrent's share limit: by default, no seeding
 	@./scripts/qbittorrent-seeding.sh
+
+storage: ## Partition a blank library disk, or take one labelled media, and mount it for DATA_ROOT and BACKUP_DEST
+	@sudo ./scripts/storage.sh
+
+gpu: ## Install the passed-through card's driver, NVIDIA's toolkit or the firmware, and set GPU and COMPOSE_FILE
+	@sudo ./scripts/gpu.sh
 
 jellyfin: ## Jellyfin's first run: its wizard, administrator, libraries, JELLYFIN_API_KEY and Janitorr's account
 	@sudo ./scripts/jellyfin-setup.sh

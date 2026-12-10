@@ -98,6 +98,18 @@
       registryUrlTemplate: "https://packagecloud.io/crowdsec/crowdsec/any?suite=any&components=main&binaryArch=arm64",
     },
     {
+      // NVIDIA's container toolkit on the media VM, from NVIDIA's flat
+      // repository, which the deb datasource cannot read: its releases on
+      // GitHub stand in, and the package's own revision, -1, stays.
+      customType: "regex",
+      managerFilePatterns: ["/^tools/host-packages\\.txt$/"],
+      matchStrings: ["\\nnvidia[ \\t]+(?<depName>[a-z0-9.+-]+)[ \\t]+=(?<currentValue>\\d+\\.\\d+\\.\\d+)-1[ \\t]"],
+      datasourceTemplate: "github-releases",
+      packageNameTemplate: "NVIDIA/nvidia-container-toolkit",
+      extractVersionTemplate: "^v(?<version>\\d+\\.\\d+\\.\\d+)$",
+      versioningTemplate: "semver",
+    },
+    {
       // The commands the hosts build from a Go module's source:
       // tools/host-packages.sh builds each at the version given, at the next
       // make reload.
@@ -188,6 +200,12 @@
       matchPackageNames: ["crowdsec-firewall-bouncer-nftables"],
       labels: ["pins", "read-the-notes"],
       prBodyNotes: ["The gateway's validate.sh holds the bouncer's template to the keys one release reads: read this release's source against config/templates/bouncer/ before merging. The bouncer step installs the pin at the next make reload."],
+    },
+    {
+      matchDatasources: ["github-releases"],
+      matchPackageNames: ["nvidia-container-toolkit-base"],
+      labels: ["pins", "read-the-notes"],
+      prBodyNotes: ["The media VM's gpu step installs this pin at its next make reload with GPU=nvidia, from nvidia.github.io/libnvidia-container/stable/deb/amd64/, whose Packages must list it first: a release on GitHub can come before the package. Its nvidia-cdi-refresh service writes the card's spec for Podman, so read the release's notes for CDI before merging."],
     },
     {
       matchDatasources: ["go"],

@@ -611,11 +611,12 @@ schedule pausing it early on Sundays.
 - Not run: against a Samsung television, on the Pi or with the lists from their
   own hosts.
 
-### The Proxmox host's script (2026-12-07)
+### The Proxmox host's script (2026-12-10)
 
 `tests/proxmox-host.sh` ran `scripts/proxmox-host.sh` in a Debian 13 container
 dressed as a fresh Proxmox VE 9 host, its enterprise repositories on, trixie's
-OpenSSH running and root's `authorized_keys` a link into `/etc/pve`: 78 of 78.
+OpenSSH running and root's `authorized_keys` a link into `/etc/pve`: 108 of
+108.
 
 - With no key for root it exited 1, naming `ssh-copy-id`, and wrote no policy.
   It had turned the enterprise repositories off, in deb822 files and a `.list`,
@@ -642,8 +643,23 @@ OpenSSH running and root's `authorized_keys` a link into `/etc/pve`: 78 of 78.
   second run changed nothing, a run without the URL kept the target, and
   `--check` found it. Given another URL, `--check` failed and a run replaced
   the secret alone.
+- `--gpu` against a sysfs of stand-in devices: the GTX 1070 Ti's two
+  functions as the boot display, a SATA controller and a USB controller.
+  Refused with nothing changed: an address `lspci` never prints, the SATA
+  controller's, the IOMMU off and the USB controller in the card's group.
+  Given `01:00`, it wrote both functions' IDs to `vfio-pci` ahead of
+  `nouveau`, `nvidia` and the sound driver, vfio's modules,
+  `iommu=pt initcall_blacklist=sysfb_init` in GRUB's drop-in, and ran
+  `update-initramfs` and `update-grub`, saying to reboot and that the screen
+  goes dark. A second run changed nothing. `--check` failed the functions
+  before the reboot, as the file was newer than the boot, and a kernel
+  without `iommu=pt`, then passed after it. It failed `nouveau` holding the
+  card after a later boot and the framebuffer's option lost. On a host
+  booted by `proxmox-boot-tool`, the options went to `/etc/kernel/cmdline`,
+  refreshed by it, with no GRUB file.
 - Not run: on a Proxmox host. `pveversion` was a stand-in, `/etc/pve` an
   ordinary directory and `pvesh` absent, so no test notification was sent.
+  No card was bound to `vfio-pci` by a real boot.
   The files follow Proxmox's own writer (proxmox-section-config), which
   writes each property as a tab, its name and its value, in order of name.
 
@@ -692,6 +708,8 @@ docs/08-proxmox.md was read against Proxmox VE 9.2, its manuals at 9.2.13 and
 qemu-server at its commit of 2026-11-05. A restore comments out a drive marked
 `backup=0`. `qmrestore` takes a storage volume ID. Every `qm`, `qmrestore` and
 `pvesm` option the pages use exists. 9.2's nftables firewall is still opt-in.
+`sysfb_init` is still a `device_initcall` in Linux 7.4-rc1, so
+`initcall_blacklist=sysfb_init` still names it on Proxmox VE 9.2's kernel.
 Not run: any of it on a Proxmox host.
 
 ## Authentik

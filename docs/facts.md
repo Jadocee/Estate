@@ -117,6 +117,7 @@ from its Go module's source at that version, in `/usr/local/bin`.
 | Package | From | Version | Hosts | Installed by |
 |---|---|---|---|---|
 | crowdsec-firewall-bouncer-nftables | crowdsec | `=0.0.38` | gateway | bouncer step |
+| nvidia-container-toolkit-base | nvidia | `=1.20.2-1` | media (while `GPU` is `nvidia`) | gpu step |
 | ca-certificates | debian | `>=20250419+deb13u1` | all | packages step |
 | curl | debian | `>=8.14.1-2+deb13u7` | all | packages step |
 | git | debian | `>=1:2.47.3-0+deb13u1` | all | packages step |
