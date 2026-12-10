@@ -657,36 +657,35 @@ disk_is() {
   printf '%s\n' 1 1 >/fake/lsblk/ROTA
 }
 disk_is
-MEDIA_NET=(10.0.2.16/24 --gateway 10.0.2.2 --dns 10.0.2.3)
 DISK=/dev/disk/by-id/ata-TEST_DISK
-out="$(applyf media "${MEDIA_NET[@]}" alex --gpu 04:00)"; rc=$?
+out="$(applyf media "${NET[@]}" alex --gpu 04:00)"; rc=$?
 expect "a card still on its own driver: refused" has "${out}" "0000:04:00.0 is bound to i915, not vfio-pci"
 expect "... naming the host's step and its check" has "${out}" "run proxmox-host.sh --gpu 04:00 and reboot"
 printf '{"name": "old-media", "hostpci0": "0000:01:00,pcie=1", "net0": "virtio=BC:24:11:00:00:02,bridge=vmbr0"}\n' >"${FAKE}/106.json"
-out="$(applyf media "${MEDIA_NET[@]}" alex --gpu 01:00)"; rc=$?
+out="$(applyf media "${NET[@]}" alex --gpu 01:00)"; rc=$?
 expect "a card another VM has: refused" has "${out}" "VM 106 has the card at 0000:01:00 already"
 rm -f "${FAKE}/106.json"
-out="$(applyf media "${MEDIA_NET[@]}" alex --data-disk "${DISK}")"; rc=$?
+out="$(applyf media "${NET[@]}" alex --data-disk "${DISK}")"; rc=$?
 expect "a library disk that is not here: refused" has "${out}" "${DISK} is no disk here"
 mknod /dev/sdx b 8 240 && ln -sfn ../../sdx "${DISK}" || { echo "mknod could not make a disk's node: is the container given MKNOD?"; exit 2; }
 printf '%s\n' part >/fake/lsblk/TYPE
-out="$(applyf media "${MEDIA_NET[@]}" alex --data-disk "${DISK}")"; rc=$?
+out="$(applyf media "${NET[@]}" alex --data-disk "${DISK}")"; rc=$?
 expect "a partition behind the by-id name: refused" has "${out}" "${DISK} is /dev/sdx, which is no whole disk"
 disk_is
 printf '%s\n' "" /srv/old >/fake/lsblk/MOUNTPOINT
-out="$(applyf media "${MEDIA_NET[@]}" alex --data-disk "${DISK}")"; rc=$?
+out="$(applyf media "${NET[@]}" alex --data-disk "${DISK}")"; rc=$?
 expect "a disk the host has mounted: refused" has "${out}" "The host has /dev/sdx mounted at /srv/old"
 disk_is
 printf '%s\n' "" LVM2_member >/fake/lsblk/FSTYPE
-out="$(applyf media "${MEDIA_NET[@]}" alex --data-disk "${DISK}")"; rc=$?
+out="$(applyf media "${NET[@]}" alex --data-disk "${DISK}")"; rc=$?
 expect "a disk holding the host's LVM: refused" has "${out}" "/dev/sdx holds LVM2_member"
 disk_is
 printf '%s\n' disk crypt >/fake/lsblk/TYPE
-out="$(applyf media "${MEDIA_NET[@]}" alex --data-disk "${DISK}")"; rc=$?
+out="$(applyf media "${NET[@]}" alex --data-disk "${DISK}")"; rc=$?
 expect "a disk the host has open: refused" has "${out}" "The host has /dev/sdx open as crypt"
 disk_is
 printf '{"name": "old-media", "scsi1": "%s,backup=0,iothread=1,size=20G", "net0": "virtio=BC:24:11:00:00:02,bridge=vmbr0"}\n' "${DISK}" >"${FAKE}/107.json"
-out="$(applyf media "${MEDIA_NET[@]}" alex --data-disk "${DISK}")"; rc=$?
+out="$(applyf media "${NET[@]}" alex --data-disk "${DISK}")"; rc=$?
 expect "a disk another VM has: refused" has "${out}" "VM 107 has ${DISK} already"
 rm -f "${FAKE}/107.json"
 expect "no VM made by any of them" test "$(pvesh get /cluster/resources --type vm --output-format json)" = "[]"
@@ -808,7 +807,7 @@ expect "no password shown for a VM that is not made" lacks "${out}" "password, f
 section "10. the media VM, with NVIDIA's card and a library disk"
 disk_is
 start=${SECONDS}
-out="$(applyf media "${MEDIA_NET[@]}" alex --gpu 01:00 --data-disk "${DISK}")"; rc=$?
+out="$(applyf media "${NET[@]}" alex --gpu 01:00 --data-disk "${DISK}")"; rc=$?
 echo "the script took $(( (SECONDS - start) / 60 )) minutes"
 expect "exit 0" test "${rc}" -eq 0
 expect "... VM 102, sized as media/docs/01-proxmox.md says" has "${out}" "Creating VM 102, media: 4 cores, 6144 MiB, a 64 GiB disk on local-lvm."
@@ -824,6 +823,9 @@ port="$(cat "${FAKE}/102.port")"
 awk -v p="[127.0.0.1]:${port}" '/for known_hosts:/ {k = 1; next} k && $2 ~ /^ssh-/ {print p, $2, $3; next} {k = 0}' <<<"${out}" >/tmp/known_hosts
 start=${SECONDS}
 until [[ "$(banner "${port}")" == SSH- ]] || (( SECONDS - start >= 600 )); do sleep 5; done
+waited=$(( SECONDS - start ))
+echo "sshd answered ${waited} seconds after the script returned"
+expect "sshd answering within ten minutes of the restart" test "${waited}" -lt 600
 out="$(vm_ssh 102 alex@127.0.0.1 'cat /etc/modprobe.d/selfhost-nouveau.conf; lsinitramfs "/boot/initrd.img-$(uname -r)" | grep -c "modprobe.d/selfhost-nouveau.conf"; [ "$(od -An -t u1 /sys/firmware/efi/efivars/SecureBoot-8be4df61-93ca-11d2-aa0d-00e098032b8c 2>/dev/null | awk "{print \$NF}")" = 1 ] || echo secure-boot-off; readlink -f /dev/disk/by-id/scsi-0QEMU_QEMU_HARDDISK_drive-scsi1')"
 expect "nouveau kept off the card" grep -qx "blacklist nouveau" <<<"${out}"
 expect "... in the initramfs the VM boots" grep -qx 1 <<<"${out}"
