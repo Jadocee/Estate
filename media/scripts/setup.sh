@@ -22,12 +22,14 @@ source "${ROOT}/../tools/progress.sh" ||
 # sso comes before plugins: the plugins step fails anything in Jellyfin's
 # plugins directory but the pins, and the sso step is what replaces the SSO
 # plugin's previous version once its pin moves.
-STEPS=(packages preflight env validate host firewall seed stack jellyfin firstrun downloads seeding aurral sso plugins dashboard transcode schedule smoke)
+STEPS=(packages preflight env validate storage gpu host firewall seed stack jellyfin firstrun downloads seeding aurral sso plugins dashboard transcode schedule smoke)
 declare -A WHAT=(
   [packages]="Podman and Debian's other packages at their floors (root)"
   [preflight]="the tools, and that .env describes this host"
   [env]="generate every empty secret in .env, or adopt the one an app already holds, and derive each sign-in secret from SSO_SEED"
   [validate]="scripts/validate.sh"
+  [storage]="partition a blank library disk, or take one labelled media, and mount it for DATA_ROOT and BACKUP_DEST (root)"
+  [gpu]="the passed-through card's driver, NVIDIA's container toolkit or the firmware, then GPU and COMPOSE_FILE in .env (root)"
   [host]="the account, the trees, Podman's settings and socket, the networks, the secret files and the OS baseline (root)"
   [firewall]="table inet media, with a 120-second revert unless kept (root)"
   [seed]="qBittorrent's account, key and static port, Jellyfin's known proxy, and SABnzbd's port and keys (root)"
@@ -44,7 +46,7 @@ declare -A WHAT=(
   [schedule]="the heal, backup, drill and smoke timers, and the off-box push once configured (root)"
   [smoke]="prove the running stack works and does not leak (root)"
 )
-RELOAD_STEPS=(packages env validate host firewall seed stack jellyfin firstrun downloads seeding aurral sso plugins dashboard transcode schedule)
+RELOAD_STEPS=(packages env validate storage gpu host firewall seed stack jellyfin firstrun downloads seeding aurral sso plugins dashboard transcode schedule)
 
 mode=all from="" only="" dry=false
 while (( $# )); do
@@ -106,20 +108,6 @@ step_preflight() {
     return 1
   fi
   [[ -c /dev/net/tun ]] || { echo "/dev/net/tun is missing. gluetun needs it." >&2; return 1; }
-  if [[ "${COMPOSE_FILE}" == *gpu-intel* && ! -e /dev/dri/renderD128 ]]; then
-    echo "COMPOSE_FILE names compose.gpu-intel.yaml, and /dev/dri/renderD128 does not exist (docs/01-proxmox.md)." >&2
-    return 1
-  fi
-  if [[ "${COMPOSE_FILE}" == *gpu-nvidia* ]] && ! nvidia-smi >/dev/null 2>&1; then
-    echo "COMPOSE_FILE names compose.gpu-nvidia.yaml, and nvidia-smi fails on this host (docs/01-proxmox.md)." >&2
-    return 1
-  fi
-  # Podman reaches the card through the spec the toolkit's nvidia-ctk writes
-  # in the host step.
-  if [[ "${COMPOSE_FILE}" == *gpu-nvidia* ]] && ! command -v nvidia-ctk >/dev/null; then
-    echo "COMPOSE_FILE names compose.gpu-nvidia.yaml, and the NVIDIA Container Toolkit is not installed (docs/01-proxmox.md, section 3)." >&2
-    return 1
-  fi
   echo "Preflight passed: $(podman --version), ${LAN_IF} holds ${VM_MEDIA_HOST}."
 }
 
@@ -253,7 +241,7 @@ print(key if re.fullmatch(r"qbt_[A-Za-z0-9]{28}", key) else "")')" || return 1
 
   # Postgres takes its password once, at initdb. A new one would not open the
   # database the old one created.
-  for pair in jellystat-db:JELLYSTAT_DB_PASSWORD dispatcharr/db:DISPATCHARR_DB_PASSWORD; do
+  for pair in jellystat-db:JELLYSTAT_DB_PASSWORD dispatcharr-db:DISPATCHARR_DB_PASSWORD; do
     app="${pair%%:*}" key="${pair#*:}"
     [[ -z "${!key:-}" ]] || continue
     held="$(state '[ -n "$(ls -A "$1" 2>/dev/null)" ]' "${CONFIG_ROOT}/${app}")" || return 1
@@ -302,6 +290,9 @@ print(key if re.fullmatch(r"qbt_[A-Za-z0-9]{28}", key) else "")')" || return 1
   # none: one that exists is left alone. Its name is admin.
   [[ -n "${ARR_USER:-}" ]] || { put ARR_USER admin; echo "set ARR_USER to admin"; }
   [[ -n "${ARR_PASSWORD:-}" ]] || { put ARR_PASSWORD "$(gen 24)"; echo "generated ARR_PASSWORD"; }
+  # Dispatcharr's cache keeps nothing across a restart, so a new password
+  # costs nothing.
+  [[ -n "${DISPATCHARR_REDIS_PASSWORD:-}" ]] || { put DISPATCHARR_REDIS_PASSWORD "$(gen 32)"; echo "generated DISPATCHARR_REDIS_PASSWORD"; }
   # Only the first passwords of Jellystat's and Dispatcharr's accounts, which
   # firstrun.sh makes: one that exists is left alone. Janitorr's is given
   # again by the jellyfin step wherever Jellyfin refuses it, and travels in
@@ -314,6 +305,9 @@ print(key if re.fullmatch(r"qbt_[A-Za-z0-9]{28}", key) else "")')" || return 1
   [[ -n "${JANITORR_JELLYFIN_PASSWORD:-}" ]] || { put JANITORR_JELLYFIN_PASSWORD "$(gen 32)"; echo "generated JANITORR_JELLYFIN_PASSWORD"; }
   # Seeded into Tdarr's configuration once. A later one is simply a new key.
   [[ -n "${TDARR_API_KEY:-}" ]] || { put TDARR_API_KEY "$(gen tdarr)"; echo "generated TDARR_API_KEY"; }
+  # Tdarr's admin password, seeded as the server first starts, and given by
+  # the firstrun step to an admin whose password is still the key.
+  [[ -n "${TDARR_ADMIN_PASSWORD:-}" ]] || { put TDARR_ADMIN_PASSWORD "$(gen 24)"; echo "generated TDARR_ADMIN_PASSWORD"; }
   # SABnzbd's keys, which seed.sh writes into sabnzbd.ini before its first
   # start. Once the file exists, they are adopted from it.
   file="${CONFIG_ROOT}/sabnzbd/sabnzbd.ini"
@@ -410,6 +404,8 @@ janitorr_waits() {
 }
 # Those keys may still be empty here: the steps after this make them.
 step_validate() { FIRSTRUN_AHEAD=1 ./scripts/validate.sh; }
+step_storage() { as_root ./scripts/storage.sh; }
+step_gpu() { as_root ./scripts/gpu.sh; }
 step_host() { as_root ./scripts/host-prep.sh; }
 step_firewall() {
   if [[ "${mode}" == reload ]] && as_root ./scripts/firewall.sh --check; then
@@ -441,6 +437,10 @@ step_stack() {
   as_root ./scripts/qui-account.sh
   as_root ./scripts/autobrr-account.sh
   as_root ./scripts/aurral.sh --onboard
+  # Dispatcharr's Postgres starts only once its directory exists, which this
+  # makes, the all-in-one image's database carried into it first
+  # (scripts/dispatcharr-db.sh).
+  as_root ./scripts/dispatcharr-db.sh
   # The units, rendered from the stacks and .env: those of services
   # COMPOSE_PROFILES no longer enables stopped and removed, the rest started,
   # each restarted whose unit or environment changed, or that started before

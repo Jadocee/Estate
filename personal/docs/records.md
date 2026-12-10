@@ -400,6 +400,24 @@ image against it under Podman 4.9.3.
 
 Not run: on the VM, or a dump from 18 restored into 19.
 
+### Postgres's start script (2026-12-09)
+
+`config/static/postgres/start.sh`, the entrypoint of every Postgres here,
+under 19.0 as the stacks run it: as uid 1000 with no capability, a
+read-only root, tmpfs at `/tmp` and `/var/run/postgresql`, its volume on
+`/var/lib/postgresql` and `PG_MEMORY_PERCENT` 4, under Podman 4.9.3 on a
+16 GB machine.
+
+- It logged `16087 MiB, 4% planned for: shared_buffers 160MB,
+  effective_cache_size 482MB, maintenance_work_mem 64MB, work_mem 4MB`.
+  Postgres reported each, with `wal_compression` lz4, `checkpoint_timeout`
+  15 minutes, `random_page_cost` 1.1 and `jit` off.
+- It made its cluster in `19/docker`, owned by 1000, and stopped cleanly.
+- The script's refusals and its measurements ran on the gateway's copy,
+  the same file (gateway/docs/records.md, PostgreSQL 19 on the Pi).
+
+Not run: on the VM, or under a memory limit.
+
 ### openGym (2026-12-05)
 
 openGym 1.4.6's server and web container on their pinned images under the

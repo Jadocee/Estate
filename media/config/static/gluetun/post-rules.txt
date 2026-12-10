@@ -3,9 +3,10 @@
 #
 # gluetun admits anything from its Docker networks on every port, and several
 # members listen on every interface of the namespace although only their
-# neighbours on loopback use them: Dispatcharr's Postgres, Redis, uWSGI and
-# websocket servers, which its own nginx reaches on 127.0.0.1, and
-# FlareSolverr, an unauthenticated browser that Prowlarr reaches the same way.
+# neighbours on loopback use them: Dispatcharr's Postgres and Valkey, which
+# its web container and Celery reach on 127.0.0.1, its uWSGI and websocket
+# servers, which its own nginx reaches the same way, and FlareSolverr, an
+# unauthenticated browser that Prowlarr reaches on loopback too.
 # slskd's Soulseek listener, 50300, is for peers, and none can reach it: the
 # tunnel forwards it no port. From media_apps they are refused.
 iptables -I INPUT ! -i lo -p tcp -m multiport --dports 5432,5656,6379,8001,8191,50300 -j DROP

@@ -120,7 +120,7 @@ DATA_ROOT CONFIG_ROOT PUID PGID UMASK COMPOSE_FILE
 VPN_SERVICE_PROVIDER WIREGUARD_PRIVATE_KEY WIREGUARD_ADDRESSES VPN_ENDPOINT_PORT
 VPN_PORT_FORWARDING QBITTORRENT_USER QBITTORRENT_PASSWORD QBITTORRENT_API_KEY
 SONARR_API_KEY RADARR_API_KEY PROWLARR_API_KEY LIDARR_API_KEY BOOKSHELF_API_KEY ARR_USER ARR_PASSWORD
-JELLYSTAT_DB_PASSWORD JELLYSTAT_JWT_SECRET DISPATCHARR_DB_PASSWORD TDARR_API_KEY
+JELLYSTAT_DB_PASSWORD JELLYSTAT_JWT_SECRET DISPATCHARR_DB_PASSWORD DISPATCHARR_REDIS_PASSWORD TDARR_API_KEY TDARR_ADMIN_PASSWORD
 HOMARR_SECRET_ENCRYPTION_KEY DECLUTTARR_TEST_RUN JANITORR_DRY_RUN BACKUP_DEST BACKUP_KEEP""".split()
 missing = [k for k in required if not env.get(k)]
 if missing:
@@ -286,6 +286,9 @@ if env.get("WIREGUARD_PRESHARED_KEY"):
         fail("WIREGUARD_PRESHARED_KEY is not 32 bytes in base64, the form wg genpsk writes and a provider gives")
 if env.get("TDARR_API_KEY") and not re.fullmatch(r"tapi_[0-9a-f]{32}", env["TDARR_API_KEY"]):
     fail("TDARR_API_KEY must be tapi_ and 32 hex characters, the form setup.sh generates")
+if env.get("TDARR_ADMIN_PASSWORD") and env["TDARR_ADMIN_PASSWORD"] == env.get("TDARR_API_KEY"):
+    fail("TDARR_ADMIN_PASSWORD is TDARR_API_KEY: whoever holds the key would sign in as Tdarr's admin."
+         " Empty it, and ./scripts/setup.sh --only env generates another")
 if env.get("QBITTORRENT_API_KEY") and not re.fullmatch(r"qbt_[A-Za-z0-9]{28}", env["QBITTORRENT_API_KEY"]):
     fail("QBITTORRENT_API_KEY must be qbt_ and 28 letters or digits: qBittorrent 5.3.1 refuses any other shape")
 if env.get("AUTOBRR_API_KEY") and not re.fullmatch(r"[0-9a-f]{32}", env["AUTOBRR_API_KEY"]):
@@ -311,7 +314,7 @@ for k in ("QBITTORRENT_PASSWORD", "QBITTORRENT_USER", "JANITORR_JELLYFIN_PASSWOR
 if re.search(os.environ["QBT_USER_REFUSED"], env.get("QBITTORRENT_USER", "")):
     fail("QBITTORRENT_USER is a name qBittorrent.conf would not keep as written, which the seed step refuses: use no comma, "
          "semicolon, equals sign, quote, backslash or control character, no leading @, and no space at either end")
-for k in ("QBITTORRENT_PASSWORD", "JELLYSTAT_DB_PASSWORD", "DISPATCHARR_DB_PASSWORD", "ARR_PASSWORD",
+for k in ("QBITTORRENT_PASSWORD", "JELLYSTAT_DB_PASSWORD", "DISPATCHARR_DB_PASSWORD", "DISPATCHARR_REDIS_PASSWORD", "ARR_PASSWORD",
           "SLSKD_SOULSEEK_PASSWORD", "AUTOBRR_PASSWORD", "JELLYSTAT_PASSWORD", "DISPATCHARR_PASSWORD",
           "AURRAL_ADMIN_PASSWORD"):
     if env.get(k) and len(env[k]) < 16:
@@ -563,6 +566,17 @@ for f in files:
         fail(f"COMPOSE_FILE names {f}, which does not exist")
 if "compose.gpu-intel.yaml" in files and "compose.gpu-nvidia.yaml" in files:
     fail("COMPOSE_FILE names both GPU files. A VM passes one kind through")
+# The gpu step sets GPU from the card it finds, and adds its file once the card
+# is proven, so a file missing is its to add. A file for another maker, or for
+# none, is a contradiction it would not resolve.
+gpu = env.get("GPU", "")
+gpu_file = {"nvidia": "compose.gpu-nvidia.yaml", "intel": "compose.gpu-intel.yaml", "amd": "compose.gpu-intel.yaml"}
+if gpu not in ("", "none", *gpu_file):
+    fail(f"GPU is {gpu!r}: nvidia, intel, amd, none, or empty for the card the gpu step finds")
+else:
+    for f in ("compose.gpu-intel.yaml", "compose.gpu-nvidia.yaml"):
+        if f in files and gpu and gpu_file.get(gpu) != f:
+            fail(f"COMPOSE_FILE names {f}, and GPU is {gpu}: make gpu sets COMPOSE_FILE from GPU")
 
 # --- transcoding on an NVIDIA card ------------------------------------------------
 # jellyfin-transcode.sh proves each name on the card before Jellyfin is told of
@@ -1776,7 +1790,6 @@ BUILT = {
     "tdarr": ("images/tdarr", {}, r"https://registry\.npmjs\.org/monaco-editor/-/monaco-editor-\d+\.\d+\.\d+\.tgz",
               "the npm registry's monaco-editor"),
     "bazarr": ("images/bazarr", {}, None, None),
-    "dispatcharr": ("images/dispatcharr", {}, None, None),
     "flaresolverr": ("images/flaresolverr", {}, None, None),
     "aurral": ("images/aurral", {}, None, None),
 }
@@ -1943,6 +1956,10 @@ for name in on_apps:
     table[name] = addr
 if "gluetun" in table:
     for member in sorted(namespace):
+        # A member named after another, as dispatcharr-db is after dispatcharr, serves only that one, on the
+        # namespace's loopback, so nothing on media_apps is given its name.
+        if any(member.startswith(f"{other}-") for other in namespace):
+            continue
         table[member] = table["gluetun"]
 pi_ip, domain = os.environ["PI_LAN_IP"], os.environ["DOMAIN"]
 for name, s in sorted(services.items()):
@@ -2162,19 +2179,30 @@ for dl in ("qbittorrent", "unpackerr", "qui"):
 if "jellyfin" in services and (data_root + "/media", "/data/media", True) not in binds("jellyfin"):
     fail("jellyfin does not mount DATA_ROOT/media read-only at /data/media")
 # Dispatcharr records to /data/recordings, fixed (apps/channels/tasks.py at
-# v0.34.1), inside the config tree it mounts at /data. DATA_ROOT/recordings
-# is mounted over it, so a recording fills the HDD and not the OS disk, and
-# nothing else of DATA_ROOT: it streams IPTV in the tunnel, with no use for
-# the library or the downloads.
-if "dispatcharr" in services:
-    if (data_root + "/recordings", "/data/recordings", False) not in binds("dispatcharr"):
-        fail("dispatcharr does not mount DATA_ROOT/recordings at /data/recordings: its recordings would fill the"
+# v0.34.1), inside the config tree it mounts at /data: in Celery, which
+# records, and in the web container, which lists and plays the recordings.
+# DATA_ROOT/recordings is mounted over it in both, so a recording fills the
+# HDD and not the OS disk, and nothing else of DATA_ROOT: it streams IPTV in
+# the tunnel, with no use for the library or the downloads. Both run one
+# release from one tree, so they mount the same and pin the same image.
+for app in ("dispatcharr", "dispatcharr-celery"):
+    if app not in services:
+        continue
+    if (data_root + "/recordings", "/data/recordings", False) not in binds(app):
+        fail(f"{app} does not mount DATA_ROOT/recordings at /data/recordings: its recordings would fill the"
              " OS disk under CONFIG_ROOT")
-    for source, target, _ in sorted(binds("dispatcharr")):
+    for source, target, _ in sorted(binds(app)):
         if (within(source, data_root) or within(data_root, source)) and \
                 (source, target) != (data_root + "/recordings", "/data/recordings"):
-            fail(f"dispatcharr mounts {named(source)} at {target}: it mounts nothing of DATA_ROOT but recordings/"
+            fail(f"{app} mounts {named(source)} at {target}: it mounts nothing of DATA_ROOT but recordings/"
                  " at /data/recordings")
+if "dispatcharr" in services and "dispatcharr-celery" in services:
+    if services["dispatcharr"].get("image") != services["dispatcharr-celery"].get("image"):
+        fail("dispatcharr and dispatcharr-celery pin different images: Celery would run another release's tasks"
+             " against the web container's migrations")
+    if binds("dispatcharr") != binds("dispatcharr-celery"):
+        fail("dispatcharr and dispatcharr-celery mount different trees: Celery reads the web container's secret"
+             " key and writes the recordings it lists, both under /data")
 # Lidarr loads any plugin under /config/plugins at every start, and installs
 # one from any GitHub repository for whoever holds its key or a session
 # (src/NzbDrone.Host/Bootstrap.cs and src/NzbDrone.Core/Plugins at

@@ -13,7 +13,7 @@ services:
   renovate:
     # Moved by Renovate itself, like any other pin here, through
     # renovate.json5's docker-compose manager, which reads this file.
-    image: ghcr.io/renovatebot/renovate:45.24.5@sha256:7b3a6f51331bbb24196f26effbf7b046ae2ac8672394b16209dc6b0eca153527
+    image: ghcr.io/renovatebot/renovate:45.25.0@sha256:649f85f5fccae41ccccd27fba1338d118c645478ac70a02c9bf9326682ea8da9
     profiles: [job]
     init: true
     # Rootless Podman's own network, pasta: no bridge on the VM, and every
@@ -43,7 +43,7 @@ services:
       # fetches only what changed. Nothing in it needs a backup.
       - cache:/tmp/renovate
       # Its clone of the repository, whose remote carries the token
-      # (lib/util/git/url.ts at 45.24.5), in memory alone: Renovate clones
+      # (lib/util/git/url.ts at 45.25.0), in memory alone: Renovate clones
       # under repos/ (getRepositoryConfig, lib/workers/global/index.ts) and
       # deletes the clone as each run ends (renovateRepository,
       # lib/workers/repository/index.ts), and a run killed partway, or a VM

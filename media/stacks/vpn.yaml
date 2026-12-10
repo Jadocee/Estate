@@ -44,6 +44,21 @@ x-namespace: &namespace
       condition: service_healthy
       restart: true
 
+# What Dispatcharr's web container and its Celery workers both read: modular
+# mode, its servers on the namespace's loopback and their passwords.
+x-dispatcharr-env: &dispatcharr-env
+  TZ: ${TZ}
+  DISPATCHARR_ENV: modular
+  DISPATCHARR_LOG_LEVEL: info
+  POSTGRES_HOST: 127.0.0.1
+  POSTGRES_PORT: "5432"
+  POSTGRES_DB: dispatcharr
+  POSTGRES_USER: dispatch
+  POSTGRES_PASSWORD: ${DISPATCHARR_DB_PASSWORD:?DISPATCHARR_DB_PASSWORD must be set in .env}
+  REDIS_HOST: 127.0.0.1
+  REDIS_PORT: "6379"
+  REDIS_PASSWORD: ${DISPATCHARR_REDIS_PASSWORD:?DISPATCHARR_REDIS_PASSWORD must be set in .env}
+
 services:
   gluetun:
     <<: *hardening
@@ -350,7 +365,7 @@ services:
 
   lidarr:
     <<: [*hardening, *lsio-caps, *namespace]
-    image: ghcr.io/linuxserver/lidarr:3.1.6@sha256:3f8b3852b29be71c5cc3d070350d9993931323c96d0fadfbc64235794b3fc1af
+    image: ghcr.io/linuxserver/lidarr:3.1.6@sha256:d5d36bde027db0f0a220998405133b91f2e0bb72126a581677457c05a251d6e4
     container_name: media-lidarr
     profiles: [music]
     environment:
@@ -449,16 +464,26 @@ services:
       retries: 3
       start_period: 30s
 
+  # Dispatcharr in upstream's modular mode: its web container and its Celery
+  # workers from one image, with Postgres and Valkey in containers of their
+  # own. All four share the namespace, so the two servers are reached on its
+  # loopback, which every member shares: each asks for a password there.
+  # config/static/gluetun/post-rules.txt keeps the two servers, uWSGI and
+  # the websocket server off every interface but loopback.
   dispatcharr:
-    <<: [*hardening, *namespace]
-    # Upstream's image with Valkey in Redis's place (images/dispatcharr). The
-    # tag is the upstream release it is built from: move the two together.
-    image: media-dispatcharr:0.34.1
-    build:
-      context: ../images/dispatcharr
-    pull_policy: never
+    <<: *hardening
+    image: ghcr.io/dispatcharr/dispatcharr:0.34.1@sha256:3716ebb0aba133fe8b3d311505dc49966b7fddff742d9ab710ccd19d04658195
     container_name: media-dispatcharr
     profiles: [iptv]
+    network_mode: service:gluetun
+    depends_on:
+      gluetun:
+        condition: service_healthy
+        restart: true
+      dispatcharr-db:
+        condition: service_healthy
+      dispatcharr-cache:
+        condition: service_healthy
     # Its init, which makes PUID's account (docker/init/01-user-setup.sh at
     # v0.34.1), keeps Podman's other default capabilities. Those leave out
     # NET_RAW, which would let it craft packets in the namespace, and the drop
@@ -466,20 +491,9 @@ services:
     cap_drop:
       - NET_RAW
     environment:
+      <<: *dispatcharr-env
       PUID: ${PUID}
       PGID: ${PGID}
-      TZ: ${TZ}
-      # All-in-one: Postgres, Valkey, uWSGI and a websocket server inside the
-      # container, each listening on every interface of the namespace.
-      # config/static/gluetun/post-rules.txt refuses them to anything but
-      # loopback, which every member of the namespace still shares, the price
-      # of keeping IPTV in the tunnel, recorded in AGENTS.md.
-      DISPATCHARR_ENV: aio
-      # Postgres takes this at its first start. The image's default is 'secret'.
-      POSTGRES_PASSWORD: ${DISPATCHARR_DB_PASSWORD:?DISPATCHARR_DB_PASSWORD must be set in .env}
-      REDIS_HOST: localhost
-      CELERY_BROKER_URL: redis://localhost:6379/0
-      DISPATCHARR_LOG_LEVEL: info
       # Only the Pi may name the client in X-Forwarded-For.
       DISPATCHARR_TRUSTED_PROXIES: ${PI_LAN_IP:?PI_LAN_IP must be set in .env}
     volumes:
@@ -490,6 +504,125 @@ services:
       # (docker/init/03-init-dispatcharr.sh). So recordings fill the HDD, not
       # the 64 GiB OS disk, and nothing else of DATA_ROOT is mounted here.
       - ${DATA_ROOT}/recordings:/data/recordings
+
+  # Celery's workers and its scheduler, which fetch the M3U and guide sources
+  # and record, so in the tunnel like the web container. As the stack's
+  # account: upstream's start script for it makes no account and needs none
+  # (docker/entrypoint.celery.sh at v0.34.1). It waits for the web
+  # container's secret key in /data/jwt and for its migrations.
+  dispatcharr-celery:
+    <<: *hardening
+    image: ghcr.io/dispatcharr/dispatcharr:0.34.1@sha256:3716ebb0aba133fe8b3d311505dc49966b7fddff742d9ab710ccd19d04658195
+    container_name: media-dispatcharr-celery
+    profiles: [iptv]
+    network_mode: service:gluetun
+    depends_on:
+      gluetun:
+        condition: service_healthy
+        restart: true
+      dispatcharr-db:
+        condition: service_healthy
+      dispatcharr-cache:
+        condition: service_healthy
+      dispatcharr:
+        condition: service_started
+    entrypoint: ["/app/docker/entrypoint.celery.sh"]
+    user: ${PUID}:${PGID}
+    cap_drop:
+      - ALL
+    environment:
+      <<: *dispatcharr-env
+      DJANGO_SETTINGS_MODULE: dispatcharr.settings
+      PYTHONUNBUFFERED: "1"
+      # A recording reads the channel from uWSGI on the namespace's loopback,
+      # not from a container named web, which modular mode would otherwise
+      # name (apps/channels/tasks.py, get_dvr_stream_base_url).
+      DISPATCHARR_INTERNAL_TS_BASE_URL: http://127.0.0.1:5656
+    volumes:
+      - ${CONFIG_ROOT}/dispatcharr:/data
+      - ${DATA_ROOT}/recordings:/data/recordings
+
+  dispatcharr-db:
+    <<: *hardening
+    image: docker.io/library/postgres:19.0-alpine@sha256:5486f5ec5895b1865a92723024e364ed90d09f3def5380251a0523df50608baa
+    container_name: media-dispatcharr-db
+    profiles: [iptv]
+    network_mode: service:gluetun
+    depends_on:
+      gluetun:
+        condition: service_healthy
+        restart: true
+    # start.sh first: it refuses an empty cluster beside an older major's
+    # and sizes the server to the VM, then runs the image's entrypoint
+    # (config/static/postgres/start.sh, ../tools/estate.py postgres).
+    entrypoint: ["/bin/sh", "/estate/start.sh"]
+    command: ["postgres"]
+    user: ${PUID}:${PGID}
+    read_only: true
+    tmpfs:
+      - /tmp
+      - /var/run/postgresql:uid=${PUID},gid=${PGID},mode=2775
+    cap_drop:
+      - ALL
+    environment:
+      POSTGRES_USER: dispatch
+      POSTGRES_PASSWORD: ${DISPATCHARR_DB_PASSWORD}
+      POSTGRES_DB: dispatcharr
+      # The image's initdb trusts every connection from loopback, and the
+      # namespace's loopback is every member's: there each must present the
+      # password. The socket stays trusted, and only this container has it.
+      POSTGRES_INITDB_ARGS: --auth-host=scram-sha-256
+      # The share of the VM's memory start.sh sizes the server for.
+      PG_MEMORY_PERCENT: "8"
+    volumes:
+      # Made by scripts/dispatcharr-db.sh or scripts/restore.sh alone, the
+      # first carrying the old image's cluster here: missing, Podman refuses
+      # to start this, rather than an empty database taking that one's place.
+      - ${CONFIG_ROOT}/dispatcharr-db:/var/lib/postgresql
+      - ../config/static/postgres/start.sh:/estate/start.sh:ro
+    # Over TCP, which the image's temporary server during initdb never
+    # listens on, so only the real server passes.
+    healthcheck:
+      test: ["CMD", "pg_isready", "-q", "-h", "127.0.0.1", "-U", "dispatch", "-d", "dispatcharr"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 30s
+
+  # Dispatcharr's cache, Celery's broker and its channel layer, nothing
+  # durable: Dispatcharr empties what it keeps here at every start
+  # (scripts/wait_for_redis.py at v0.34.1). It reaches the server through the
+  # shell, so the password is on no command line a unit writes.
+  dispatcharr-cache:
+    <<: *hardening
+    image: docker.io/valkey/valkey:9.2.2-alpine@sha256:ae04a5023e8dcdcf6aee74542ca38e1e55769bad888e7b2fb99c232b6a63b21a
+    container_name: media-dispatcharr-cache
+    profiles: [iptv]
+    network_mode: service:gluetun
+    depends_on:
+      gluetun:
+        condition: service_healthy
+        restart: true
+    user: ${PUID}:${PGID}
+    read_only: true
+    tmpfs:
+      - /data:uid=${PUID},gid=${PGID},mode=0700
+    cap_drop:
+      - ALL
+    # Idle clients closed after five minutes, as upstream's compose file runs
+    # it. Celery's blocked waits are exempt.
+    command: ["sh", "-c", "exec valkey-server --requirepass \"$$VALKEY_PASSWORD\" --timeout 300 --save '' --appendonly no"]
+    environment:
+      VALKEY_PASSWORD: ${DISPATCHARR_REDIS_PASSWORD}
+      # valkey-cli presents it from here, so the healthcheck needs no -a on
+      # its command line either.
+      REDISCLI_AUTH: ${DISPATCHARR_REDIS_PASSWORD}
+    healthcheck:
+      test: ["CMD-SHELL", "valkey-cli ping | grep -qx PONG"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 10s
 
 networks:
   vpn:

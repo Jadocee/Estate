@@ -287,7 +287,8 @@ if probe media_apps "wget -q -T 5 -O /dev/null http://sonarr:8989/ping"; then
   fi
   if profile_on iptv; then
     # Every server post-rules.txt refuses for it: each listens on every
-    # interface of the namespace (docker/uwsgi.ini at Dispatcharr v0.33.0).
+    # interface of the namespace (docker/uwsgi.modular.ini at Dispatcharr
+    # v0.34.1, and the postgres and valkey images' own settings).
     for server in Postgres:5432 uWSGI:5656 Valkey:6379 Daphne:8001; do
       probe media_apps "nc -z -w 5 dispatcharr ${server#*:}" \
         && bad "Dispatcharr's ${server%:*} answers on media_apps (${server#*:}): post-rules.txt does not refuse it, or gluetun did not apply the file" \
@@ -360,6 +361,26 @@ if profile_on soulseek; then
   else
     pass "soularr's web interface is off"
   fi
+fi
+
+# Dispatcharr's Postgres and Valkey share the namespace's loopback with every
+# member, so each must ask there for the password that Dispatcharr holds.
+# Postgres keeps its socket trusted, which only its own container has.
+if profile_on iptv; then
+  if ! dispatcharr_pg="$(pm exec media-dispatcharr-db psql -X -w -h 127.0.0.1 -U dispatch -d dispatcharr -tAc 'select 1' 2>&1)"; then
+    case "${dispatcharr_pg}" in
+      *"no password supplied"*) pass "Dispatcharr's Postgres asks for a password on the namespace's loopback" ;;
+      *) bad "Dispatcharr's Postgres refused a loopback connection, but not for its password: ${dispatcharr_pg}" ;;
+    esac
+  else
+    bad "Dispatcharr's Postgres takes a loopback connection without a password: its cluster was made without POSTGRES_INITDB_ARGS=--auth-host=scram-sha-256, or pg_hba.conf was changed"
+  fi
+  dispatcharr_kv="$(pm exec media-dispatcharr-cache env -u REDISCLI_AUTH valkey-cli ping 2>&1)"
+  case "${dispatcharr_kv}" in
+    *NOAUTH*) pass "Dispatcharr's Valkey asks for a password on the namespace's loopback" ;;
+    PONG) bad "Dispatcharr's Valkey answers without a password: it started without --requirepass" ;;
+    *) bad "Dispatcharr's Valkey did not answer: ${dispatcharr_kv}" ;;
+  esac
 fi
 
 # Bazarr's API takes nothing but its key, yet Bazarr ships with no login, and
@@ -484,6 +505,17 @@ if profile_on tdarr; then
                          -d '{"data":{"collection":"LibrarySettingsJSONDB","mode":"getAll"}}' "${tdarr_url}" \
                          <<<"x-api-key: ${TDARR_API_KEY}" | python3 -c 'import json, sys; print(len(json.load(sys.stdin)))' 2>/dev/null)"
     [[ "${tdarr_libraries:-0}" != 0 ]] || note "Tdarr holds no library, so it transcodes nothing: make firstrun adds Movies and Shows"
+    # The key travels to every script here, and must not sign in as admin,
+    # as it did on a server made before 3.12.00. The body comes on stdin.
+    tdarr_admin="$(python3 -c 'import json, sys; print(json.dumps({"username": "admin", "password": sys.stdin.read().rstrip("\n")}))' \
+                     <<<"${TDARR_API_KEY}" |
+                   curl -s -o /dev/null -w '%{http_code}' -m 10 -H 'Content-Type: application/json' -d @- \
+                     "http://${VM_MEDIA_HOST}:8265/api/v2/public/auth/login")"
+    case "${tdarr_admin}" in
+      401) pass "Tdarr's admin does not sign in with the API key" ;;
+      200) bad "Tdarr's admin signs in with TDARR_API_KEY, so whoever holds the key is its administrator: make firstrun gives it TDARR_ADMIN_PASSWORD" ;;
+      *) bad "Tdarr answered ${tdarr_admin} to admin's sign-in with the key (want 401)" ;;
+    esac
   else
     bad "Tdarr: anonymous ${tdarr_anon}, with the .env key ${tdarr_keyed} (want 401 and 200)"
   fi
@@ -536,8 +568,9 @@ fi
 # and until then its folder browser answers anyone (backend/routes/
 # onboarding.ts and filesystem.ts at v3.3.0). aurral.sh completes it on a
 # one-off before Aurral serves. Its image has no cloudflared, so a share link
-# opens no tunnel past the gateway (images/aurral). Its sources, security and
-# Lidarr plugin are as aurral.sh gives them, each tested through Aurral.
+# opens no tunnel past the gateway, and limits wrong passwords at its Subsonic
+# API (images/aurral). Its sources, security and Lidarr plugin are as aurral.sh
+# gives them, each tested through Aurral.
 if profile_on aurral; then
   aurral_boot="$(curl -s -m 10 "http://${VM_MEDIA_HOST}:3001/api/health/bootstrap")" || aurral_boot=""
   case "${aurral_boot}" in
@@ -547,10 +580,17 @@ if profile_on aurral; then
   esac
   if ! pm container exists media-aurral; then
     bad "media-aurral does not exist, so its image is unchecked: make up"
-  elif aurral_tunnel="$(pm exec media-aurral sh -c 'command -v cloudflared' 2>/dev/null)"; then
-    bad "Aurral holds cloudflared at ${aurral_tunnel}, by which a share link opens a tunnel past the gateway: it runs an image not built from images/aurral: make build, then make up"
   else
-    pass "Aurral has no cloudflared, so no share link opens a tunnel past the gateway"
+    if aurral_tunnel="$(pm exec media-aurral sh -c 'command -v cloudflared' 2>/dev/null)"; then
+      bad "Aurral holds cloudflared at ${aurral_tunnel}, by which a share link opens a tunnel past the gateway: it runs an image not built from images/aurral: make build, then make up"
+    else
+      pass "Aurral has no cloudflared, so no share link opens a tunnel past the gateway"
+    fi
+    if pm exec media-aurral sh -c 'test -s /app/backend/dist/estate-subsonic-guard.mjs && grep -qF "from\"./estate-subsonic-guard.mjs\"" /app/backend/dist/*.mjs' >/dev/null 2>&1; then
+      pass "Aurral's Subsonic API runs the estate's limit, 429 after ten wrong passwords from an address in a quarter hour"
+    else
+      bad "Aurral's Subsonic API runs without the estate's limit, so it takes 20,000 password guesses an hour from one address: it runs an image not built from images/aurral: make build, then make up"
+    fi
   fi
   if aurral_out="$("${ROOT}/scripts/aurral.sh" --check 2>&1)"; then
     pass "Aurral's sources, security and Lidarr plugin are as aurral.sh gives them, $(grep -c '^OK' <<<"${aurral_out}") checks"
@@ -1000,5 +1040,21 @@ if [[ -x "${pkgcheck}" ]]; then
   done < <("${pkgcheck}" "${ROOT}" --check 2>&1)
   (( checked )) || bad "tools/host-packages.sh --check printed nothing, so the host's packages are unchecked"
 fi
+
+# The library disk's mounts and the card's driver, as setup's storage and
+# gpu steps left them.
+for step in storage gpu; do
+  checked=0
+  while IFS= read -r line; do
+    checked=1
+    case "${line}" in
+      "OK    "*) pass "${line#OK    }" ;;
+      "FAIL  "*) bad "${line#FAIL  }" ;;
+      "note  "*) note "${line#note  }" ;;
+      *) bad "scripts/${step}.sh --check: ${line}" ;;
+    esac
+  done < <("${ROOT}/scripts/${step}.sh" --check 2>&1)
+  (( checked )) || bad "scripts/${step}.sh --check printed nothing, so its step is unchecked"
+done
 
 exit "${fail}"

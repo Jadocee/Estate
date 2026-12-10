@@ -21,6 +21,14 @@
 #   --convert        the apps VM's memory for its convert profile
 #   --omada          the apps VM's memory for its omada profile, with
 #                    --convert or alone
+#   --gpu <address>  the media VM's card, at its PCI address as lspci prints
+#                    it, which proxmox-host.sh --gpu has handed to vfio-pci.
+#                    Attached once the first boot is done, with Secure Boot
+#                    off (media/docs/decisions.md)
+#   --data-disk <path>
+#                    the media VM's library disk, whole, by its name under
+#                    /dev/disk/by-id. The host must use none of it. Left out
+#                    of the host's backups, as the library is too big for them
 #   --render <dir>   write the cloud-init files to <dir> and stop, with no
 #                    Proxmox needed. tests/proxmox-vm.sh boots them
 #
@@ -47,20 +55,22 @@ PACKAGES=(qemu-guest-agent sudo git make ca-certificates)
 FIRST_BOOT_MINUTES=20
 KEY_TYPES='ssh-mldsa44-ed25519|ssh-ed25519|sk-ssh-ed25519@openssh\.com|ecdsa-sha2-nistp(256|384|521)|sk-ecdsa-sha2-nistp256@openssh\.com|ssh-rsa'
 RSA_MIN=3072
+SYS=/sys
 
 usage() {
   echo "usage: proxmox-vm.sh <media|apps|personal|renovate> <address>[/<prefix>] <user> [--gateway <ip>] [--dns <ip>]" >&2
   echo "       [--key '<public key>']... [--vmid <n>] [--storage <id>] [--convert] [--omada] [--render <dir>]" >&2
+  echo "       [--gpu <address>] [--data-disk /dev/disk/by-id/<disk>]" >&2
   exit 2
 }
 die() { printf '%s\n' "$*" >&2; exit 1; }
 
-gateway="" dns="" vmid="" storage=local-lvm convert=0 omada=0 render="" mac="" keys=() args=()
+gateway="" dns="" vmid="" storage=local-lvm convert=0 omada=0 render="" mac="" gpu="" data_disk="" keys=() args=()
 while (( $# )); do
   case "$1" in
     --convert) convert=1; shift; continue ;;
     --omada) omada=1; shift; continue ;;
-    --gateway | --dns | --key | --vmid | --storage | --render | --mac) [[ $# -ge 2 && -n "$2" ]] || usage ;;
+    --gateway | --dns | --key | --vmid | --storage | --render | --mac | --gpu | --data-disk) [[ $# -ge 2 && -n "$2" ]] || usage ;;
     -*) usage ;;
     *) args+=("$1"); shift; continue ;;
   esac
@@ -72,6 +82,8 @@ while (( $# )); do
     --storage) storage="$2" ;;
     --render) render="$2" ;;
     --mac) mac="$2" ;;
+    --gpu) gpu="$2" ;;
+    --data-disk) data_disk="$2" ;;
   esac
   shift 2
 done
@@ -92,6 +104,29 @@ fi
 if (( omada )); then
   [[ "${vm}" == apps ]] || die "--omada is the apps VM's alone."
   memory=$(( memory + 2048 )) balloon=$(( balloon + 2048 ))
+fi
+slot="" card=""
+if [[ -n "${gpu}" ]]; then
+  [[ "${vm}" == media ]] || die "--gpu is the media VM's alone."
+  [[ "${gpu,,}" =~ ^(([0-9a-f]{4}):)?([0-9a-f]{2}):([0-9a-f]{2})(\.[0-7])?$ ]] ||
+    die "'${gpu}' is no PCI address. lspci prints the card's as 01:00.0, and --gpu takes 01:00 for all of its functions."
+  slot="${BASH_REMATCH[2]:-0000}:${BASH_REMATCH[3]}:${BASH_REMATCH[4]}"
+  fns=()
+  for d in "${SYS}/bus/pci/devices/${slot}".[0-7]; do [[ -e "${d}" ]] && fns+=("${d##*/}"); done
+  (( ${#fns[@]} )) || die "No device is at ${slot} here: lspci -nn | grep -iE 'vga|3d|display' lists the cards and their addresses."
+  [[ "$(cat "${SYS}/bus/pci/devices/${fns[0]}/class")" == 0x03* ]] ||
+    die "${fns[0]} is no display card: lspci -nn | grep -iE 'vga|3d|display' lists the cards and their addresses."
+  case "$(cat "${SYS}/bus/pci/devices/${fns[0]}/vendor")" in
+    0x10de) card=NVIDIA ;;
+    0x8086) card=Intel ;;
+    0x1002) card=AMD ;;
+    *) die "The card at ${slot} is not NVIDIA's, Intel's or AMD's, the makers media/compose.gpu-*.yaml serve." ;;
+  esac
+fi
+if [[ -n "${data_disk}" ]]; then
+  [[ "${vm}" == media ]] || die "--data-disk is the media VM's alone."
+  [[ "${data_disk}" =~ ^/dev/disk/by-id/[A-Za-z0-9._:-]+$ && "${data_disk}" != *-part[0-9]* ]] ||
+    die "'${data_disk}' is not a whole disk under /dev/disk/by-id, whose names stay the same from boot to boot: ls -l /dev/disk/by-id/ | grep -v part lists them."
 fi
 [[ "${user}" =~ ^[a-z_][a-z0-9_-]{0,31}$ && "${user}" != root && "${user}" != debian ]] ||
   die "'${user}' is no name for the operator: lower case letters, digits, _ and -, starting with a letter, and not root."
@@ -203,6 +238,16 @@ user_data() {
   echo "      Package: src:openssh"
   echo "      Pin: release n=trixie-backports"
   echo "      Pin-Priority: 990"
+  if [[ "${card}" == NVIDIA ]]; then
+    echo "  - path: /etc/modprobe.d/selfhost-nouveau.conf"
+    echo "    permissions: '0644'"
+    echo "    content: |"
+    echo "      # Written at the VM's first boot by gateway/scripts/proxmox-vm.sh: the"
+    echo "      # card passed through is left for NVIDIA's driver, which media's gpu"
+    echo "      # step installs, so it loads without a reboot first."
+    echo "      blacklist nouveau"
+    echo "      options nouveau modeset=0"
+  fi
   # Not ssh_authorized_keys: cloud-init 25.1 drops every key of a type it
   # does not know, ML-DSA-44 among them, without a word.
   echo "  - path: /home/${user}/.ssh/authorized_keys"
@@ -218,6 +263,7 @@ user_data() {
   echo "runcmd:"
   echo "  - [chown, '${user}:${user}', /home/${user}/.ssh]"
   echo "  - [chmod, '0700', /home/${user}/.ssh]"
+  [[ "${card}" != NVIDIA ]] || echo "  - [update-initramfs, -u, -k, all]"
   echo "  - [systemctl, start, qemu-guest-agent.service]"
   echo "power_state:"
   echo "  mode: poweroff"
@@ -290,6 +336,43 @@ case "${rc}" in
   *) die "ping could not check whether ${ip} is free (exit ${rc}), so nothing was made." ;;
 esac
 
+# The VM that names the pattern in its settings already, if one does.
+used_by() {
+  local id
+  for id in $(pvesh get /cluster/resources --type vm --output-format json 2>/dev/null | grep -oE '"vmid":[0-9]+' | cut -d: -f2); do
+    if qm config "${id}" 2>/dev/null | grep -qE "$1"; then echo "${id}"; return 0; fi
+  done
+  return 1
+}
+if [[ -n "${slot}" ]]; then
+  for f in "${fns[@]}"; do
+    drv="$(readlink "${SYS}/bus/pci/devices/${f}/driver" 2>/dev/null || true)"
+    drv="${drv##*/}"
+    [[ "${drv}" == vfio-pci ]] ||
+      die "${f} is bound to ${drv:-no driver}, not vfio-pci. On this host, run proxmox-host.sh --gpu ${gpu} and reboot, then run this again once proxmox-host.sh --check passes (docs/08-proxmox.md §6)."
+  done
+  if other="$(used_by "^hostpci[0-9]+: (0000:)?${slot#0000:}([.,;]|$)")"; then
+    die "VM ${other} has the card at ${slot} already, and a card serves one running VM at a time."
+  fi
+fi
+disk_opts=""
+if [[ -n "${data_disk}" ]]; then
+  [[ -b "${data_disk}" ]] || die "${data_disk} is no disk here: ls -l /dev/disk/by-id/ | grep -v part lists them."
+  real="$(readlink -f "${data_disk}")"
+  [[ "$(lsblk -ndro TYPE "${real}")" == disk ]] || die "${data_disk} is ${real}, which is no whole disk."
+  in_use="$(lsblk -nro MOUNTPOINT "${real}" | grep -m 1 . || true)"
+  [[ -z "${in_use}" ]] || die "The host has ${real} mounted at ${in_use}, so it is not free to give the VM."
+  in_use="$(lsblk -nro FSTYPE "${real}" | grep -m 1 -xE 'LVM2_member|zfs_member|linux_raid_member|swap' || true)"
+  [[ -z "${in_use}" ]] || die "${real} holds ${in_use}, which the host takes up at boot. Clear it first, if nothing on it is wanted: wipefs -a ${real}."
+  in_use="$(lsblk -nro TYPE "${real}" | grep -m 1 -vxE 'disk|part' || true)"
+  [[ -z "${in_use}" ]] || die "The host has ${real} open as ${in_use}, so it is not free to give the VM."
+  if other="$(used_by "(^|[ =:,])(${data_disk}|${real})(,|$)")"; then
+    die "VM ${other} has ${data_disk} already."
+  fi
+  disk_opts="backup=0,iothread=1"
+  [[ "$(lsblk -ndro ROTA "${real}")" != 0 ]] || disk_opts+=",discard=on,ssd=1"
+fi
+
 image="${IMAGE_DIR}/${IMAGE_URL##*/}"
 install -d -m 0755 "${IMAGE_DIR}"
 if [[ ! -s "${image}" ]] || ! sha512sum -c --quiet <(printf '%s  %s\n' "${IMAGE_SHA512}" "${image}") 2>/dev/null; then
@@ -316,9 +399,11 @@ if [[ ",${content}," != *,snippets,* ]]; then
 fi
 
 balloon_opt=(--balloon "${balloon}")
+keys_enrolled=1
+[[ -z "${slot}" ]] || keys_enrolled=0
 echo "Creating VM ${vmid}, ${vm}: ${cores} cores, ${memory} MiB, a ${disk} GiB disk on ${storage}."
 qm create "${vmid}" --name "${vm}" --ostype l26 --machine q35 --bios ovmf \
-  --efidisk0 "${storage}:1,efitype=4m,pre-enrolled-keys=1" \
+  --efidisk0 "${storage}:1,efitype=4m,pre-enrolled-keys=${keys_enrolled}" \
   --cpu host --cores "${cores}" --memory "${memory}" "${balloon_opt[@]}" \
   --scsihw virtio-scsi-single \
   --scsi0 "${storage}:0,import-from=${image},discard=on,iothread=1,ssd=1" \
@@ -417,7 +502,15 @@ qm shutdown "${vmid}" --timeout 300 >/dev/null || { echo "VM ${vmid} did not shu
 qm set "${vmid}" --delete ide2,cicustom >/dev/null
 qm set "${vmid}" --onboot "${onboot}" >/dev/null
 rm -f -- "${user_file:?}" "${network_file:?}"
-qm start "${vmid}"
+[[ -z "${data_disk}" ]] || qm set "${vmid}" --scsi1 "${data_disk},${disk_opts}" >/dev/null
+[[ -z "${slot}" ]] || qm set "${vmid}" --hostpci0 "${slot},pcie=1" >/dev/null
+if ! qm start "${vmid}"; then
+  [[ -n "${slot}" ]] || exit 1
+  echo "VM ${vmid} did not start with the card at ${slot}. Debian is made all the same." >&2
+  echo "The host's kernel log says why: journalctl -k -b | grep -i vfio. Without the card, it starts by" >&2
+  echo "  qm set ${vmid} --delete hostpci0 && qm start ${vmid}" >&2
+  exit 1
+fi
 
 echo
 echo "VM ${vmid}, ${vm}, runs Debian 13 at ${ip}, with cloud-init off and its drive gone."
@@ -429,6 +522,18 @@ echo "Next, from the admin machine: ssh ${user}@${ip}, clone the repository and"
 echo "follow ${vm}/docs/02-install.md. Its make proxmox-firewall prints the file for"
 echo "/etc/pve/firewall/${vmid}.fw (${vm}/docs/01-proxmox.md)."
 if [[ "${vm}" == media ]]; then
-  echo "The data disk and the card are added by hand, and Start at boot set once the"
-  echo "card is proven: media/docs/01-proxmox.md §2 and §3."
+  echo
+  if [[ -n "${data_disk}" ]]; then
+    echo "The library disk ${data_disk} is its scsi1, left out of the host's backups."
+    echo "Setup's storage step partitions it if blank, then mounts it for DATA_ROOT and BACKUP_DEST."
+  else
+    echo "It has no library disk: media/docs/01-proxmox.md section 2 adds one by hand."
+  fi
+  if [[ -n "${slot}" ]]; then
+    echo "The ${card} card at ${slot} is its hostpci0, and Secure Boot is off for its driver."
+    echo "Setup's gpu step installs its driver. Once make transcode passes on the VM, Start"
+    echo "at boot goes on: qm set ${vmid} --onboot 1."
+  else
+    echo "It has no card, so Jellyfin transcodes on the CPU: media/docs/01-proxmox.md section 3."
+  fi
 fi

@@ -27,8 +27,9 @@ holds for all of them.
 | `tests/sandbox.sh fresh` | each host's install from nothing in a new box, a line for each step | when a setup step, a purge or the baseline changes |
 | `tests/sudo-rs.sh` | `tools/sudo-rs.sh` through its checks, in a Debian 13 container | when the script or sudo-rs's floor changes |
 | `tests/ssh.sh` | the baseline's SSH part, with logins tried against the policy | when that part or openssh-server's floor changes |
-| `tests/proxmox-host.sh` | `gateway/scripts/proxmox-host.sh` in a container dressed as a Proxmox VE 9 host | when the script or openssh-server's floor changes |
-| `tests/proxmox-vm.sh` | `gateway/scripts/proxmox-vm.sh` against a stand-in for Proxmox, booting the pinned cloud image under QEMU and logging in over SSH. `--quick` checks its refusals and cloud-init's files alone | when the script, its image or openssh-server's floor changes |
+| `tests/proxmox-host.sh` | `gateway/scripts/proxmox-host.sh` in a container dressed as a Proxmox VE 9 host, `--gpu` against a sysfs of stand-in devices | when the script or openssh-server's floor changes |
+| `tests/proxmox-vm.sh` | `gateway/scripts/proxmox-vm.sh` against a stand-in for Proxmox, booting the pinned cloud image under QEMU and logging in over SSH, the media VM with a library disk and its `storage` step. `--quick` checks its refusals and cloud-init's files alone | when the script, its image or openssh-server's floor changes |
+| `tests/media-vm.sh` | the media VM's `storage` and `gpu` steps in a privileged Debian 13 container, on loop disks and a stand-in PCI bus, with Debian's NVIDIA driver built by DKMS and the toolkit installed at its pin. `--ca FILE` trusts a proxy's certificate authority | when either step, the toolkit's pin or the driver's packages change |
 | `tests/age.sh` | age built at its pin by `tools/go/Containerfile`, a post-quantum key and an archive to it, `tools/age_recipient.py`'s refusals and `tools/host-packages.sh --check` on the build | when age's pin, the Containerfile or the recipient check changes |
 
 **Shared tools.**
@@ -48,7 +49,7 @@ holds for all of them.
 | `tools/progress.sh` | draws each `setup.sh`'s progress bar | every `setup.sh` |
 | `tools/sso-secret.py` | derives each OpenID client's secret from its VM's seed, so the gateway and the VM compute the same value. `gateway` makes the seeds, `vm` fills a VM's secrets | the gateway's `sso` step, and the media and personal VMs' env step |
 | `tools/healthchecks.py` | makes a host's heartbeat check on healthchecks.io from `HEALTHCHECKS_API_KEY`, or finds it by its name, then stores its ping URL as `HEARTBEAT_URL` and empties the key | the gateway's and the standby's `heartbeat` step |
-| `tools/envfile.py` | reads a host's `.env` and writes it back in one step, its owner and mode kept | `tools/sso-secret.py` and `tools/healthchecks.py` |
+| `tools/envfile.py` | reads a host's `.env` and writes it back in one step, its owner and mode kept | `tools/sso-secret.py`, `tools/healthchecks.py` and the media VM's `scripts/gpu.sh` |
 | `tools/reinstall.sh` | removes a host's install (`purge`) and makes it again (`reinstall`) | `make purge` and `make reinstall` on the standby and the VMs |
 
 `tools/estate.py check` holds:

@@ -22,10 +22,12 @@
 #                JELLYSTAT_API_KEY is made as that account, named estate,
 #                where .env holds none or Jellystat refuses it, and every
 #                older key named estate is removed.
-#   Tdarr        (tdarr) the libraries Movies and Shows at /data/media/movies
+#   Tdarr        (tdarr) admin's password TDARR_ADMIN_PASSWORD where it is
+#                still the key, as a server made before 3.12.00 has it.
+#                Then the libraries Movies and Shows at /data/media/movies
 #                and /data/media/tv, with the transcode cache at /temp,
 #                while Tdarr holds no library. Each takes the settings
-#                Tdarr's page gives a new library at 3.11.00
+#                Tdarr's page gives a new library at 3.12.00
 #                (static/js/main.*.js), which neither scan nor watch the
 #                folder, so nothing is transcoded until the household
 #                chooses how.
@@ -100,7 +102,7 @@ process.stdin.on("end", () => { process.stdout.write(require("crypto-js").SHA3(s
     CONFIG_ROOT="${CONFIG_ROOT:?CONFIG_ROOT must be set in .env}" \
     JF_ADMIN="${JELLYFIN_ADMIN_USER:-}" JF_PASSWORD="${JELLYFIN_ADMIN_PASSWORD:-}" JF_KEY="${JELLYFIN_API_KEY:-}" \
     SEERR_KEY="${SEERR_API_KEY:-}" JS_USER="${JELLYSTAT_USER:-}" JS_HASH="${js_hash}" \
-    JS_KEY="${JELLYSTAT_API_KEY:-}" TDARR_KEY="${TDARR_API_KEY:-}" \
+    JS_KEY="${JELLYSTAT_API_KEY:-}" TDARR_KEY="${TDARR_API_KEY:-}" TDARR_PASSWORD="${TDARR_ADMIN_PASSWORD:-}" \
     DA_USER="${DISPATCHARR_USER:-}" DA_PASSWORD="${DISPATCHARR_PASSWORD:-}" BAZARR_KEY="${BAZARR_API_KEY:-}" \
     python3 -I - <<'PY' || failed=1
 import http.cookiejar, json, os, re, sys, time, urllib.error, urllib.parse, urllib.request
@@ -332,7 +334,7 @@ def jellystat():
 
 
 def tdarr_library(name, folder, priority):
-    # The library Tdarr's page adds at 3.11.00 (static/js/main.*.js), with
+    # The library Tdarr's page adds at 3.12.00 (static/js/main.*.js), with
     # its name, folder, cache and time.
     days = ("Sun", "Mon", "Tue", "Wed", "Thur", "Fri", "Sat")
     plugins = ("Tdarr_Plugin_MC93_MigzImageRemoval", True), ("Tdarr_Plugin_lmg1_Reorder_Streams", True), \
@@ -369,8 +371,42 @@ def tdarr_library(name, folder, priority):
         "processPluginsSequentially": True, "priority": priority}
 
 
+def tdarr_login(tdarr, password):
+    """admin's session token for this password, or None where Tdarr refuses it."""
+    try:
+        return (tdarr.call("POST", "/public/auth/login", {"username": "admin", "password": password}, wait=180)
+                or {}).get("token")
+    except urllib.error.HTTPError as exc:
+        if exc.code == 401:
+            return None
+        raise
+
+
+def tdarr_admin(tdarr):
+    # Before 3.12.00 Tdarr made admin with the seeded key as its password, so
+    # whoever holds the key, every script here among them, could sign in as
+    # admin. It now takes seededAdminPassword, and a server made before is
+    # given it here, by admin's own request (auth/reset-password at 3.12.00).
+    if not env["TDARR_PASSWORD"]:
+        raise Fail("Tdarr's admin needs TDARR_ADMIN_PASSWORD in .env: ./scripts/setup.sh --only env generates it")
+    if tdarr_login(tdarr, env["TDARR_PASSWORD"]):
+        say("OK", "Tdarr's admin signs in with TDARR_ADMIN_PASSWORD, not the key")
+        return
+    token = tdarr_login(tdarr, env["TDARR_KEY"])
+    if not token:
+        say("note", "Tdarr's admin takes neither TDARR_ADMIN_PASSWORD nor the key: its password was changed in"
+                    " Tdarr, and is left as it is")
+        return
+    tdarr.call("POST", "/auth/reset-password", {"oldPassword": env["TDARR_KEY"], "password": env["TDARR_PASSWORD"]},
+               {"Authorization": "Bearer " + token})
+    if not tdarr_login(tdarr, env["TDARR_PASSWORD"]) or tdarr_login(tdarr, env["TDARR_KEY"]):
+        raise Fail("Tdarr's admin still signs in with the key, or not with TDARR_ADMIN_PASSWORD, after the change")
+    say("SET", "Tdarr's admin password to TDARR_ADMIN_PASSWORD, so the key no longer signs in as admin")
+
+
 def tdarr():
     tdarr = App("Tdarr", "http://%s:8265/api/v2" % env["HOST"], {"x-api-key": env["TDARR_KEY"]})
+    tdarr_admin(tdarr)
 
     def db(mode, doc=None, obj=None):
         # A docID present must be a string, so getAll sends none.

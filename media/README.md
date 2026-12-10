@@ -61,7 +61,7 @@ flowchart LR
     subgraph NS["gluetun's namespace"]
       direction TB
       GLU["gluetun"]
-      MEMBERS["qbittorrent, sabnzbd, slskd,<br/>prowlarr, flaresolverr, sonarr,<br/>radarr, lidarr, bookshelf, bazarr,<br/>autobrr, dispatcharr:<br/>no interface of their own"]
+      MEMBERS["qbittorrent, sabnzbd, slskd,<br/>prowlarr, flaresolverr, sonarr,<br/>radarr, lidarr, bookshelf, bazarr,<br/>autobrr, dispatcharr and its<br/>celery, db and cache:<br/>no interface of their own"]
       MEMBERS -->|"share its interfaces"| GLU
     end
 
@@ -156,13 +156,14 @@ make setup
 ```
 
 `make setup` runs `scripts/setup.sh`, whose steps run in this order: Debian's
-packages, preflight, secrets, validation, host preparation, the firewall,
-seeds, the stack, Jellyfin's first run, the other apps' first runs, the
-download side's wiring, qBittorrent's seeding, Jellyfin's sign-in and plugins,
-Homarr's dashboard, transcoding, the timers and the smoke test. The firewall
-reverts after 120 seconds unless you type `keep`. `./scripts/setup.sh --list`
-shows the steps, and `--from STEP` resumes. docs/02-install.md, section 4,
-says what each app's first run does, and the little left by hand.
+packages, preflight, secrets, validation, the library disk, the card's driver,
+host preparation, the firewall, seeds, the stack, Jellyfin's first run, the
+other apps' first runs, the download side's wiring, qBittorrent's seeding,
+Aurral's sources, Jellyfin's sign-in and plugins, Homarr's dashboard,
+transcoding, the timers and the smoke test. The firewall reverts after 120
+seconds unless you type `keep`. `./scripts/setup.sh --list` shows the steps,
+and `--from STEP` resumes. docs/02-install.md, section 4, says what each app's
+first run does, and the little left by hand.
 
 ## Day to day
 
@@ -178,6 +179,8 @@ make jellyfin     # Jellyfin's first run: wizard, administrator, libraries, API 
 make firstrun     # the other apps' first runs and the keys they make, then Janitorr
 make sso          # Jellyfin's sign-in through Authentik, once SSO_SEED gives .env its secret
 make dashboard    # Homarr as config/static/homarr/dashboard.yaml declares it
+make storage      # the library disk, partitioned if blank and mounted for DATA_ROOT
+make gpu          # the passed-through card's driver, and GPU and COMPOSE_FILE in .env
 make transcode    # prove the NVIDIA card inside Jellyfin, then transcode on it
 make smoke        # prove it works and does not leak
 make backup       # CONFIG_ROOT now, and nightly on a timer
@@ -208,8 +211,9 @@ config/
   static/qui/             qui's configuration file, read-only
   static/socket-proxy/    what Dozzle's agent may ask of Podman
   templates/              rendered by scripts/render.sh from .env
-images/                   the images built here: Bazarr, Dispatcharr, FlareSolverr, Homarr and Tdarr
-scripts/                  setup.sh owns the install order, and each script says what it does
+images/                   the images built here: Aurral, Bazarr, FlareSolverr, Homarr and Tdarr
+scripts/                  setup.sh owns the install order, and each script says what it does,
+                          storage.sh and gpu.sh the library disk and the card among them
 docs/
   01-proxmox.md           the VM: disks, storage, GPU passthrough and backups
   02-install.md           installing, and each app's first run

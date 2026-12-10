@@ -175,7 +175,7 @@ def load_yaml(path):
     try:
         doc = yaml.load(path.read_text(encoding="utf-8"), Loader=Yaml12Loader)
     except (OSError, yaml.YAMLError) as e:
-        raise ModelError("%s: %s" % (path, e))
+        raise ModelError("%s: %s" % (path, e)) from None
     if doc is None:
         return {}
     if not isinstance(doc, dict):
@@ -793,6 +793,10 @@ def container_unit(name, svc, model, opts, healthy, oneshot):
         if dev.get("driver") != "nvidia" or "gpu" not in (dev.get("capabilities") or []):
             raise ModelError("%s: a reserved device other than NVIDIA's GPUs" % where)
         ctr.append("AddDevice=nvidia.com/gpu=all")
+        # The toolkit's nvidia-cdi-refresh writes that device's spec as each
+        # boot loads the driver, and the unit fails to start without it.
+        if "After=nvidia-cdi-refresh.service" not in unit:
+            unit.append("After=nvidia-cdi-refresh.service")
     if args:
         ctr.append("PodmanArgs=%s" % " ".join(word(a) for a in args))
     if svc.get("entrypoint"):

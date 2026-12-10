@@ -21,17 +21,15 @@ accessLog:
         User-Agent: keep
 
 experimental:
-  # Traefik fetches this plugin from plugins.traefik.io at every start, and a
-  # failed fetch empties the cache. Without this line a failure disables plugins
-  # until the next restart, leaving every router that names the crowdsec
-  # middleware unbuilt (404) after the registry is back. With it, Traefik exits
-  # and systemd restarts it until the fetch succeeds, at the cost of every
-  # route, recovery tools included, while it cannot.
+  # The plugin's source is in gw-traefik's image (images/traefik/Dockerfile,
+  # which pins its release), so a start fetches nothing. Without this line a
+  # plugin that fails to build disables plugins, leaving every router that
+  # names the crowdsec middleware unbuilt (404) while Traefik runs. With it,
+  # Traefik exits and says why, as it would on an image without the plugin.
   abortOnPluginFailure: true
-  plugins:
+  localPlugins:
     crowdsec:
       moduleName: github.com/maxlerebourg/crowdsec-bouncer-traefik-plugin
-      version: v1.8.4
 
 api:
   dashboard: true

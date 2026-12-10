@@ -179,9 +179,11 @@ registry. This works for the hosts whose stacks run under root's Podman. The
 apps, personal and Renovate VMs' boxes pull their own. `pull` also pulls the
 base of each image the host builds, so the setup step that runs
 `tools/images.sh` can build it in the box. The gateway's stack step builds
-Uptime Kuma's image for linux/arm64, the Pi's, and an amd64 box needs one for
-amd64. Build it here first, under the name that `tools/images.sh gateway --list`
-gives, and the box takes it from the store it reads. An isolated VM's box can
+Traefik's and Uptime Kuma's images for linux/arm64, the Pi's, and an amd64 box
+needs each for amd64, Traefik's with its plugin's archive, which an isolated box
+cannot fetch. Build them here first, under the names that `tools/images.sh
+gateway --list` gives, and the box takes them from the store it reads. An
+isolated VM's box can
 pull nothing, so the units its account enabled, which start at each boot as on
 the VM, wait on images it does not hold. Load each image a test needs into the
 account's store first, and stop the units it does not need. An image a test puts

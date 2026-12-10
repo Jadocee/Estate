@@ -29,7 +29,7 @@ root, and every later command as you could not read it.
 
 | Step | Root | What it does |
 |---|---|---|
-| `packages` | yes | `../tools/host-packages.sh`: Podman, netavark, aardvark-dns, crun, conmon and catatonit from Debian's archive, at or above their floors in `../tools/host-packages.txt`. It adds CrowdSec's distribution-neutral source for the bouncer step, under the key in `../tools/apt-keys/`, and installs Debian's other packages at or above their floors, PyYAML, dig, logrotate, qrencode, age and rclone among them. keepalived and arping join them while `DNS_VIP` is set. First because the env step asks Podman for an earlier install's volumes. Again at each `make reload`, so a floor raised in the repository reaches the Pi at its next reload. Refuses a release other than Debian 13 (trixie) before it writes anything, and takes away the backports source and pin an earlier run wrote for that release. It also refuses a package past its pin, and a host with Docker's engine |
+| `packages` | yes | `../tools/host-packages.sh`: Podman, netavark, aardvark-dns, crun, conmon and catatonit from Debian's archive, at or above their floors in `../tools/host-packages.txt`. It adds CrowdSec's distribution-neutral source for the bouncer step, under the key in `../tools/apt-keys/`, and installs Debian's other packages at or above their floors, PyYAML, dig, logrotate, qrencode, age and rclone among them. keepalived and arping join them while `DNS_VIP` is set. First because the env step asks Podman for an earlier install's volumes. Again at each `make reload`, so a floor raised in the repository reaches the Pi at its next reload. Refuses a release other than Debian 13 (trixie) before it writes anything, and takes away the backports source and pin an earlier run wrote for that release. It also refuses a package past its pin, and a host with Docker's engine. It installs Raspberry Pi's archive keyring at 2025.1+rpt1 where an older one binds the archive's key by SHA-1, which apt refuses, and waits for another apt that holds the lock, as the daily update does just after a boot. Then it refuses packages that dpkg left unpacked or half configured, as a stopped upgrade leaves them |
 | `env` | no | creates `.env` at mode 600, reads the LAN and the zone from this host and, on a terminal, asks for the values only you know. It generates the thirteen secrets, `WG_ADMIN_PASSWORD`, `AUTHENTIK_BOOTSTRAP_PASSWORD` and `UPTIME_KUMA_PASSWORD` among them, and the pair Dozzle and its agents authenticate each other with, by `scripts/dozzle-pair.sh`. It refuses while an earlier install's volumes still hold the old ones ([Reinstalling](#reinstalling)), and while Podman cannot be asked whether they do, which it asks through sudo |
 | `preflight` | no | checks for podman, python3 and PyYAML, which the packages step installed, then warns if nft or logrotate is missing. It checks that `.env` is mode 600, narrowing it if not. It also checks that Podman runs 64-bit and that `.env`'s `LAN_SUBNET` and `ROUTER_IP` are this host's own network and route |
 | `validate` | no | every pre-flight check below |
@@ -45,7 +45,7 @@ root, and every later command as you could not read it.
 | `failover` | yes | with `DNS_VIP` and `STANDBY_LAN_IP` set, keepalived: this Pi holds the floating DNS address while healthy and hands it to the standby otherwise. With both empty, failover is off and the step removes what an earlier run installed |
 | `heartbeat` | no | with `HEALTHCHECKS_API_KEY` set and `HEARTBEAT_URL` empty, makes the heartbeat's check on healthchecks.io, or finds the one already named `gateway heartbeat`, stores its ping URL as `HEARTBEAT_URL` and empties the key (`../tools/healthchecks.py`, and [Being told when the Pi goes quiet](#being-told-when-the-pi-goes-quiet)). A refused key fails the step. healthchecks.io out of reach leaves `.env` as it was, for the next `make reload` |
 | `schedule` | yes | rotation, pruning, nightly backup, weekly drill, daily smoke test, CrowdSec's daily upkeep, the dashboard's CrowdSec and updates summaries, the off-box copy once `BACKUP_OFFBOX_REMOTE` and `BACKUP_AGE_RECIPIENT` are set, the standby sync once its account is in `.env`, the heartbeat once `HEARTBEAT_URL` is and the WireGuard geoblock's list once `GEO_ALLOW` is, its first list loaded at once ([03-security.md](03-security.md#geoblocking-wireguard)) |
-| `filters` | no | the default AdGuard blocklists, eighteen of them |
+| `filters` | no | the default AdGuard blocklists, nineteen of them, the topics `ADGUARD_BLOCK` names, and the rules for the robot vacuum, the television and the work network. A reload applies all but the blocklists |
 | `smoke` | yes | proves the running deployment works: advisory on a first run |
 
 The `env` step reads the LAN from this host's default route: `LAN_IF`,
@@ -860,8 +860,8 @@ What stays, either way:
 
 The rest goes: every `gw-` container, `gw_` volume and `gw_` network, the
 `gateway-*` units and the logrotate file `schedule.sh` installed, the
-failure counters, the heartbeat's and the smoke test's state, and the
-rendered configuration.
+failure counters, the heartbeat's and the smoke test's state, the dumps a
+Postgres upgrade kept and the rendered configuration.
 
 With failover on, the standby answers the LAN from the stop until this Pi's
 AdGuard answers again with its rewrite. The standby sync pushes nothing
@@ -1100,8 +1100,8 @@ sudo podman volume rm gw_authentik_db_prerestore
 ```
 
 Going back to the copy instead puts back the database alone: the other volumes
-stay as the backup had them, and after a Postgres major bump the image has to
-go back first too.
+stay as the backup had them. A copy from an older Postgres major is carried to
+the pinned one by the `make up` below, as any older cluster is.
 
 ```bash
 make down
@@ -1476,9 +1476,9 @@ checkout and each VM's directory beside it (below, and
 
 It also catches a pin that never existed: `ubuntu/squid:6.10-24.04_beta` was <!-- not a pin -->
 one, and would have failed at first pull. And it watches the one pin that is
-not an image, the CrowdSec Traefik plugin's `version:` in the static template,
-against `proxy.golang.org`, because a Go module tag the image loop never
-sees is a hold that goes stale in silence.
+not an image, the CrowdSec Traefik plugin's `PLUGIN_VERSION` in
+`images/traefik/Dockerfile`, against `proxy.golang.org`, because a Go module
+tag the image loop never sees is a hold that goes stale in silence.
 
 **AdGuard and Unbound are pinned in two repositories.** The standby runs the
 same tags, and a `stacks/dns.yaml` bump is half a change until
@@ -1495,6 +1495,20 @@ visible). `make backup && make up` leaves a pre-migration snapshot for
 into the older Authentik: upstream supports no downgrade, and `restore.sh`
 refuses the attempt rather than replaying a dump that would leave the schema
 ahead of the code.
+
+**A Postgres major moves by `make up` or `make reload`.** Each runs
+`pg-upgrade.sh` ahead of the stack: Authentik stops, the old cluster is dumped
+by its own major and replayed into the new one beside it, every table's row
+count is compared, and only then does the new cluster go where the image looks
+([decisions.md](decisions.md), Postgres 19, carried between majors by
+`pg-upgrade.sh`). `../tools/stack.sh . up` does not run it, and the new image
+then refuses to start rather than make an empty database
+([failure-modes.md](failure-modes.md), Backups and restores). The old cluster
+and its dump stay as the way back until Authentik works on the new major:
+
+```bash
+make pg-upgrade DROP_OLD=1
+```
 
 ## Post-install
 
@@ -1573,12 +1587,23 @@ ahead of the code.
    rebuild. Without them the script prompts. None of these lists reaches the
    standby, which owns a lean set of its own.
 
-   AdGuard holds its rules in memory: the eighteen lists come to about 1.9
-   million rules in 381 MiB, against 20 MiB empty. It builds a second engine
-   beside the first at each refresh. HaGeZi's Threat Intelligence Feeds is
-   nearly half of those rules on its own. Nine of the lists block malware,
-   phishing, scams, stalkerware, cryptominers and pop-ups, each chosen for what
-   the other nine miss (`filters.tsv` gives the counts). There are no browser
+   What AdGuard blocks beyond them is `ADGUARD_BLOCK` in `.env`:
+   `tiktok,dating,gambling` by default, with `adult` the fourth topic, and any
+   service or group on AdGuard's Blocked services page beside them, such as
+   `roblox`. Each topic blocks its services in AdGuard's catalogue and adds a
+   list for the names the catalogue misses. Facebook, Reddit and X stay open
+   unless named. Change the line and run `make reload`. The page's services
+   follow the line, so a service ticked there is unticked at the next reload,
+   while its schedule stays yours (docs/decisions.md, The household's blocked
+   topics follow `.env`).
+
+   AdGuard holds its rules in memory: the first eighteen lists came to about 1.9
+   million rules in 381 MiB, against 20 MiB empty, and the default topics add
+   about 118,000 more. It builds a second engine beside the first at each
+   refresh. HaGeZi's Threat Intelligence Feeds is nearly half of those rules on
+   its own. Ten of the lists block malware, phishing, scams, badware,
+   stalkerware, cryptominers and pop-ups, each chosen for what the lists before
+   it miss (`filters.tsv` gives the counts). There are no browser
    filter lists, since AdGuard ignores their cosmetic rules. AdGuard keeps any
    other list it was given until it is deleted in Filters, DNS blocklists. On an
    8 GB Pi alongside Authentik that is comfortable. On 4 GB, comment out TIF

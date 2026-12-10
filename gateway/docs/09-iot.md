@@ -378,6 +378,18 @@ would become bannable. A TV segment, if one is ever wanted, is its own plan
 And never give the TV the IoT passphrase. A device in both segments at once
 joins them.
 
+**AdGuard refuses the TV Samsung's tracking.** Reserve the TV's address on the
+router, set `TV_HOST` to it in `.env` and run `make reload`. AdGuard then
+refuses that one address each name of `config/static/adguard/tv.txt` and those
+under it: Samsung's automatic content recognition, which reports what the screen
+shows, its advertising and its device logs. The rules outrank every list and
+exception, touch no other device and leave sign-in, the app store, firmware
+updates and streaming alone (docs/decisions.md, The television's refusals are
+its own). `make smoke` checks them daily. Turn off viewing information and
+interest-based advertising in the TV's own privacy settings as well, so that
+nothing rests on the list alone. If an app on the TV fails afterwards, take its
+name out of `tv.txt` and reload.
+
 **One more reason the VLAN stays off the Proxmox host's port.** A guest with no
 VLAN tag on the VLAN-aware `vmbr0` is a member of every VLAN from 2 to 4094 that
 reaches the host, and can open a sub-interface on any of them. Every LAN guest
@@ -674,6 +686,7 @@ phone joins that network only to pair one, and forgets it afterwards.
 | The access point still bridges, with DHCP, relay, WPS and remote management off | the access point | every firmware update or reset of it: re-run §10.1's first block |
 | The household passphrase has changed since the last appliance left the LAN | the EAP723's household SSID | once, and again if an appliance ever goes back |
 | `IOT_SUBNET` is the segment's subnet, the same on the Pi and the standby | both `.env` files. `make validate` on each, then `make dmz` and the standby's `make firewall` | a renumbering of the segment, and a rebuild of either host from `.env.example` |
+| `TV_HOST` is the TV's reserved address, and AdGuard holds its rules as `tv.txt` gives them | the Pi's `.env` and `config/static/adguard/tv.txt`. `make smoke` daily | a new reservation, a new TV, an edit to Custom filtering rules in AdGuard's UI, and an app on the TV failing |
 | `IOT_VACUUM_HOST` is the robot's reserved address, and AdGuard holds its rules as `vacuum.txt` gives them | the Pi's `.env` and `config/static/adguard/vacuum.txt`. `make smoke` daily, `make vacuum-report` | a new reservation, a new robot, an edit to Custom filtering rules in AdGuard's UI, and the app losing the robot |
 
 Export the router's configuration after the change, encrypted, as 05-router.md

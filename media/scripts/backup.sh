@@ -51,13 +51,14 @@ mkdir -p "${stage}/sqlite" "${stage}/postgres"
 # Directories whose contents are caches, logs or regenerated on demand, as
 # Homarr's Valkey dump is: widget caches, log history and sessions with the
 # integrations (packages/redis at v2.16.0). The Postgres data directories are
-# here because they are dumped instead, and rendered/ because every `up` writes
-# it again from .env. Dispatcharr's DVR writes to /data/recordings, fixed at
-# v0.34.1 (apps/channels/tasks.py): media, like the library, and growing while
-# a recording runs. DATA_ROOT/recordings is mounted there, so on this side of
-# the mount dispatcharr/recordings is an empty mount point.
-EXCLUDES=(cache Cache logs log transcodes MediaCover ipc-socket rendered jellystat-db dispatcharr/db
-          dispatcharr/recordings homarr/redis)
+# here because they are dumped instead, the all-in-one image's cluster that
+# Dispatcharr's carry keeps among them, and rendered/ because every `up`
+# writes it again from .env. Dispatcharr's DVR writes to /data/recordings,
+# fixed at v0.34.1 (apps/channels/tasks.py): media, like the library, and
+# growing while a recording runs. DATA_ROOT/recordings is mounted there, so
+# on this side of the mount dispatcharr/recordings is an empty mount point.
+EXCLUDES=(cache Cache logs log transcodes MediaCover ipc-socket rendered jellystat-db dispatcharr-db
+          dispatcharr/db dispatcharr/recordings homarr/redis)
 
 python3 - "${CONFIG_ROOT}" "${stage}/sqlite" "${stage}/live.list" "${EXCLUDES[@]}" <<'SNAP'
 import os, sqlite3, stat, sys, urllib.parse
@@ -170,13 +171,12 @@ if running media-jellystat-db; then
 elif profile_on stats; then
   not_dumped media-jellystat-db stats
 fi
-if running media-dispatcharr; then
-  # The bundled server trusts its own Unix socket.
-  pm exec media-dispatcharr pg_dump -h /var/run/postgresql -U dispatch -d dispatcharr -Fc \
-    > "${stage}/postgres/dispatcharr.dump"
+# Over the server's own socket, which it trusts and no other container has.
+if running media-dispatcharr-db; then
+  pm exec media-dispatcharr-db pg_dump -U dispatch -d dispatcharr -Fc > "${stage}/postgres/dispatcharr.dump"
   echo "postgres: dispatcharr dumped"
 elif profile_on iptv; then
-  not_dumped media-dispatcharr iptv
+  not_dumped media-dispatcharr-db iptv
 fi
 
 tar_excludes=()

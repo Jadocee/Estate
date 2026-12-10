@@ -101,31 +101,47 @@ planted.
 
 Not run: the whole of this VM's `setup.sh` after a purge.
 
-### The Proxmox VM's page (2026-11-07)
+### The library disk and the card, by script (2026-12-10)
 
-In a Debian 13.7 container with trixie's own archive.
+`tests/media-vm.sh` ran the `storage` and `gpu` steps in a privileged
+container of the pinned `debian:trixie` image, with trixie's own archive, on
+kernel 6.18: 79 passed, 0 failed, 0 skipped.
 
-- Every package docs/01-proxmox.md and docs/02-install.md install exists at
-  trixie's version, `qemu-guest-agent` 10.0.13, `nftables` 1.1.3,
-  `python3-yaml` 6.0.2, `age` 1.2.1 and `linux-headers-amd64` 6.12.115 among
-  them. With `contrib non-free non-free-firmware`, NVIDIA's packages are
-  550.163.01-2, the branch and the version section 3 gives.
-- DKMS 3.2.2's `dkms generate_mok` wrote `/var/lib/dkms/mok.pub`, the file
-  section 3's `mokutil --import` names.
-- Section 2a's partitioning, on a 300 GiB sparse stand-in, made a GPT disk
-  of a 200 GiB `backup` and the rest as `media`. Both took ext4 by label and
-  mounted by their `fstab` lines. A hardlink from `torrents/` to `media/`
-  worked, and one into the archives failed with EXDEV, as two filesystems
-  are meant to.
-- NVIDIA's toolkit list gives `deb [signed-by=...]` lines for its stable
-  repository, and its key is NVIDIA's open-source projects' key,
-  C95B321B61E88C1809C4F759DDCAE044F796ECB0.
-- `qemu-guest-agent` is a static unit, started by udev, so the page starts
-  it rather than enabling it.
-- `sysfb_init` is still a `device_initcall` in Linux 7.4-rc1, so
-  `initcall_blacklist=sysfb_init` still names it on Proxmox VE 9.2's kernel.
-
-Not run: a Proxmox host, the card and the HDD.
+- `storage`, on loop disks. With no disk it changed nothing and said so. A
+  blank 20 GiB disk took a GPT table of `backup`, a fifth of it, and
+  `media`, the rest, ext4 with nothing reserved for root and an inode per
+  MiB, both mounted by label from `fstab` under one marker. A second run
+  changed nothing, and an unmounted library was mounted again from `fstab`.
+  Refused untouched: a disk under 16 GiB, one with another filesystem, one
+  with a partition table and no filesystem, a `media` label on neither ext4
+  nor XFS, a partition, an `fstab` mounting the label elsewhere and a mount
+  over files. A whole-disk XFS labelled `media` was adopted as it was.
+- On kernel 6.18, sfdisk's re-read of a loop device's table added no
+  partition, with partscan on, and `partx -a` added both. The step falls
+  back to it.
+- `gpu`, on a stand-in PCI bus. No card, a card of no maker it knows, two
+  makers' cards with `GPU` empty and `GPU` naming another maker were each
+  noted or refused, and `COMPOSE_FILE` lost the GPU file. `.env` kept its
+  mode, 0600.
+- Intel's card: `non-free-firmware` joined `main` in each of the release's
+  stanzas, the original kept, and `firmware-intel-graphics` 20250410-2 was
+  installed. With no render node it asked for a reboot, and with one it
+  named `compose.gpu-intel.yaml`.
+- NVIDIA's card: `contrib` and `non-free` joined the sources, and the
+  driver's packages were installed at 550.163.01-2. DKMS 3.2.2 built the
+  module for `linux-headers-amd64` 6.12.121-1. With Secure Boot on, DKMS's
+  key was queued with a one-time password given twice and printed, and the
+  step stopped. `nouveau` holding the card and a module that would not load
+  were each refused, the second showing what DKMS built. NVIDIA's
+  repository was written with the key kept here, and
+  `nvidia-container-toolkit-base` was installed at its pin, 1.20.2-1, held,
+  with `nvidia-cdi-refresh`'s service and path, which the step enabled and
+  ran. A second run installed and changed nothing. `--check` failed a
+  missing spec and a refresh disabled, and the step refused a refresh that
+  failed.
+- Not run: a card. `modprobe`, `nvidia-smi`, `mokutil` and the refresh
+  were stood in for, the last writing a spec `nvidia-ctk` listed as
+  `nvidia.com/gpu=all` (docs/gaps.md, item 5).
 
 ### sudo-rs in sudo's place (2026-11-23)
 
@@ -350,6 +366,17 @@ without systemd, its health checks run by hand.
   answers anyone before its wizard completes, and completed the wizard holding
   no key `.env` named. It now makes another in that case, and did, and a
   second run changed nothing.
+- On 2026-12-09, against the pinned `12.4ubu2604` build on the test host's
+  Podman, from an empty `/config` each time. A run that stopped after the
+  account step had left a wizard the next run refused as begun by hand, as
+  Jellyfin answered that step 403. It now signs that account in with
+  `.env`'s password, signs the session out and carries on, and did: it set
+  the metadata from `.env`, added the libraries, completed the wizard and
+  made the key. A wizard begun by hand with another password was refused,
+  the step exiting 1 with `.env` unchanged, and that wizard kept its own
+  country and language where `.env` named others: the account step now
+  comes before the metadata. A run from empty set both, and a second run
+  changed nothing.
 
 Not run: this VM.
 
@@ -459,8 +486,68 @@ release came from a copy, as the box has no internet.
   through this VM's firewall. A neighbour did not, nor did the Pi's 80 or
   another host's 443.
 
-Not run: Quick Connect, an account in neither group or a rotated secret on
-these releases, or any of it on this VM (docs/gaps.md, items 18 and 6).
+Quick Connect and an account in neither group ran on 2026-12-09 (below).
+Not run: a rotated secret on these releases, or any of it on this VM
+(docs/gaps.md, item 18).
+
+### Jellyfin, Seerr and the admin routes through Authentik (2026-12-09)
+
+Under Podman on the test host, not in a box: Authentik 2026.11.0 with the
+gateway's blueprints, its Postgres, and the gateway's rendered routes on
+Traefik 3.8.1 over TLS under the run's CA. Jellyfin on its pinned
+`12.4ubu2604` build and Seerr v3.5.2 ran with their stacks' flags. Chromium
+trusted the run's CA from a certificate store holding it alone, so no
+certificate error was set aside. Departures from a host:
+
+- CrowdSec's plugin was left out, its middleware a pass-through.
+- Jellyfin and Seerr shared one container's network, standing in for the
+  VM's address, with the names `jellyfin` and `seerr` its own.
+- Neither was given the test host's proxy, and Jellyfin trusted the run's
+  CA beside its image's own.
+- Their health checks were run by hand, as the test host has no systemd.
+  So `jellyfin-sso.sh`'s first run installed the plugin, then could not
+  restart Jellyfin's unit. Jellyfin was restarted by hand and the step run
+  again.
+- `firstrun.sh` ran with the `requests` profile alone.
+- For the admin routes, the test host's address took `ADMIN_PEERS`'s place
+  in Traefik's rendered `admin-only`, and a stand-in at Sonarr's port
+  answered with the headers it was sent.
+
+What it showed:
+
+- `jellyfin-sso.sh` found the pinned plugin, set the provider, the button
+  and Quick Connect, and read Authentik's discovery document through the
+  gateway. `--check` then changed nothing.
+- `firstrun.sh` completed Seerr's setup as Jellyfin's administrator, with
+  Movies and Shows, and adopted `SEERR_API_KEY`. A second run changed
+  nothing.
+- In Chromium, quinn, a member of `jellyfin-users`, pressed "Sign in with
+  Authentik" on Jellyfin's login page. Authentik asked for a password and
+  TOTP code, then offered a passkey, which was put off. Jellyfin opened at
+  its home as `sso-quinn`, not an administrator.
+- In a second browser, Seerr's login offered Quick Connect and showed a
+  six-digit code. Entered on Jellyfin's Quick Connect page in quinn's
+  session, it was authorised, and Seerr signed in as `sso-quinn`, a
+  Jellyfin user with the request permission alone. It did so again for the
+  account Seerr then held.
+- olly, in no group, met Authentik's "Permission denied", and Jellyfin
+  made no account: it held `admin` and `sso-quinn` alone.
+- Seerr's backdrops, the posters its pages load from TMDB and its check of
+  GitHub for a newer release failed, the test network refusing them. Its
+  proxy of quinn's avatar failed too, as the account has no picture.
+- With Jellyfin replaced and back, the gateway answered 503 for it until
+  its 30-second health check saw it again.
+- At `sonarr.${DOMAIN}`, the embedded outpost sent sam, a member of
+  `gateway-admins`, to Authentik, which asked for a password and TOTP code.
+  Back at Sonarr's address, the stand-in was given sam's username, name,
+  email, groups and JWT, from the provider Sonarr and the outpost at
+  2026.11.0. quinn met Authentik's "Permission denied", and nothing reached
+  the stand-in. With `admin-only` as rendered, the route answered 403 before
+  Authentik.
+
+Not run: any of it on the VM, through CrowdSec's plugin or the VM's
+firewall, a sign-in by passkey, a television's app and the real apps behind
+the admin routes.
 
 ### Jellyfin's plugins (2026-10-23)
 
@@ -584,19 +671,53 @@ Not run: Homarr's integrations against the real services and a sign-in
 through Authentik itself. Nor was the banner seen in another browser or
 through the gateway (docs/gaps.md, item 39).
 
-### Dispatcharr 0.34.1 (2026-12-06)
+### Dispatcharr 0.34.1 in modular mode (2026-12-09)
 
-- On 2026-11-19, 0.33.0 from empty as the stack runs it, then 0.34.1 over its
-  `/data`, then 0.34.1 from empty, with 184, 189 and 189 migrations recorded.
-  Each time Postgres refused `secret` over TCP and took the generated
-  password.
-- On 2026-12-09, its image built on Valkey 9.2.2, with Valkey's server and
-  client in place of Redis's, run under Podman 4.9.3 with the stack's flags
-  and no network: the web answered in 17 seconds and the API 200. uWSGI
-  started `valkey-server` as `PUID`, both Celery workers answered and Valkey
-  held 20 keys. No Redis package was left. `PUID` owned `/data` but for two
-  paths upstream's entrypoint makes as root: the secret `jwt`, mode 0600,
-  and `uploads`, whose two directories are `PUID`'s.
+In a media box, Debian 13 with Podman 5.4.2 and no network, each container
+started with the flags `tools/quadlet.py run-args` renders from the stack, in
+a stand-in for gluetun's namespace. The box's cgroups have no pids
+controller, so `--pids-limit` was left out.
+
+- The all-in-one image at 0.34.1 made its cluster, PostgreSQL 17, and an
+  account and five channels were added to it. With that container still
+  running outside a unit, `scripts/dispatcharr-db.sh` stopped before it
+  changed anything, and said why.
+- With it stopped, the carry dumped 63 tables, replayed them into
+  PostgreSQL 19.0 in one transaction and found each table's rows alike, in 10
+  seconds. A second run did nothing.
+- That first carried cluster was made with `/dev/shm` writable, so initdb
+  chose POSIX shared memory, and under the stack's read-only root the server
+  stopped at its first start: `could not open shared memory segment`,
+  `Read-only file system`. The carry now makes its cluster under the stack's
+  read-only root, where initdb chooses System V, as it does for a cluster the
+  stack makes from empty.
+- Celery, as `PUID`, read an empty Django secret: the web makes `/data/jwt`
+  as root, mode 0600, and Celery waited on `migrate --check` until it gave
+  up. The script now makes the secret, or hands it to `PUID`, before every
+  start.
+- Then all four started. start.sh sized Postgres at 8 per cent of 16087 MiB
+  (`shared_buffers` 321MB), the web answered through nginx in 7 seconds and
+  Celery a ping in 23. The carried account signed in through the API and its
+  five channels came back, with 189 migrations and none unapplied, over TCP
+  to 127.0.0.1. Celery's DVR address was `http://127.0.0.1:5656`, and Valkey
+  held 24 keys. The database, the cache and Celery ran as 2000, and the web's
+  uWSGI and Daphne as `PUID`'s account.
+- Postgres refused a loopback connection without its password, `no password
+  supplied`, and Valkey answered `NOAUTH`, so both of `make smoke`'s checks
+  passed. Planted, a cluster made without `--auth-host` answered without a
+  password and Valkey without `--requirepass` answered `PONG`: smoke fails
+  each.
+- `backup.sh`'s `pg_dump` ran in `media-dispatcharr-db`, the drill's
+  `pg_restore` read the dump whole, and `restore.sh`'s load into a fresh
+  server on an empty directory brought back the account and the channels.
+  The web and Celery started on it.
+- Planted: without `dispatcharr-db`, Podman refused to start the database
+  (`statfs`, `no such file or directory`). A carry stopped by TERM while it
+  replayed left no `dispatcharr-db`, no staging directory and no one-off
+  container, and the next run completed. A link in the secret's place was
+  refused, its target untouched. `--drop-old` removed the old cluster and the
+  dump. With no old cluster, the script made an empty directory, and
+  Dispatcharr migrated from empty, 189 migrations.
 - On 2026-11-30, its recordings on the HDD: with `DATA_ROOT/recordings` at
   `/data/recordings`, owned by `PUID` and setgid as `host-prep.sh` makes it, a
   file written there as `PUID` landed in it. Podman 5.4.2 mounted the two in
@@ -606,18 +727,35 @@ through the gateway (docs/gaps.md, item 39).
   migrated it with both kept. A dump cut in half failed and left the database
   as it was.
 
-Not run: on this VM, a stream or a recording through Valkey's queue.
+Not run: on this VM, gluetun's own namespace, the stack's units starting the
+four in order, or a stream or a recording through Celery's DVR queue.
 
-### Tdarr 3.11.00 (2026-12-02)
+### Tdarr 3.12.00 (2026-12-09)
 
-As built here, in 89 seconds, on a test host's Docker: the build's own
-checks passed, and its page asks `/monaco/vs` and no jsDelivr. Its base,
-under every release since 3.08.00, carries jellyfin-ffmpeg8 8.1.2. From
-empty with the stack's flags, it refused anonymous API calls with 401, took
-the key, registered the internal node and reported its Rust server `good` at
-3.11.00. It logged errors only for what the test host refused it.
+Read against 3.11.00 from both images: its base layers, Ubuntu's packages,
+the init scripts and the jellyfin-ffmpeg8 8.1.2 they carry are 3.11.00's
+alike, and the page's new-library settings differ in minified names alone.
+The server's string tables add `seededAdminPassword`, the warning that the
+key signs in as `admin` without it, and `auth/reset-password`.
 
-Not run: on this VM, or a transcode.
+As built here, in the media box under Podman 5.4.2, with the box's own file
+and process limits passed to the build: the `ADD`'s sha256 and the build's
+own checks passed. Its page asks `/monaco/vs` and no jsDelivr, and Tdarr
+answered Monaco's `loader.js` as JavaScript and its CSS as CSS.
+
+- From empty with the stack's environment, it refused anonymous and wrong
+  key calls to the data API with 401 and took the key. `admin` signed in with
+  `TDARR_ADMIN_PASSWORD` and was refused with the key, every registration was
+  refused 403, and the internal node registered within 15 seconds.
+- A server made without `seededAdminPassword`, as one before 3.12.00 was,
+  let `admin` sign in with the key. `firstrun.sh`'s Tdarr step, run from the
+  file, moved it to `TDARR_ADMIN_PASSWORD`, then added the two libraries.
+  The key no longer signed in and kept the API. A second run said both were
+  done, one with neither password left `admin` as it was, and one with the
+  password empty failed and changed nothing.
+- Neither server logged the password.
+
+Not run: on this VM, `smoke.sh` whole or a transcode.
 
 ### Unpackerr 1.1.0 (2026-12-02)
 
@@ -641,14 +779,22 @@ Not run: against the real Starr apps.
 Each from an empty `/config`, with the stack's capabilities, account and Forms
 authentication, on a test host's Docker unless a line names Podman.
 
-- On 2026-12-04, Prowlarr 3.1.0's, Lidarr 3.1.6's and SABnzbd 5.1.3's new
-  builds, which change Alpine's packages alone, OpenSSL 3.5.10 and zstd 1.6.0
-  among them: Prowlarr and Lidarr answered `/ping` in 4 seconds. Without the
-  key or with a wrong one they answered 401, and with it 200. A browser's `/`
-  was sent to `/login`, and an XHR without a session was answered 401. SABnzbd
-  gave its version in a second and refused its queue without a key and with a
-  wrong one. Each ran as `PUID`, which owned all of `/config`, and Lidarr's
-  read-only plugins directory stayed empty.
+- On 2026-12-04, Prowlarr 3.1.0's and SABnzbd 5.1.3's new builds, which
+  change Alpine's packages alone, OpenSSL 3.5.10 and zstd 1.6.0 among them:
+  Prowlarr answered `/ping` in 4 seconds. Without the key or with a wrong one
+  it answered 401, and with it 200. A browser's `/` was sent to `/login`, and
+  an XHR without a session was answered 401. SABnzbd gave its version in a
+  second and refused its queue without a key and with a wrong one. Each ran
+  as `PUID`, which owned all of `/config`.
+- On 2026-12-09, Lidarr 3.1.6's build ls52, under Podman 4.9.3 with no
+  network and the stack's capabilities, which changes Alpine's packages
+  alone: apk-tools 3.0.11, BusyBox 1.37.0-r32, libffi 3.8.3, SQLite's
+  library 3.54.1 and xz 5.8.5. Its `/app/lidarr/bin` is ls51's byte for byte,
+  its own SQLite among it. It answered `/ping` in 5 seconds. Without the key
+  or with a wrong one it answered 401, and with it 200. A browser's `/` was
+  sent to `/login`, an XHR without a session was answered 401, and it logged
+  no error. `PUID` owned all of `/config` but the read-only plugins
+  directory, which stayed empty.
 - On 2026-12-09, Bazarr 1.6.2's build ls376, under Podman 4.9.3 with no
   network, which changes Alpine's packages alone: apk-tools 3.0.11, BusyBox
   1.37.0-r31, libffi 3.8.3 and xz 5.8.5, its Python packages as they were.
@@ -716,8 +862,16 @@ the fixture's renders.
   `PUID` with no capability: a table of 20,000 rows, each name with a
   non-ASCII letter, and its index read back whole, the index's check with
   `amcheck` clean and no collation warning.
+- On 2026-12-09, Jellystat's Postgres through `start.sh`, as `PUID` with no
+  capability and `PG_MEMORY_PERCENT` 8, under Podman 4.9.3 on a 16 GB
+  machine: it logged `16087 MiB, 8% planned for: shared_buffers 321MB,
+  effective_cache_size 964MB, maintenance_work_mem 80MB, work_mem 9MB`,
+  Postgres reported them with `jit` off, and it stopped cleanly. The
+  script's refusals and measurements are the gateway's
+  (gateway/docs/records.md, PostgreSQL 19 on the Pi).
 
-Not run: Decluttarr acting on a download, or Janitorr deleting anything.
+Not run: Decluttarr acting on a download, Janitorr deleting anything, or
+Postgres under a memory limit.
 
 ### qui (2026-12-01)
 
@@ -882,11 +1036,87 @@ names.
   from the neighbour's, and trusted only the Pi's `X-Forwarded-Proto`. `make
   validate` failed `TRUST_PROXY` dropped and `AUTH_PROXY_HEADER` added.
 
-Not run: a sign-in through Authentik's client `aurral`, an album fetched
-through any client into Aurral's library, a Soulseek login and Aurral's
-discovery against the internet's music data (docs/gaps.md, item 56).
-Aurral's import of Jellyfin's play history needs Jellyfin's Playback
+Not run: an album fetched through any client into Aurral's library, a
+Soulseek login and Aurral's discovery against the internet's music data
+(docs/gaps.md, item 56). The sign-in through Authentik has its own entry
+below. Aurral's import of Jellyfin's play history needs Jellyfin's Playback
 Reporting plugin, which this VM does not install (docs/decisions.md).
+
+### Aurral's sign-in through Authentik (2026-12-09)
+
+Under Podman on the test host, not in a box: Authentik 2026.11.0 with the
+gateway's blueprints, its Postgres, and the gateway's rendered routes on
+Traefik 3.8.1 over TLS under the run's CA. Aurral 3.3.0, built from
+images/aurral, ran under its stack's flags, as `PUID` on a read-only root
+with every capability dropped, and trusted the run's CA through
+`NODE_EXTRA_CA_CERTS`. Departures from a host:
+
+- CrowdSec's plugin was left out, its middleware a pass-through.
+- Authentik's router, which its labels give, was written as a file.
+- Aurral sat on the gateway's edge network in place of the VM's networks.
+- The pids limit was dropped, and so was `nocopy`, which the test host's
+  runc refuses.
+- The blueprints were applied by Authentik's worker alone, without
+  `authentik-blueprints.sh`. The sign-in page's heading read upstream's, as
+  the gateway's failure modes describe until `make reload`.
+
+What it showed:
+
+- `tools/sso-secret.py vm` derived Aurral's secret from the copied seed
+  alone, equal to the gateway's `AURRAL_OIDC_CLIENT_SECRET`.
+- Through the gateway, Authentik's discovery document named the client's
+  application as the issuer and `OIDC_LOGOUT_URL` as its end-session
+  endpoint.
+- In Chromium, quinn, a member of `jellyfin-users`, pressed "Sign in with
+  SSO". Authentik asked for a password and TOTP code, then offered a
+  passkey, which was put off. Aurral opened at Discover. Its database held
+  quinn as a user whose role came from OpenID, linked to the issuer by
+  subject.
+- sam, a member of `gateway-admins`, came back an administrator, the role
+  from OpenID. olly, in no group, met Authentik's "Permission denied", and
+  Aurral made no account.
+- Signing out ended Aurral's session and opened Authentik's page, "You've
+  logged out of Aurral.", offering to log out of PurpleCoral. Left there,
+  the next "Sign in with SSO" passed Authentik unasked. After "Log out of
+  PurpleCoral", it asked for the username again.
+- Given a secret other than the gateway's, as a VM with another seed would
+  hold, Aurral's code exchange met `invalid_client`. Aurral said sign-in had
+  failed and made no session. With the secret restored, quinn signed in.
+- With OpenID on, the local administrator signed in by password through the
+  gateway.
+- The gateway's `make validate` failed Aurral's sign-out page emptied, and
+  pointed at Homarr's client.
+
+Not run: any of it on the VM, through CrowdSec's plugin or the VM's
+firewall, and a sign-in by passkey.
+
+### Aurral's limit on Subsonic guesses (2026-12-09)
+
+images/aurral built under Podman 4.9.3 on the test host, and its patch
+reported `api-WIKPpVc8.mjs` as the file it changed. Each image ran with a
+fresh `/config`, its onboarding completed by the same request
+`aurral.sh --onboard` makes, and `TRUST_PROXY` set to the loopback
+address, from which a probe named each client in `X-Forwarded-For` and
+called `/rest/ping.view` as a player does.
+
+- Upstream's image answered the eleventh wrong password from one address
+  with 200 and error 40, as the first ten, and then signed the right one
+  in.
+- The built image answered ten wrong passwords with 200 and error 40, and
+  the eleventh with 429 and a `Retry-After` of 900 seconds. The right
+  password from that address was then refused 429 too, and was signed in
+  from another address.
+- Wrong tokens, a name with no account and a password Aurral cannot decode
+  each counted, and the eleventh of each was refused. Fifteen calls missing
+  `u`, error 10, counted nothing, and the right password from that address
+  was signed in after them.
+- Ten wrong passwords from `2001:db8:0:a::1` refused the next from
+  `2001:db8:0:b::9`, in the same /56.
+- The patch failed, naming why, on a copy of Aurral's server with the call
+  reshaped, with the function's error for tokens renamed, and on its own
+  output run a second time.
+- Not run: under Podman 5.4.2, the VM, or a player's whole session through
+  the gateway.
 
 ### Every service's tasks (2026-11-16)
 

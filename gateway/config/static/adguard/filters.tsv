@@ -7,7 +7,7 @@
 # is commented out here too. This file is the default set rather than the
 # enforced set.
 #
-# Footprint matters on a Pi 4. AdGuard v1.0.0 held these eighteen lists as
+# Footprint matters on a Pi 4. AdGuard v1.0.0 held the first eighteen lists as
 # 1,863,123 rules in 381 MiB, from 20 MiB empty (measured 2026-12-01, lists
 # grow), and builds a second engine beside the first at every refresh, beside
 # Authentik (~2 GB) and CrowdSec (~400 MB). The first nine were 1,596,721
@@ -15,17 +15,31 @@
 # rules on its own, the single biggest lever if AdGuard's memory use becomes a
 # problem, and Phishing Army the next, at 146,727.
 #
-# The last nine, added 2026-12-01 (docs/decisions.md, the row on them), are
-# AdGuard's own registry's security lists and two of HaGeZi's, each chosen for
-# the domains it blocks that the first nine do not, measured that day against
-# their union: Phishing Army 70,650, HaGeZi's Pop-Up Ads 8,983, ShadowWhisperer's
-# Malware 6,259, Dandelion Sprout's Anti-Malware 4,582, URLHaus 981, HaGeZi's
-# Badware Hoster 546, Stalkerware Indicators 284, NoCoin 149 and the
-# DurableNapkin scam list 72. Left out: HaGeZi's Multi PRO in Multi NORMAL's
-# place, a stricter tier rather than another list, the lists that block whole
-# services a household may use, dynamic DNS, URL shorteners and the most
-# abused top-level domains, and DNS rebinding protection, which HaGeZi warns
-# can catch a household's own names, as *.DOMAIN's rewrite to the Pi is.
+# The nine after those, added 2026-12-01 (docs/decisions.md, the row on them),
+# are AdGuard's own registry's security lists and two of HaGeZi's, each chosen
+# for the domains it blocks that the first nine do not, measured that day
+# against their union: Phishing Army 70,650, HaGeZi's Pop-Up Ads 8,983,
+# ShadowWhisperer's Malware 6,259, Dandelion Sprout's Anti-Malware 4,582,
+# URLHaus 981, HaGeZi's Badware Hoster 546, Stalkerware Indicators 284, NoCoin
+# 149 and the DurableNapkin scam list 72. Left out: HaGeZi's Multi PRO in Multi
+# NORMAL's place, a stricter tier rather than another list, the lists that
+# block whole services a household may use, dynamic DNS, URL shorteners and the
+# most abused top-level domains, and DNS rebinding protection, which HaGeZi
+# warns can catch a household's own names, as *.DOMAIN's rewrite to the Pi is.
+#
+# The nineteenth, added 2026-12-09, is uBlock Origin's Badware risks in the
+# DNS form AdGuard's registry builds of it, filter_50: 3,571 rules, 461 names
+# of sites that push harmful downloads or scams that the eighteen let through
+# (docs/decisions.md, One more blocklist, of eleven measured). Measured
+# that day and left out: the Big List of Hacked Malware Web Sites, filter_9,
+# unchanged since 2021, the Curben phishing list, filter_30, with no name the
+# eighteen miss, ShadowWhisperer's Tracking, 57,463 new names and strict enough
+# to break sites, the Smart-TV list, filter_7, which refuses Samsung's sign-in
+# and update hosts to every device (the television's own rules are tv.txt's),
+# and the native tracker lists of Apple, Microsoft, Xiaomi and Amazon, each of
+# which can break its maker's services on the household's devices. The
+# topics, TikTok, dating, gambling and adult sites, are topics.tsv's, and
+# follow .env.
 #
 # No browser filter lists. The five uBlock lists this file once carried are
 # gone: AdGuard Home acts only on their network rules and ignores the cosmetic
@@ -64,3 +78,4 @@ Malicious URL Blocklist (URLHaus)	https://adguardteam.github.io/HostlistsRegistr
 Stalkerware Indicators List	https://adguardteam.github.io/HostlistsRegistry/assets/filter_31.txt
 NoCoin Filter List	https://adguardteam.github.io/HostlistsRegistry/assets/filter_8.txt
 Scam Blocklist by DurableNapkin	https://adguardteam.github.io/HostlistsRegistry/assets/filter_10.txt
+uBlock Origin's Badware risks	https://adguardteam.github.io/HostlistsRegistry/assets/filter_50.txt

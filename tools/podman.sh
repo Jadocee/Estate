@@ -51,9 +51,10 @@ as_account() {
 }
 
 # podman as the host runs its stacks: as root, or as the service account,
-# whoever calls it.
+# whoever calls it. This and pm_ctl say return $?, since a bare return run
+# from a trap gives the status the trap began with, not the command's.
 pm() {
-  [[ "${STACK_ROOTLESS:-0}" == 1 ]] || { podman "$@"; return; }
+  [[ "${STACK_ROOTLESS:-0}" == 1 ]] || { podman "$@"; return $?; }
   local uid
   uid="$(stack_uid)" || return 1
   if [[ "$(id -u)" == "${uid}" ]]; then podman "$@"; else as_account podman "$@"; fi
@@ -61,7 +62,7 @@ pm() {
 
 # systemctl for the stacks' units: the system's, or the account's manager.
 pm_ctl() {
-  [[ "${STACK_ROOTLESS:-0}" == 1 ]] || { systemctl "$@"; return; }
+  [[ "${STACK_ROOTLESS:-0}" == 1 ]] || { systemctl "$@"; return $?; }
   local uid
   uid="$(stack_uid)" || return 1
   if [[ "$(id -u)" == "${uid}" ]]; then systemctl --user "$@"; else as_account systemctl --user "$@"; fi

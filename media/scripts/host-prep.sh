@@ -1,8 +1,7 @@
 #!/usr/bin/env bash
 # Prepares the VM for the stack: the account, the directory trees, Podman's
-# settings and API socket, the declared networks, NVIDIA's device spec, and
-# the secrets containers read as root's files: the Dozzle agent's pair and
-# gluetun's key. Safe to re-run. It changes only what differs, and restarts
+# settings and API socket, the declared networks, and the secrets containers
+# read as root's files: the Dozzle agent's pair and gluetun's key. Safe to re-run. It changes only what differs, and restarts
 # no container.
 set -euo pipefail
 
@@ -139,18 +138,12 @@ stack_host_prepare
 systemctl enable --now --quiet podman.socket
 
 # NVIDIA's card reaches a container through the Container Device Interface,
-# from the spec its toolkit writes of the driver installed now, which
-# compose.gpu-nvidia.yaml's device request names (nvidia.com/gpu=all). Written
-# again at every run, since a driver upgrade changes what it lists.
-if [[ "${COMPOSE_FILE:-}" == *gpu-nvidia* ]]; then
-  if command -v nvidia-ctk >/dev/null; then
-    nvidia-ctk cdi generate --output=/etc/cdi/nvidia.yaml >/dev/null 2>&1 ||
-      { echo "nvidia-ctk could not write /etc/cdi/nvidia.yaml: nvidia-ctk cdi generate says why." >&2; exit 1; }
-    echo "Wrote /etc/cdi/nvidia.yaml, the card's spec for Podman."
-  else
-    echo "COMPOSE_FILE names compose.gpu-nvidia.yaml, and the NVIDIA Container Toolkit is not installed (docs/01-proxmox.md, section 3)." >&2
-    exit 1
-  fi
+# from the spec the toolkit's nvidia-cdi-refresh writes at each boot and driver
+# upgrade, which compose.gpu-nvidia.yaml's device request names
+# (nvidia.com/gpu=all). The gpu step installs and starts it.
+if [[ "${COMPOSE_FILE:-}" == *gpu-nvidia* ]] && ! nvidia-ctk cdi list 2>/dev/null | grep -qx 'nvidia.com/gpu=all'; then
+  echo "COMPOSE_FILE names compose.gpu-nvidia.yaml, and no CDI spec gives Podman nvidia.com/gpu=all: make gpu writes it." >&2
+  exit 1
 fi
 
 # --- the networks -----------------------------------------------------------

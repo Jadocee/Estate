@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
 # The packages each host runs outside its containers, at the versions
 # tools/host-packages.txt gives them: the gateway's CrowdSec firewall bouncer
-# at an exact version from its vendor's repository and held there, and
-# Debian's own, Podman's among them, at or above a floor, which
-# unattended-upgrades keeps them above (tools/host-baseline.sh). OpenSSH's
-# come from Debian's backports for the release, the rest from the release.
+# and the media VM's NVIDIA container toolkit at an exact version from each
+# vendor's repository and held there, and Debian's own, Podman's among them,
+# at or above a floor, which unattended-upgrades keeps them above
+# (tools/host-baseline.sh). OpenSSH's come from Debian's backports for the
+# release, the rest from the release.
 # age is built from its Go module's source at an exact version
 # (tools/go/Containerfile).
 #
@@ -39,9 +40,13 @@
 #   - each command from a Go module not at its pin, built in a throwaway
 #     container by tools/go/Containerfile and installed in /usr/local/bin,
 #     which comes before /usr/bin on every PATH the hosts' scripts run with.
+#   - on a host whose sources name Raspberry Pi's archive, its keyring at
+#     2025.1+rpt1 or later, the first to bind the archive's key by SHA-512,
+#     which apt 3.0 requires.
 #   apt-get update runs only when a source changed or a version wanted is not
 #   in the lists apt already holds, so a run with nothing to move stays off
-#   the network.
+#   the network. Another apt holding the lock, as the daily update does just
+#   after a boot, is waited for.
 #
 # Refused: a host with Docker's engine, which would filter and forward its
 # containers' traffic beside Podman's, as the estate installs on a clean
@@ -101,7 +106,7 @@ while read -r src pkg ver hosts extra; do
       *) list_error "${n}" "no host is called '${h}'" ;;
     esac
   done
-  case "${src}" in crowdsec | debian | backports | go) ;; *) list_error "${n}" "no source is called '${src}'" ;; esac
+  case "${src}" in crowdsec | nvidia | debian | backports | go) ;; *) list_error "${n}" "no source is called '${src}'" ;; esac
   case "${ver}" in
     '>='?*) rel=ge; ver="${ver#>=}" ;;
     '='?*) rel=eq; ver="${ver#=}" ;;
@@ -119,7 +124,7 @@ while read -r src pkg ver hosts extra; do
       by=?*) by="${kv#by=}" ;;
       src=?*) srcpkg="${kv#src=}" ;;
       mod=?*) mod="${kv#mod=}" ;;
-      *) list_error "${n}" "'${kv}' is none of when=<VAR>, by=<step>, src=<source package> and mod=<module>" ;;
+      *) list_error "${n}" "'${kv}' is none of when=<VAR>[=<value>], by=<step>, src=<source package> and mod=<module>" ;;
     esac
   done
   if [[ "${src}" == go ]]; then
@@ -143,7 +148,11 @@ while read -r src pkg ver hosts extra; do
     echo "${ver}"
     exit 0
   fi
-  [[ -z "${when}" || -n "$(env_value "${when}")" ]] || continue
+  if [[ "${when}" == *=* ]]; then
+    [[ "$(env_value "${when%%=*}")" == "${when#*=}" ]] || continue
+  else
+    [[ -z "${when}" || -n "$(env_value "${when}")" ]] || continue
+  fi
   entries+=("${src}|${pkg}|${rel}|${ver}|${by}|${mod}")
   [[ "${src}" != backports || " ${backports[*]} " == *" ${srcpkg} "* ]] || backports+=("${srcpkg}")
 done <"${LIST}"
@@ -216,14 +225,25 @@ source_def() {
       SUITE=any COMPONENT=main
       HOSTRE='packagecloud\.io/crowdsec/crowdsec'
       ;;
+    nvidia)
+      LABEL="NVIDIA's repository for its container toolkit"
+      KEYRING=/etc/apt/keyrings/nvidia-container-toolkit-keyring.asc
+      SRCFILE=/etc/apt/sources.list.d/nvidia-container-toolkit.sources
+      URI="https://nvidia.github.io/libnvidia-container/stable/deb/${arch}/"
+      SUITE=/ COMPONENT=""
+      HOSTRE='nvidia\.github\.io/libnvidia-container'
+      ;;
   esac
 }
+# A flat repository, NVIDIA's, names its directory as the suite and no
+# components.
 source_text() {
   printf '%s\n' \
     "# Written by tools/host-packages.sh at each run of setup's packages step: what" \
     "# is installed from here, and at what version, is tools/host-packages.txt's." \
-    "Types: deb" "URIs: ${URI}" "Suites: ${SUITE}" "Components: ${COMPONENT}" \
-    "Architectures: ${arch}" "Signed-By: ${KEYRING}"
+    "Types: deb" "URIs: ${URI}" "Suites: ${SUITE}"
+  [[ -z "${COMPONENT}" ]] || echo "Components: ${COMPONENT}"
+  printf '%s\n' "Architectures: ${arch}" "Signed-By: ${KEYRING}"
 }
 # Debian's backports for the release, as Debian's own sources name its
 # archive: over HTTP, whose indexes apt checks against Debian's archive key,
@@ -252,6 +272,88 @@ pin_text() {
     "# at 990, which every build of theirs newer than the release's wins." \
     "# The suite's NotAutomatic keeps the rest of it out of apt's reach." \
     "Package: ${names[*]}" "Pin: release n=${codename}-backports" "Pin-Priority: 990"
+}
+
+# Raspberry Pi's archive, which Raspberry Pi OS names in its own sources for
+# the Pi's kernel and firmware. apt 3.0 refuses a key bound by SHA-1 from
+# 2026-02-01 (/usr/share/apt/default-sequoia.config), and every keyring before
+# 2025.1+rpt1 binds the archive's key so. apt then cannot fetch the newer
+# keyring from the archive it no longer trusts, so the package is fetched once
+# by its URL and SHA-256, after which apt keeps it current.
+RPI_HOSTRE='archive\.raspberrypi\.(com|org)'
+RPI_KEYRING=raspberrypi-archive-keyring
+RPI_KEYRING_MIN=2025.1+rpt1
+RPI_KEYRING_URL="https://archive.raspberrypi.com/debian/pool/main/r/${RPI_KEYRING}/${RPI_KEYRING}_${RPI_KEYRING_MIN}_all.deb"
+RPI_KEYRING_SHA256=2e727149d7acb8cc7f604e66d0049161039c8aa1eaf1175e54f9e69d963d60e4
+rpi_sources() {
+  grep -lsE "^[^#]*${RPI_HOSTRE}" /etc/apt/sources.list /etc/apt/sources.list.d/*.list /etc/apt/sources.list.d/*.sources
+  return 0
+}
+# Succeeds while a source names the archive and its keyring is older than
+# RPI_KEYRING_MIN, leaving the installed version in have.
+rpi_keyring_old() {
+  [[ -n "$(rpi_sources)" ]] || return 1
+  pkg_state "${RPI_KEYRING}"
+  [[ -z "${have}" ]] || ! dpkg --compare-versions "${have}" ge "${RPI_KEYRING_MIN}"
+}
+
+# The process holding apt's or dpkg's lock, as "PID (name)", or nothing. apt
+# and dpkg lock by fcntl, which /proc/locks lists by the file's inode.
+LOCK_WAIT=1800
+apt_holder() {
+  local f ino pid
+  for f in /var/lib/dpkg/lock-frontend /var/lib/dpkg/lock /var/lib/apt/lists/lock; do
+    ino="$(stat -c %i "${f}" 2>/dev/null)" || continue
+    pid="$(awk -v ino="${ino}" '$2 == "POSIX" { n = split($6, d, ":"); if (d[n] == ino && $5 > 0) { print $5; exit } }' /proc/locks 2>/dev/null)"
+    [[ -n "${pid}" ]] || continue
+    echo "${pid} ($(cat "/proc/${pid}/comm" 2>/dev/null || echo gone))"
+    return 0
+  done
+  return 0
+}
+# Waits up to LOCK_WAIT seconds for another apt, as the daily update just
+# after a boot runs, saying once what it waits on. One that has held the lock
+# for over an hour, longer than the daily update takes, is not waited for.
+wait_for_apt() {
+  local who pid age cmd hours waited=0
+  who="$(apt_holder)"
+  [[ -n "${who}" ]] || return 0
+  pid="${who%% *}"
+  age="$(ps -o etimes= -p "${pid}" 2>/dev/null | tr -d ' ')"
+  cmd="$(ps -o args= -p "${pid}" 2>/dev/null)"
+  [[ -n "${cmd}" ]] && who="${pid} (${cmd})"
+  if (( ${age:-0} > 3600 )); then
+    hours=$((age / 3600))
+    (( hours == 1 )) && hours="1 hour" || hours="${hours} hours"
+    cat >&2 <<STUCK
+Process ${who} has held apt's lock for ${hours}. The daily update
+takes minutes, so this is an upgrade run by hand or one that is stuck, often
+on a question with no terminal to answer it. Nothing was installed. See what
+it is doing with:
+  ps -o pid,stat,etime,args --ppid ${pid}
+  sudo tail -n 30 /var/log/apt/term.log
+Let it finish, or stop it with sudo kill ${pid} and finish what dpkg began
+with sudo dpkg --configure -a. Then run this again.
+STUCK
+    return 1
+  fi
+  echo "Process ${who} holds apt's lock, as the daily update does just after a boot. Waiting for it to finish, for up to $((LOCK_WAIT / 60)) minutes."
+  while [[ -n "${who}" ]]; do
+    if (( waited >= LOCK_WAIT )); then
+      echo "Process ${who} still holds apt's lock after $((LOCK_WAIT / 60)) minutes. See what it is doing with ps -fp ${who%% *}, then run this again." >&2
+      return 1
+    fi
+    sleep 5
+    waited=$((waited + 5))
+    who="$(apt_holder)"
+  done
+  echo "apt's lock is free after ${waited} seconds."
+}
+
+# The packages dpkg left unpacked or half configured, as an install or an
+# upgrade stopped part way leaves them.
+dpkg_unfinished() {
+  dpkg --audit 2>/dev/null | sed -n 's/^ \([^ ]\+\).*/\1/p' | sort -u | paste -sd ' '
 }
 
 # Every other file that names the repository on a line not commented out.
@@ -386,6 +488,12 @@ if [[ "${mode}" == --check ]]; then
     exit 0
   fi
 
+  if [[ -z "$(apt_holder)" ]]; then
+    left="$(dpkg_unfinished)"
+    [[ -z "${left}" ]] ||
+      bad "dpkg left packages half done (${left}), as an install or upgrade stopped part way does: run sudo dpkg --configure -a, then sudo apt full-upgrade"
+  fi
+
   for src in "${vendors[@]}"; do
     source_def "${src}"
     if [[ ! -e "${KEYRING}" ]]; then
@@ -408,6 +516,12 @@ if [[ "${mode}" == --check ]]; then
     fi
   elif [[ -e "${BP_SOURCE}" || -e "${BP_PIN}" ]]; then
     bad "${BP_SOURCE} or ${BP_PIN} is still here, and tools/host-packages.txt takes nothing from backports for ${host}: make packages takes them away"
+  fi
+
+  if rpi_keyring_old; then
+    bad "${RPI_KEYRING} is ${have:-not installed}, older than ${RPI_KEYRING_MIN}, so apt refuses Raspberry Pi's archive, whose key it binds by SHA-1, and the Pi's kernel and firmware stop moving: make packages installs it"
+  elif [[ -n "$(rpi_sources)" ]]; then
+    ok "${RPI_KEYRING} at ${have}, whose key apt accepts for Raspberry Pi's archive"
   fi
 
   left="$(docker_left | paste -sd ' ')"
@@ -476,7 +590,8 @@ if [[ "${codename}" != "${RELEASE}" ]]; then
   echo "not one of its Legacy images, which are Debian 12. Nothing was installed." >&2
   exit 1
 fi
-APT=(apt-get -y -q -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold)
+APT=(apt-get -y -q -o DPkg::Lock::Timeout=60
+     -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold)
 
 # Podman is never installed beside Docker: the host would have two engines,
 # each filtering the other's traffic.
@@ -484,6 +599,23 @@ left="$(docker_left | paste -sd ' ')"
 if [[ "${mode}" == apply && -n "${left}" ]]; then
   echo "Docker's engine is installed (${left}). The estate runs on Podman alone and" >&2
   echo "installs on a clean Debian 13: install this host again from nothing." >&2
+  exit 1
+fi
+
+# Nothing is installed over an install or upgrade that stopped part way.
+if [[ "${mode}" == apply ]]; then
+  wait_for_apt || exit 1
+  left="$(dpkg_unfinished)"
+fi
+if [[ "${mode}" == apply && -n "${left}" ]]; then
+  cat >&2 <<UNFINISHED
+dpkg left these packages unpacked or half configured, as an install or an
+upgrade stopped part way leaves them: ${left}
+Nothing was installed. Finish what dpkg began, then bring the rest level:
+  sudo dpkg --configure -a
+  sudo apt full-upgrade
+Then run this again.
+UNFINISHED
   exit 1
 fi
 
@@ -553,14 +685,42 @@ else
   done
 fi
 
+# Raspberry Pi's keyring, while the one installed binds the archive's key by
+# SHA-1, from the package fetched by URL and checked by SHA-256.
+if rpi_keyring_old; then
+  command -v curl >/dev/null ||
+    { echo "curl is missing, and ${RPI_KEYRING} ${RPI_KEYRING_MIN} is fetched with it: apt-get install curl, then run this again." >&2; exit 1; }
+  echo "${RPI_KEYRING} is ${have:-not installed}, whose key apt refuses for Raspberry Pi's archive as bound by SHA-1. Installing ${RPI_KEYRING_MIN}."
+  kdir="$(mktemp -d)"
+  chmod 0755 "${kdir}"
+  if ! curl -fsSL --retry 3 -o "${kdir}/keyring.deb" "${RPI_KEYRING_URL}"; then
+    rm -rf -- "${kdir:?}"
+    echo "Could not fetch ${RPI_KEYRING_URL}." >&2
+    exit 1
+  fi
+  if [[ "$(sha256sum "${kdir}/keyring.deb" | cut -d' ' -f1)" != "${RPI_KEYRING_SHA256}" ]]; then
+    rm -rf -- "${kdir:?}"
+    echo "${RPI_KEYRING_URL} is not the package whose SHA-256 tools/host-packages.sh holds, so nothing was installed." >&2
+    exit 1
+  fi
+  chmod 0644 "${kdir}/keyring.deb"
+  wait_for_apt || exit 1
+  rc=0
+  "${APT[@]}" install "${kdir}/keyring.deb" || rc=$?
+  rm -rf -- "${kdir:?}"
+  (( rc == 0 )) || { echo "apt-get could not install ${RPI_KEYRING} ${RPI_KEYRING_MIN}. Its output above says why." >&2; exit 1; }
+  need_update=1
+fi
+
 updated=0
 update_lists() {
   (( updated )) && return 0
   updated=1
   local log
+  wait_for_apt || exit 1
   log="$(mktemp)"
   echo "Fetching apt's package lists"
-  if ! apt-get update -q >"${log}" 2>&1 || grep -qE '^(E|W):' "${log}"; then
+  if ! apt-get update -q -o DPkg::Lock::Timeout=60 >"${log}" 2>&1 || grep -qE '^(E|W):' "${log}"; then
     echo "apt-get update reported problems. Going on with what it could fetch:" >&2
     grep -E '^(E|W):' "${log}" | sed 's/^/  /' >&2
   fi
@@ -636,11 +796,12 @@ if (( ${#debian_want[@]} + ${#vendor_want[@]} )); then
   if [[ -n "${gone}" ]]; then
     echo "apt's sources offer none of these, so nothing was installed:" >&2
     sed 's/^/  /' <<<"${gone}" >&2
-    echo "A pin CrowdSec has not published, or a source that did not update, says why." >&2
+    echo "A pin its vendor has not published, or a source that did not update, says why." >&2
     exit 1
   fi
 fi
 
+(( ${#debian_want[@]} + ${#vendor_want[@]} )) && { wait_for_apt || exit 1; }
 if (( ${#debian_want[@]} )); then
   echo "From the Debian archive and its backports: ${debian_want[*]}"
   "${APT[@]}" install --no-install-recommends "${debian_want[@]}" ||

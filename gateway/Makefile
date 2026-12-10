@@ -7,7 +7,7 @@ STACK := ../tools/stack.sh .
         backup-push backup-verify check-tags cache-report schedule adguard adguard-filters vacuum-report smoke client-env \
         inventory inventory-baseline \
         ban unban decisions crowdsec crowdsec-enrol dmz bouncer clean invite authentik-password wg-easy-totp monitors \
-        failover handover reclaim failover-status standby-sync geo secret-files renovate-key nametag nutrition
+        failover handover reclaim failover-status standby-sync geo secret-files pg-upgrade renovate-key nametag nutrition
 
 help:
 	@grep -E '^[a-z-]+:.*?## .*$$' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  \033[36m%-14s\033[0m %s\n", $$1, $$2}'
@@ -40,8 +40,16 @@ render restart update schedule: validate
 # it starts on the value .env used to hold (scripts/secret-files.sh).
 up render restart update: secret-files
 
+# Each of these can start a newly pinned Postgres, which refuses to run beside
+# an older major's cluster, so each carries the data across first. Nothing is
+# done when no older major holds it (scripts/pg-upgrade.sh).
+up restart update: pg-upgrade
+
 secret-files:
 	@sudo ./scripts/secret-files.sh
+
+pg-upgrade: ## Carry Authentik's database to the pinned Postgres major (DROP_OLD=1 removes what an upgrade kept)
+	@sudo ./scripts/pg-upgrade.sh $(if $(filter 1,$(DROP_OLD)),--drop-old)
 
 down: ## Stop the containers alone, leaving volumes intact (make stop stops everything)
 	$(STACK) down
@@ -85,7 +93,7 @@ ps: ## Each unit's state and its container's, health included
 adguard: ## Complete AdGuard's wizard if open, and hold its upstream, rate limit, cache, rewrite and look (CHECK=1 compares only)
 	@sudo ./scripts/adguard-setup.sh $(if $(filter 1,$(CHECK)),--check)
 
-adguard-filters: ## Apply the default blocklists to AdGuard Home (idempotent), and the rules for the vacuum and the work network
+adguard-filters: ## Apply the default blocklists to AdGuard Home (idempotent), ADGUARD_BLOCK's topics, and the rules for the vacuum, the television and the work network
 	@./scripts/adguard-filters.sh
 
 vacuum-report: ## What the robot vacuum asked AdGuard, name by name, against vacuum.txt: make vacuum-report [DAYS=7]

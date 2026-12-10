@@ -669,6 +669,16 @@ if os.path.isfile(sys.argv[2]):
     for cmd in re.findall(r'"(python3 tools/estate\.py [^"]+)"', j):
         if not re.fullmatch(r"python3 tools/estate\.py (sync-local-tags|facts --write|vm-image --write)", cmd):
             out.append(f"FAIL renovate.json5 runs {cmd!r} after a move, which RENOVATE_ALLOWED_COMMANDS refuses")
+    # Renovate's image has no Python, and installs a tool for a task only
+    # when the task names it, so a task running python3 without it fails.
+    for task in re.finditer(r"postUpgradeTasks\s*:\s*\{", j):
+        depth, end = 1, task.end()
+        while depth and end < len(j):
+            depth += {"{": 1, "}": -1}.get(j[end], 0)
+            end += 1
+        block = j[task.end():end]
+        if "python3 " in block and not re.search(r"installTools\s*:\s*\{[^}]*\bpython\s*:", block):
+            out.append("FAIL a postUpgradeTasks block in renovate.json5 runs python3 without installTools naming python, which Renovate's image lacks")
     # What facts --write makes must ride the move's branch, or the move
     # leaves it stale and CI fails the pull request.
     kept = re.search(r"fileFilters\s*:\s*\[([^\]]*)\]", j)

@@ -220,12 +220,14 @@ MEDIA_NETWORKS=(
 
 # The services that talk to indexers, trackers, subtitle sites or IPTV
 # providers, and so belong in gluetun's namespace (AGENTS.md, invariant 3): out
-# of it, one reaches them from the home address. Named here because membership
-# read from the stacks alone cannot miss a service moved out of it: validate.sh
-# compares this list with the namespace both ways, and smoke.sh fails one
-# running outside it.
+# of it, one reaches them from the home address. Dispatcharr's Postgres and
+# Valkey are there too, where its web container and Celery reach them on
+# loopback. Named here because membership read from the stacks alone cannot
+# miss a service moved out of it: validate.sh compares this list with the
+# namespace both ways, and smoke.sh fails one running outside it.
 # shellcheck disable=SC2034  # read by validate.sh and smoke.sh
-MEDIA_TUNNELLED=(qbittorrent sabnzbd slskd prowlarr flaresolverr sonarr radarr lidarr bookshelf bazarr autobrr dispatcharr)
+MEDIA_TUNNELLED=(qbittorrent sabnzbd slskd prowlarr flaresolverr sonarr radarr lidarr bookshelf bazarr autobrr
+                 dispatcharr dispatcharr-celery dispatcharr-db dispatcharr-cache)
 
 # Every Compose profile a service carries. validate.sh refuses any other name
 # in COMPOSE_PROFILES, where a typo starts nothing and says nothing, and holds

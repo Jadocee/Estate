@@ -58,7 +58,9 @@ class Table:
 
     def __init__(self, path, label, fail):
         self.label, self.sets, self.chains, self.rules, self.named_protos = label, {}, {}, {}, set()
-        for node in json.load(open(path))["nftables"]:
+        with open(path, encoding="utf-8") as f:
+            nodes = json.load(f)["nftables"]
+        for node in nodes:
             if isinstance(node, dict) and "set" in node:
                 self.sets[node["set"]["name"]] = node["set"]
             elif isinstance(node, dict) and "chain" in node:
@@ -297,7 +299,9 @@ def flows_for(tables, extra_ports=()):
 def tables_of(path):
     """Each table a `nft -j list ruleset` holds, by family and name."""
     held = {}
-    for node in json.load(open(path))["nftables"]:
+    with open(path, encoding="utf-8") as f:
+        nodes = json.load(f)["nftables"]
+    for node in nodes:
         kind, body = next(iter(node.items()))
         if kind != "metainfo":
             held.setdefault(f"{body['family']} {body['name' if kind == 'table' else 'table']}", []).append(node)
@@ -317,10 +321,11 @@ def named_tables(path):
     the file leaves a scratch namespace as it found it, so only the text
     shows it would delete a table of that name on the host."""
     names, flushes = set(), False
-    for line in open(path):
-        line = line.split("#", 1)[0]
-        flushes = flushes or bool(FLUSH_RULESET.search(line))
-        names.update("%s %s" % (m.group(1) or "ip", m.group(2)) for m in NAMED_TABLE.finditer(line))
+    with open(path, encoding="utf-8") as f:
+        for line in f:
+            line = line.split("#", 1)[0]
+            flushes = flushes or bool(FLUSH_RULESET.search(line))
+            names.update("%s %s" % (m.group(1) or "ip", m.group(2)) for m in NAMED_TABLE.finditer(line))
     return names, flushes
 
 

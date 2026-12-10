@@ -232,7 +232,7 @@ and adguardhome-sync's feature switches in `stacks/dns.yaml` draw the line.
 | DNS rewrites, and the rewrite switch | **Pi** | mirrored, and the standby's copies are replaced. A rewrite present only on the standby is deleted |
 | Custom filtering rules | **Pi** | mirrored whole |
 | Allowlists | **Pi** | mirrored. An allowlist present only on the standby is deleted |
-| Persistent clients, blocked services, access lists | **Pi** | mirrored |
+| Persistent clients, blocked services, access lists | **Pi** | mirrored. The blocked services are what the Pi's `ADGUARD_BLOCK` gives, and its topics' lists are not mirrored, so the standby blocks a topic by its services alone |
 | DNS server settings: upstream `172.28.1.53:53`, bootstrap, rate limit and `ratelimit_subnet_len_ipv4` 32, cache size, `cache_ttl_min` 0, `cache_optimistic` off, blocking mode, DNSSEC, protection | **Pi** | mirrored as one object whenever anything in it differs |
 | The global filtering switch and the list-update interval | **Pi** | mirrored with the rules. The standby's lean lists refresh at the Pi's interval |
 | Parental control, safe browsing, safe search | **Pi** | mirrored, but **not read back** by `standby-sync.sh`, so neither its guard nor its post-verify sees them |
