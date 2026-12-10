@@ -835,7 +835,7 @@ expect "the library disk under the name setup's storage step looks for" grep -qx
 # the cloud image's tools, from the fixture's .env.
 tar -C /tree -cf - media/scripts/storage.sh media/scripts/lib.sh tools/podman.sh | vm_ssh 102 alex@127.0.0.1 'mkdir -p t && tar -C t -xf -'
 vm_ssh 102 alex@127.0.0.1 'cat >t/media/.env' </tree/tests/fixtures/media.env
-out="$(printf '%s\n' "${media_pw}" | vm_ssh 102 alex@127.0.0.1 'sudo -S -p "" sh -c "t/media/scripts/storage.sh && t/media/scripts/storage.sh --check && findmnt -nro SOURCE,TARGET,FSTYPE /srv/media/data /srv/backup && grep ^LABEL= /etc/fstab"')"
+out="$(printf '%s\n' "${media_pw}" | vm_ssh 102 alex@127.0.0.1 'sudo -S -p "" sh -c "t/media/scripts/storage.sh && t/media/scripts/storage.sh --check && findmnt -nro SOURCE,TARGET,FSTYPE -M /srv/media/data && findmnt -nro SOURCE,TARGET,FSTYPE -M /srv/backup && grep ^LABEL= /etc/fstab"')"
 expect "the storage step partitions and mounts the blank disk" has "${out}" "Partitioning /dev/disk/by-id/scsi-0QEMU_QEMU_HARDDISK_drive-scsi1, which is blank: 4096 MiB labelled backup"
 expect "... media at DATA_ROOT, ext4" grep -qxE '/dev/sd[a-z]2 /srv/media/data ext4' <<<"${out}"
 expect "... backup at BACKUP_DEST's parent" grep -qxE '/dev/sd[a-z]1 /srv/backup ext4' <<<"${out}"
@@ -843,7 +843,7 @@ expect "... its check passing" bash -c 'grep -q "^OK    .*labelled media, is mou
 printf '%s\n' "${media_pw}" | vm_ssh 102 alex@127.0.0.1 'sudo -S -p "" reboot' >/dev/null
 start=${SECONDS}
 until (( SECONDS - start >= 30 )) && [[ "$(banner "${port}")" == SSH- ]] || (( SECONDS - start >= 600 )); do sleep 5; done
-out="$(vm_ssh 102 alex@127.0.0.1 'findmnt -nro TARGET /srv/media/data /srv/backup')"
+out="$(vm_ssh 102 alex@127.0.0.1 'findmnt -nro TARGET -M /srv/media/data; findmnt -nro TARGET -M /srv/backup')"
 expect "both mounted again by fstab after a reboot" test "$(paste -sd ' ' <<<"${out}")" = "/srv/media/data /srv/backup"
 qm shutdown 102 --timeout 300
 
