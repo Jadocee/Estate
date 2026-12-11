@@ -545,6 +545,24 @@ written from the database at each start.
 - Not run: on the Pi, with a real peer or with any IPv6, which this kernel
   lacked.
 
+### The endpoint's address, `make wan` (2026-12-11)
+
+On a Debian 13 test host behind a provider's NAT, with no `.env`:
+
+- Four services gave the WAN address. Here they disagreed, the connection
+  leaving by several addresses, and the note named each. A `ROUTER_WAN` among
+  them passed, as did a `WG_HOST` that resolved to any of them.
+- With `ping` stood in for, four paths: a hop in `100.64.0.0/10` after the
+  router failed as carrier-grade NAT, a private hop was a note, public hops
+  passed, and no answer after the router was a note.
+- `ROUTER_WAN` in `100.64.0.0/10`, private and another public address each
+  failed with its own remedy, and one malformed stopped it at exit 2.
+- `WG_HOST` with no record and one that resolved elsewhere failed, and one at a
+  Cloudflare address failed as proxied. With `dig` stood in for, an AAAA record
+  failed as well.
+- Not run: on the Pi, behind a real carrier-grade or double NAT, or with a real
+  `ping` meeting a router's time-exceeded reply.
+
 ### Post-quantum WireGuard and TLS (2026-12-01)
 
 - wg-easy 15.5.0, read: each new peer's preshared key comes from `wg genpsk` and

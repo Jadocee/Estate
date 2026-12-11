@@ -1056,8 +1056,8 @@ Reload complete. What .env also names, and no script here can change:
               one UDP forward. DMZ_SUBNET: the static route (docs/05-router.md)
   Public DNS  WG_HOST: an A record at the WAN address, DNS-only, which
               gw-cloudflare-ddns keeps while CF_DDNS_API_TOKEN is set. Its
-              proxy status stays as you leave it. DOMAIN: no address records
-              at all, publicly
+              proxy status stays as you leave it. make wan checks it.
+              DOMAIN: no address records at all, publicly
   AdGuard     a WG_HOST outside DOMAIN, if peers at home should reach wg0
               directly (docs/01-install.md, Changing .env after the install).
               The *.<domain> rewrite follows DOMAIN and PI_LAN_IP by itself
@@ -1095,17 +1095,21 @@ a router:
                DHCP DNS = <PI_LAN_IP> alone
                (<DNS_VIP> alone once failover is on), VLAN 20, static route.
                Change the DNS once make smoke's DNS lines pass
-  2. wg-easy   make wg-easy-totp: TOTP on for admin, its key shown here as
+  2. WG_HOST   make wan: the WAN address, whether a forward can reach the
+               Pi through it, and the A record WG_HOST needs, DNS only.
+               Then a peer on a phone, tested on mobile data
+               (docs/02-networking.md, The endpoint from away)
+  3. wg-easy   make wg-easy-totp: TOTP on for admin, its key shown here as
                a QR code, and a new password shown once. WG_ADMIN_PASSWORD
                stays in .env as it is. sudo make smoke and the daily run fail
                until it is done. After that no script can write to wg-easy:
                make reload names any value to set by hand (docs/01-install.md)
-  3. Authentik make authentik-password: a new password for akadmin, shown
+  4. Authentik make authentik-password: a new password for akadmin, shown
                once, and a value in .env that opens nothing. Then sign in at
                https://auth.<domain> as akadmin and enrol a second factor.
                The routes, groups and Jellyfin's client are already there.
                make invite adds someone to the household (docs/01-install.md)
-  4. Standby   optional, and off while DNS_VIP and STANDBY_LAN_IP are empty.
+  5. Standby   optional, and off while DNS_VIP and STANDBY_LAN_IP are empty.
                To turn it on: set both and make reload. Then build
                standby/ on a Pi Zero 2 W, put its AdGuard
                account in .env as STANDBY_ADGUARD_USER and

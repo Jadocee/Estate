@@ -170,6 +170,11 @@ Under the router's NAT / Virtual Server configuration, forward to
 |---|---|---|---|
 | `${WG_PORT}` | UDP | `${WG_PORT}` | WireGuard |
 
+A forward here reaches the Pi only while the router holds the WAN address
+itself. `make wan ROUTER_WAN=<the WAN address on the router's status page>`
+on the Pi says whether it does, and what to ask of the ISP or its modem when
+it does not (docs/02-networking.md, The endpoint from away).
+
 Nothing else, ever. Nothing on the gateway is published to the internet: every
 service answers the LAN and WireGuard peers only (docs/decisions.md, Nothing is
 public but WireGuard). Certificates come through DNS-01, which needs no open

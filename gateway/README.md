@@ -360,6 +360,7 @@ would refuse them anyway, since a `dst` ACL matches the resolved address.
 │   ├── dozzle-pair.sh        the certificate pair Dozzle and its agents authenticate with, into .env
 │   ├── check-tags.sh         registry drift for every pinned image, with --min-age DAYS and --json
 │   ├── cache-report.sh       who uses Squid, and what the cache saves
+│   ├── wan.sh                the WAN address, whether a forward can reach the Pi through it, and WG_HOST's record
 │   ├── adguard-setup.sh      AdGuard's wizard completed from the host, its settings and look held
 │   ├── adguard-filters.sh    apply the default blocklists, ADGUARD_BLOCK's topics and the vacuum's, television's and work network's rules, idempotently
 │   ├── backup.sh             volumes, Postgres dump, SQLite snapshots and manifest
@@ -458,6 +459,7 @@ make smoke        # post-deployment: containers, DNS, certificates, the bouncer,
 make client-env   # then run scripts/client-check.sh on a laptop: is it using AdGuard,
                   # is it a real LAN member, does the chain split hold (smoke cannot see these)
 make inventory    # who is on the LAN, what membership grants them, what is new
+make wan          # the WAN address, any carrier-grade or double NAT, and whether WG_HOST points at it
 make up           # start everything
 make reload       # apply a changed .env: containers, Authentik, Uptime Kuma, wg-easy, firewall and host units, in install order
 make invite FOR=x # a one-use, expiring link that adds someone to the household: Jellyfin, Homarr and api.<domain>

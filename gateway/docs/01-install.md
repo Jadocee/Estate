@@ -1609,7 +1609,8 @@ make pg-upgrade DROP_OLD=1
    other list it was given until it is deleted in Filters, DNS blocklists. On an
    8 GB Pi alongside Authentik that is comfortable. On 4 GB, comment out TIF
    first and watch the container's memory before adding it back.
-2. **Router**: forward UDP `${WG_PORT}` to the Pi and nothing else, and
+2. **Router**: forward UDP `${WG_PORT}` to the Pi and nothing else, once
+   `make wan` shows the router holds the WAN address itself, and
    advertise `${PI_LAN_IP}` as the *only* DNS server (`${DNS_VIP}` alone
    once failover is on), but only after step 1's `make smoke` shows AdGuard
    answering. Reserve the Pi's address, keep `${ADMIN_SUBNET}` out of the DHCP
@@ -1819,7 +1820,11 @@ make pg-upgrade DROP_OLD=1
    but the optional DDNS updater below, and the install completes without it,
    because DNS-01 only ever writes a `_acme-challenge` TXT record. Create an A
    record for `${WG_HOST}`, in the public zone, pointing at the WAN address and
-   set to **DNS-only (grey cloud)**, or let the updater keep it. `${DOMAIN}` is
+   set to **DNS-only (grey cloud)**, or let the updater keep it. `make wan`
+   finds the WAN address, says whether a forward on the router can reach the
+   Pi through it and checks the record. Finding the address, carrier-grade and
+   double NAT, the dashboard's steps and a first peer tested from outside are
+   in [02-networking.md](02-networking.md#the-endpoint-from-away). `${DOMAIN}` is
    the private zone: give it **no** address records, and delete any `${DOMAIN}`
    or `*.${DOMAIN}` record it holds, because every name in it is answered by
    AdGuard alone, on the LAN and over WireGuard. The zone itself must still be
