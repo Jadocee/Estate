@@ -9,7 +9,6 @@ rest of `.env` has working defaults, or is generated.
 |---|---|---|
 | Which optional services run: `paste`, `convert`, `watch`, any or none | the core (SearXNG, BentoPDF, IT-Tools and CyberChef) always runs. Each profile adds a service and its state, and `watch` a second one that fetches from the web | `COMPOSE_PROFILES`, and the same list in the gateway's `APPS_PROFILES` (section 2) |
 | With `convert`, 3 GiB of memory for the VM rather than 2, and a ballooning minimum of 2 GiB rather than 1 | ConvertX's converters, and its 512 MiB `/tmp` held in memory, which the balloon cannot take back | the VM's **Hardware > Memory**, before `convert` is added (docs/01-proxmox.md, section 2) |
-| With `convert`, which member makes ConvertX's one account | its first visitor makes the only account there will be, and every member then signs in with it | that member opens it straight after the `make reload` that starts it (section 4, step 6) |
 | An age key pair made on your own machine, its private half kept there and in your password manager, or the decision to go without | with it, `.env` goes into each archive encrypted. Without it, only its variable names go in, and nothing is copied off the VM | `BACKUP_AGE_RECIPIENT` (docs/01-proxmox.md, section 4) |
 | An rclone remote whose key can write and list but not delete, or the decision to keep every archive on the VM's one disk | the off-box copy is the only one that outlives the disk. `make validate` notes while there is none | `BACKUP_OFFBOX_REMOTE`, named in root's `rclone.conf` (docs/01-proxmox.md, section 4) |
 | An ntfy topic, or another alert URL, that someone is subscribed to | a failed backup, off-box push, drill or smoke test is reported there. While it is empty, only the VM's journal records one | `ALERT_URL` |
@@ -200,14 +199,15 @@ most of these, nothing more.
      at home fails (docs/03-services.md).
 5. Before ConvertX, give the VM 3 GiB of memory and a minimum of 2 GiB
    (docs/01-proxmox.md, section 2).
-6. **ConvertX** (`convert`): add `convert` the same way. ConvertX gives its
-   first account to whoever opens it first and refuses every account after
-   it, so `make reload` makes that account the moment ConvertX serves, from
-   `CONVERTX_EMAIL` and `CONVERTX_PASSWORD` in `.env`. Every member signs in
-   with it at `https://convert.${DOMAIN}/`, behind the gateway's sign-in,
-   and `make smoke` signs in with it too. An account made before keeps its
-   own address and password, which then belong in `.env`. Uploads and
-   results are deleted after a day.
+6. **ConvertX** (`convert`): add `convert` the same way. Members open
+   `https://convert.${DOMAIN}/` and convert, with no sign-in after the
+   gateway's: each browser has files of its own for a day. ConvertX still
+   gives its first account to whoever opens its setup first and refuses
+   every account after it, so `make reload` makes that account the moment
+   ConvertX serves, from `CONVERTX_EMAIL` and `CONVERTX_PASSWORD` in
+   `.env`. Nobody needs to sign in with it, and `make smoke` does. An
+   account made before keeps its own address and password, which then
+   belong in `.env`. Uploads and results are deleted after a day.
 
 Then `make smoke`, and from a LAN machine that is not the Pi, the one check
 the VM cannot make of itself (docs/04-security.md):

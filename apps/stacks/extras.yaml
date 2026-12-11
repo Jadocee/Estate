@@ -83,16 +83,21 @@ services:
       UMASK: ${UMASK:?UMASK must be set in .env}
       HOME: /tmp
       UserInstallation: file:///tmp/libreoffice
-      # Signs the sign-in cookie. Unset, ConvertX makes a random one at
-      # every start, so each restart signs everyone out
+      # Signs each browser's cookie, which carries its identity. Unset,
+      # ConvertX makes a random one at every start, so each restart gives
+      # every browser a new identity and its files are out of reach
       # (src/services/user.ts at v0.20.0).
       JWT_SECRET: ${CONVERTX_JWT_SECRET:?CONVERTX_JWT_SECRET must be set in .env}
-      # One local account, behind the gateway's sign-in as well: the first,
-      # which ConvertX makes at /setup whatever this says, and which
-      # scripts/convertx-account.sh makes from .env the moment ConvertX
-      # serves. This refuses every one after it.
+      # The gateway's sign-in is the only one. Each browser it lets in is
+      # given an identity of its own for a day, a random number signed with
+      # JWT_SECRET, and reaches its own files alone. Without sharing, no two
+      # browsers are given the same one (src/pages/root.tsx at v0.20.0).
+      # ConvertX still makes its first account at /setup whatever
+      # registration says, so scripts/convertx-account.sh makes it from .env
+      # the moment ConvertX serves, and no visitor takes it. Registration
+      # refuses every one after it.
       ACCOUNT_REGISTRATION: "false"
-      ALLOW_UNAUTHENTICATED: "false"
+      ALLOW_UNAUTHENTICATED: "true"
       UNAUTHENTICATED_USER_SHARING: "false"
       # The cookie is marked Secure: the browser reaches ConvertX over the
       # gateway's HTTPS, never over plain HTTP.
@@ -122,8 +127,7 @@ services:
     # out.
     networks:
       - ingress
-    # / sends anyone not signed in to its sign-in page, and /healthcheck answers
-    # without one.
+    # / makes a job at every visit, and /healthcheck answers with none.
     healthcheck:
       test: ["CMD", "curl", "-fsS", "-o", "/dev/null", "http://localhost:3000/healthcheck"]
       interval: 30s

@@ -1325,9 +1325,11 @@ PINS = {
                                 " one switch in its settings from open")},
     "convertx": {
         "ACCOUNT_REGISTRATION": ("false", "anyone who reaches it could make an account, after the first"),
-        "ALLOW_UNAUTHENTICATED": ("false", "it would convert for anyone with no account at all"),
-        "UNAUTHENTICATED_USER_SHARING": ("false", "visitors with no account would see each other's files"),
-        "HTTP_ALLOWED": ("false", "its sign-in cookie would lose the Secure flag")},
+        "ALLOW_UNAUTHENTICATED": ("true", "each member would sign in again after the gateway's sign-in, to the one"
+                                          " account, and see every other member's files"),
+        "UNAUTHENTICATED_USER_SHARING": ("false", "every browser would be given the one identity, and reach every"
+                                                  " other's files"),
+        "HTTP_ALLOWED": ("false", "each browser's cookie would lose the Secure flag")},
 }
 ABSENT = {"convertx": {"PUID": "its entrypoint would renumber its account in /etc/passwd and chown its trees,"
                                " which the read-only root and the missing capabilities refuse, and stop",

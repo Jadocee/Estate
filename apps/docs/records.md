@@ -321,6 +321,31 @@ converted, a hung `soffice` ended at the time limit with no `soffice.bin` or
 
 Not run: on this VM.
 
+### ConvertX without a sign-in of its own (2026-12-11)
+
+At its pin, under Podman on a test host, with this stack's four flags and
+a data directory of its own:
+
+- From empty, `convertx-account.sh` found `/setup` answering its form and
+  made the account. Run again, it found `/setup` sending to `/login` and
+  changed nothing.
+- `smoke.sh`'s ConvertX checks passed. Two visits to `/` were given two
+  identities, each above 2^24. With a wrong `CONVERTX_PASSWORD`, the
+  sign-in check noted ConvertX's 403.
+- One browser converted a Markdown file to HTML with pandoc and downloaded
+  it. A second asking for that download and that job's archive was sent to
+  `/results`, its results page answered 404, and its history did not name
+  the file.
+- With `UNAUTHENTICATED_USER_SHARING` true, both visits were given the
+  identity 0, and the check failed. With `ALLOW_UNAUTHENTICATED` false, `/`
+  gave no identity, and it failed. On an empty data directory, the account
+  check failed.
+- The gateway's `validate.sh` failed ConvertX's route moved to
+  `chain-internal`.
+
+Not run: on this VM, through the gateway's route, or with the stack's
+read-only root and dropped capabilities.
+
 ### ConvertX's account and changedetection.io's password (2026-12-04)
 
 ConvertX v0.20.0, the pinned digest, as 2000:2000, read-only with no

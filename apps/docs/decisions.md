@@ -868,21 +868,21 @@ undoes both.
 ### ConvertX without root, registration or overlapping LibreOffice runs (2026-10-10)
 
 ConvertX (`convert`) runs as `PUID`, with `HOME=/tmp` and `UserInstallation`
-pointing LibreOffice's profile into `/tmp`. `JWT_SECRET` comes from `.env`,
-and `ACCOUNT_REGISTRATION`, `ALLOW_UNAUTHENTICATED`,
-`UNAUTHENTICATED_USER_SHARING` and `HTTP_ALLOWED` are all false. Uploads and
-results are deleted after a day. It converts one file of a job at a time
+pointing LibreOffice's profile into `/tmp`. `JWT_SECRET` comes from `.env`.
+`ACCOUNT_REGISTRATION`, `UNAUTHENTICATED_USER_SHARING` and `HTTP_ALLOWED` are
+false, and `ALLOW_UNAUTHENTICATED` is true (its own section, below). Uploads
+and results are deleted after a day. It converts one file of a job at a time
 (`MAX_CONVERT_PROCESS` 1), and every LibreOffice conversion runs through
 `config/static/convertx/soffice`, one at a time.
 
 **Why.** No account of `PUID`'s number exists in the image, and LibreOffice
 exits 77, "User installation could not be completed", for an account it
 cannot look up unless told where its profile goes. Unset, `JWT_SECRET` is
-made anew at every start, signing everyone out. ConvertX reads each flag as
-false unless it is the string `true` (`src/helpers/env.ts`), and they are
-pinned false here: registration stays open for the first account whatever it
-says (the next section), and plain HTTP would strip the cookie's Secure
-flag.
+made anew at every start, giving every browser a new identity. ConvertX
+reads each flag as false unless it is the string `true`
+(`src/helpers/env.ts`). Registration is pinned off, though it stays open for
+the first account whatever it says (the next section), and plain HTTP would
+strip the cookie's Secure flag.
 
 Every LibreOffice run shares the one profile `UserInstallation` names, and a
 second `soffice` started while one runs exits 1 without a word, failing its
@@ -969,6 +969,37 @@ at each run signs everyone out of changedetection.io at every reload. A
 password set in its Settings while `SALTED_PASS` is set changes nothing. A
 request that honours the operator's proxy fails, or is answered by the
 proxy.
+
+### ConvertX asks no sign-in of its own (2026-12-11)
+
+`ALLOW_UNAUTHENTICATED` is true and `UNAUTHENTICATED_USER_SHARING` false.
+Each browser the gateway lets in is given an identity of its own at its
+first visit: a random number from 2^24 up, in a cookie signed with
+`JWT_SECRET` and kept for a day. Its jobs, uploads and results are its own.
+The account `scripts/convertx-account.sh` makes stays, so that nobody takes
+`/setup`, and nobody needs it. The gateway's `validate.sh` fails ConvertX's
+route on any chain without forward authentication.
+
+**Why.** Every member signed in twice, once to Authentik and once to an
+account the household shared, and then saw every other member's files of
+the day. ConvertX checks the signed identity on each request: a download,
+results page or archive of another identity's job sends the visitor back
+to its own (`src/pages/download.tsx` and `src/pages/results.tsx` at
+v0.20.0), and an identity cannot be made without the key. ConvertX deletes
+every file after a day, so an identity that lasts a day loses nothing. Its
+port answers the Pi alone, and the Pi's route asks Authentik first, so no
+account here kept anyone out whom the gateway let in.
+
+changedetection.io keeps its password. It has one user and trusts no
+header, so without it every member the gateway lets in would read each
+notification URL and the credential it often carries.
+
+**What a naive change would break.** `UNAUTHENTICATED_USER_SHARING` on
+gives every browser the identity 0, and each reaches every other's files.
+`ALLOW_UNAUTHENTICATED` off puts the second sign-in back. ConvertX's route
+on a chain without forward authentication converts for every device on the
+LAN. `smoke.sh` fails the first two, and the gateway's `validate.sh` the
+third.
 
 ### changedetection.io fetches plainly, with no browser beside it (2026-10-10)
 
@@ -1098,14 +1129,16 @@ grace period of seconds could kill MongoDB before a larger database closes.
 each.
 
 **Why.** Neither is bound to anything stored: a new SearXNG key breaks the
-thumbnails of a page already open, and a new ConvertX key signs everyone
-out. So `setup.sh`'s `env` step generates either whenever it is empty,
-without the check media/ makes for a secret an app's state was created with.
-`validate.sh` fails another form, and the two being equal. A secret added
-later that is bound to state must stop instead, as media's `step_env` does.
+thumbnails of a page already open, and a new ConvertX key gives every
+browser a new identity, the day's files out of its reach. So `setup.sh`'s
+`env` step generates either whenever it is empty, without the check media/
+makes for a secret an app's state was created with. `validate.sh` fails
+another form, and the two being equal. A secret added later that is bound to
+state must stop instead, as media's `step_env` does.
 
 **What a naive change would break.** Copying one secret into both makes a
-key read out of SearXNG sign ConvertX's cookies.
+key read out of SearXNG sign ConvertX's identities, so whoever read it could
+reach any browser's files.
 
 ### `make purge` and `make reinstall`, as the gateway's (2026-12-01)
 

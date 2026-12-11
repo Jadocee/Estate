@@ -7026,6 +7026,9 @@ if "omada" in chain_of and chain_of["omada"] != ["chain-admin-sameorigin"]:
     problems.append("router omada is on %s, not chain-admin-sameorigin alone: the controller's report export "
                     "frames its own page, which security-headers' X-Frame-Options: DENY refuses"
                     % (", ".join(chain_of["omada"]) or "no chain"))
+if "convertx" in chain_of and chain_of["convertx"] not in (["chain-household"], ["chain-admin"]):
+    problems.append("router convertx is on %s, not chain-household or chain-admin: ConvertX asks no sign-in of its "
+                    "own, so forward auth is the only one" % (", ".join(chain_of["convertx"]) or "no chain"))
 framed_apps = [app for framed, _, router, app in SAMEORIGIN if chain_of.get(router) == [framed]]
 framed_list = " and ".join(filter(None, [", ".join(framed_apps[:-1]), framed_apps[-1]])) if framed_apps else ""
 framed_said = ("%s alone may be framed, and by %s own origin alone"
