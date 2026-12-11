@@ -1105,23 +1105,28 @@ with the fixture's `.env` and Authentik's own blueprints alone:
 
 ## Traefik and the routes
 
-### Traefik v3.8.1 (2026-12-07)
+### Traefik v3.8.2 (2026-12-11)
 
-Beside v3.8.0, on the rendered configuration with the test's own routes, it
-built the same 56 routers, 46 services and 26 middlewares, each enabled. It
-loaded the plugin from its registry and answered every ban, AppSec refusal,
-forwarded header, path and compression alike. SearXNG's router still wrote no
-access-log line. Its fix for TLS options shared across routers changes nothing
-here, where one set serves every router. Every later run here used v3.8.1.
+Beside v3.8.1, on the rendered configuration with the test's own routes, it
+built the same 59 routers, 48 services and 27 middlewares, each enabled, and the
+API's raw data matched in full. Under Yaegi v2.0.2 it loaded the CrowdSec
+plugin. Both agreed X25519MLKEM768 over TLS 1.3 with OpenSSL 3.5.10 and still
+took a TLS 1.2 client. Its rewritten servers transports and their new TLS
+options touch no setting here. The runs below it were made on v3.8.1.
 
-- Its one new log line warned that the failover behind AdGuard's theme held
-  each request body in memory with no limit. v3.8.0 did the same in silence.
-- With `maxRequestBodyBytes: 0`, under both, the theme answered a `GET` with
-  200, and a 10-byte `POST` and a chunked one of 1 MiB with 413. The warning
-  went.
-- `validate.sh` fails a failover that falls back on a status with no limit. The
-  template without the line failed it, and the message named the service.
-- Not run: HTTP/3, or the Pi.
+- Its new warnings named the `default` TLS options and the `default@internal`
+  and `insecure@file` servers transports as able to agree a key exchange that
+  is not post-quantum. They are expected (docs/decisions.md, TLS agrees the
+  post-quantum hybrid with any client that offers it).
+- `images/traefik/Dockerfile` built on it with the archive copied in, as
+  Podman 4.9.3 refuses `ADD --checksum`. Upstream's base moved to Alpine
+  3.25.0, and the plugin's steps ran unchanged under it. Run with no network,
+  the image loaded the plugin, built the same routers and made no
+  `/plugins-storage`.
+- Every file the estate cites at v3.8.1 is unchanged at v3.8.2, and paerser
+  stays at v0.2.2, so each citation moved with its lines as they were.
+- Its tag was taken before the three days the estate waits for a release.
+- Not run: HTTP/3, an arm64 build, or the Pi.
 
 ### The CrowdSec plugin built into Traefik's image (2026-12-09)
 

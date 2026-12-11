@@ -4187,6 +4187,12 @@ Traefik takes Go's default, which since Go 1.24 leads with the hybrid.
 `make validate` fails a list that does not lead with it or a cap below TLS 1.3,
 and `make smoke` asks the live Traefik for the hybrid alone.
 
+From v3.8.2 Traefik warns at each load of any TLS options or servers transport
+that can still agree a classical exchange. Here those are the `default` options,
+Traefik's own `default@internal` transport and the `insecure` one through which
+Proxmox and Omada are reached. The three warnings are expected, and are the cost
+of this decision.
+
 **Why.** A session recorded today, a WireGuard configuration with its preshared
 key among what it carries, could be read once X25519 falls. An explicit list is
 easily written without the hybrid first, or without SecP256r1MLKEM768. Go's
@@ -4197,6 +4203,9 @@ docs/records.md, under Post-quantum WireGuard and TLS.
 
 **What a naive change would break.** A `curvePreferences` list added for another
 reason, without the hybrid first, rests every session's keys on X25519 alone.
+Silencing the warnings as Traefik advises, TLS 1.3 at least with the hybrids
+alone, refuses every client that offers no hybrid, the old television among
+them. On a servers transport it refuses any backend whose TLS has no hybrid.
 
 ### Traefik compresses with zstd first (2026-12-09)
 

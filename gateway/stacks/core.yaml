@@ -86,7 +86,7 @@ services:
       CONTAINERS: 1
       # Neither Traefik nor Vector asks for these: INFO was Dozzle's, which has
       # a proxy of its own now, and only Traefik's Swarm provider, not run
-      # here, lists networks (pkg/provider/docker/pswarm.go at v3.8.1).
+      # here, lists networks (pkg/provider/docker/pswarm.go at v3.8.2).
       NETWORKS: 0
       INFO: 0
       IMAGES: 0
@@ -123,7 +123,7 @@ services:
     # images/traefik/Dockerfile builds from, whose floor it explains: move the
     # two together. No registry holds it, so it is never pulled. setup.sh's
     # stack step and make update build it, in seconds when nothing changed.
-    image: gw-traefik:v3.8.1
+    image: gw-traefik:v3.8.2
     build:
       context: ../images/traefik
     pull_policy: never
