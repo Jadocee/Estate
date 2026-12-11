@@ -62,9 +62,9 @@ so it is never stale.
 | apps | omada | `docker.io/mbentley/omada-controller` | `6.3.0.112` | `sha256:22ec0c53363d` | omada | apps/stacks/omada.yaml:14 |
 | apps | privatebin | `docker.io/privatebin/nginx-fpm-alpine` | `2.1.1` | `sha256:432163f3560a` | paste | apps/stacks/extras.yaml:16 |
 | personal | actual | `docker.io/actualbudget/actual-server` | `26.12.0` | `sha256:8d54b6672b0f` | always | personal/stacks/budget.yaml:10 |
-| personal | ghostfolio | `docker.io/ghostfolio/ghostfolio` | `3.103.0` | `sha256:1c4609aa9f44` | always | personal/stacks/wealth.yaml:10 |
-| personal | ghostfolio-cache | `docker.io/valkey/valkey` | `9.2.2-alpine` | `sha256:ae04a5023e8d` | always | personal/stacks/wealth.yaml:164 |
-| personal | ghostfolio-db | `docker.io/library/postgres` | `19.0-alpine` | `sha256:5ff02674c0b2` | always | personal/stacks/wealth.yaml:120 |
+| personal | ghostfolio | `docker.io/ghostfolio/ghostfolio` | `3.104.0` | `sha256:07aeaa784534` | always | personal/stacks/wealth.yaml:10 |
+| personal | ghostfolio-cache | `docker.io/valkey/valkey` | `9.2.2-alpine` | `sha256:ae04a5023e8d` | always | personal/stacks/wealth.yaml:166 |
+| personal | ghostfolio-db | `docker.io/library/postgres` | `19.0-alpine` | `sha256:5ff02674c0b2` | always | personal/stacks/wealth.yaml:122 |
 | personal | inbox-zero-cache | `docker.io/valkey/valkey` | `9.2.2-alpine` | `sha256:ae04a5023e8d` | inbox | personal/stacks/inbox.yaml:186 |
 | personal | inbox-zero-db | `docker.io/library/postgres` | `19.0-alpine` | `sha256:5ff02674c0b2` | inbox | personal/stacks/inbox.yaml:144 |
 | personal | linkding | `docker.io/sissbruecker/linkding` | `1.47.0` | `sha256:e35cb50e0581` | always | personal/stacks/bookmarks.yaml:10 |

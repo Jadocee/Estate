@@ -373,15 +373,16 @@ The contract, all of it:
   address: its `recovery-refused` answers 418 at `traefik.`, `dns.` and
   `vpn.${DOMAIN}`, which `smoke.sh` checks from here, and its firewall drops
   the VM from the Pi's SSH and wg-easy's API.
-- Actual's sign-in returns through `/openid-cb?token=<session token>` and
-  Ghostfolio's through `/<language>/auth/<token>`, so neither router writes
-  an access log. Nor do Inbox Zero's, whose paths name the senders and
-  threads of the couple's mail, Nametag's, whose searches name the people
-  the couple knows, or openNutrition's, whose paths carry the diary's days
-  and what the couple eats. Wallos's sign-out sends the ID token to
-  Authentik's end-session endpoint as `id_token_hint`, which the gateway's
-  Vector blanks in its off-box copy of the access log. Its local log and
-  that log's archive keep it (the gateway's docs/decisions.md).
+- Actual's sign-in returns through `/openid-cb?token=<session token>`, and
+  Ghostfolio's paths name the portfolio's holdings, its sign-in having
+  returned through `/<language>/auth/<token>` before 3.104.0, so neither
+  router writes an access log. Nor do Inbox Zero's, whose paths name the
+  senders and threads of the couple's mail, Nametag's, whose searches name
+  the people the couple knows, or openNutrition's, whose paths carry the
+  diary's days and what the couple eats. Wallos's sign-out sends the ID
+  token to Authentik's end-session endpoint as `id_token_hint`, which the
+  gateway's Vector blanks in its off-box copy of the access log. Its local
+  log and that log's archive keep it (the gateway's docs/decisions.md).
 
 ---
 

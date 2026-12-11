@@ -6713,9 +6713,9 @@ for method, path, header, refused in (
                         % (what, winner[0]))
 
 # Ghostfolio's security-token sign-in, POST /api/v1/auth/anonymous, signs in
-# with any account's token around Authentik (auth.controller.ts at 3.103.0),
+# with any account's token around Authentik (auth.controller.ts at 3.104.0),
 # and the anonymous sign-up and the two routes that issue a new token make
-# one (user.controller.ts at 3.103.0). NestJS on Express takes each route in
+# one (user.controller.ts at 3.104.0). NestJS on Express takes each route in
 # any case and with a trailing slash. Each request below must be taken on
 # wealth.${DOMAIN} by a router on noop@internal, and Ghostfolio's own pages,
 # API and sign-in by none.
@@ -6726,8 +6726,9 @@ for method, path, refused in (
         ("POST", "/api/v1/user", True), ("POST", "/API/V1/User/", True),
         ("POST", "/api/v1/user/access-token", True), ("POST", "/api/v1/user/c0ffee/Access-Token/", True),
         ("GET", "/", False), ("GET", "/en/home", False), ("GET", "/api/v1/info", False),
-        ("GET", "/api/v1/health", False), ("GET", "/api/v1/auth/oidc", False),
-        ("GET", "/api/v1/auth/oidc/callback", False), ("POST", "/api/v1/auth/anonymous/x", False),
+        ("GET", "/api/v1/health", False), ("GET", "/api/auth/oidc", False),
+        ("GET", "/api/auth/oidc/callback", False), ("POST", "/api/v1/auth/oauth/exchange-code", False),
+        ("POST", "/api/v1/auth/anonymous/x", False),
         ("GET", "/api/v1/user", False), ("PUT", "/api/v1/user/setting", False),
         ("POST", "/api/v1/user/c0ffee", False)):
     if not os.environ.get("VM_PERSONAL_HOST") or folio_host in waiting:
@@ -6954,14 +6955,15 @@ for method, path, kind in (
             "openNutrition's own pages and sign-in are refused with it" if winner[1] == "noop@internal" else
             "only the pairing redeem and the summary may skip forward auth"))
 
-# The routes whose URLs carry a sign-in's session token, Actual's
-# /openid-cb?token= and Ghostfolio's /<language>/auth/<token>, write no access
-# log, so no token of theirs reaches the log, its archive or the off-box copy.
-# Nor do Inbox Zero's, whose paths name the couple's correspondents,
+# Actual's route, whose /openid-cb?token= carries a sign-in's session token,
+# writes no access log, so no token of its reaches the log, its archive or the
+# off-box copy. Nor does Ghostfolio's, whose paths name the portfolio's
+# holdings, and whose sign-in returned through /<language>/auth/<token> before
+# 3.104.0. Nor do Inbox Zero's, whose paths name the couple's correspondents,
 # Nametag's, whose searches name the people the couple knows, and
 # openNutrition's, whose paths carry the days of the couple's diary and the
 # barcodes and searches of what they eat.
-for name, carried in (("actual", "its sign-in's session token"), ("ghostfolio", "its sign-in's session token"),
+for name, carried in (("actual", "its sign-in's session token"), ("ghostfolio", "the portfolio's holdings"),
                       ("inbox-zero", "the couple's correspondents"), ("nametag", "the people the couple knows"),
                       ("opennutrition", "the days of the couple's food diary and what they eat")):
     if not os.environ.get("VM_PERSONAL_HOST"):

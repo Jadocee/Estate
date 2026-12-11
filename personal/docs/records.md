@@ -244,14 +244,49 @@ OpenID provider.
 Not run: a disabled user's key and a switched login method, which were read.
 On this VM.
 
-### Ghostfolio 3.103.0 (2026-12-06)
+### Ghostfolio 3.104.0 (2026-12-11)
 
-In the sandbox's personal box, on Podman 5.4.2 under the account's systemd:
-Ghostfolio, its Postgres 18.7 and its Valkey 9.2.1, the pin's build of
-2026-12-04, under their units with the stack's flags, each image loaded by
-name, as the box has no registry, and `scripts/wealth.sh` and `smoke.sh`'s
-Ghostfolio checks as the tree has them, with `CURRENCY` AUD. The box had no
-network.
+On this test host's Podman 4.9.3, as root rather than under the account's
+systemd: Ghostfolio, its Postgres 19.0 and its Valkey 9.2.2 with the
+stack's flags, addresses and settings, from the fixture's `.env`, and
+`scripts/wealth.sh` and `smoke.sh`'s Ghostfolio checks from this tree,
+their helpers pointed at root's Podman and the script's restart at
+`podman restart`. A stand-in for Authentik answered its three endpoints at
+`auth.${DOMAIN}` over TLS under a test CA, given to Ghostfolio alone
+through `NODE_EXTRA_CA_CERTS`, and a client in Python played the browser,
+asking port 3333 where the gateway would. Ghostfolio reached nothing else.
+
+- 3.103.0 from empty, with 134 migrations: `wealth.sh` added AUD and
+  restarted Ghostfolio, and a second run changed nothing. A sign-in through
+  the stand-in returned to `/en/auth/<JWT>`, whose JWT signed in the
+  OpenID account it made, an administrator as the first. The next run gave
+  it AUD and moved its first account to AUD, a further run changed nothing
+  and `smoke.sh`'s three checks passed.
+- 3.104.0 over that database: healthy after 5 seconds, on Node 22.24.0, with
+  no migration to apply. The same sign-in began by setting `oauth_state`,
+  HttpOnly, Secure and SameSite Lax under `/api` for ten minutes, and the
+  callback returned to `/en/auth#code=<login code>`, relative and with
+  nothing in the path. `POST /api/v1/auth/oauth/exchange-code` with that
+  cookie answered 201 with a session that signed in the account 3.103.0 had
+  made. Without the cookie, with another browser's or with the code altered,
+  it answered 403. The same code from the same browser was taken again
+  within its five minutes. A callback without the cookie returned to
+  `/en/auth` alone and asked the stand-in for no token. `wealth.sh` changed
+  nothing and the checks passed.
+- With MCP off, `/mcp` and both OAuth discovery documents answered 404, and
+  so did the new consent and preview routes, to the signed-in session with
+  well-formed bodies, and no access was made. Their page,
+  `/en/oauth/authorize`, carried `X-Frame-Options: DENY` and
+  `frame-ancestors 'none'`.
+- The sign-in begins and returns at `/api/auth/oidc` and
+  `/api/auth/oidc/callback`, with no version, and `/api/v1/auth/oidc`
+  answered 404, so the gateway's `validate.sh` now asks its routers for
+  those paths and for the exchange.
+- Each stop took two seconds and ended 0.
+
+The runs below were made on 3.103.0 and earlier, on 2026-12-06 in the
+sandbox's personal box on Podman 5.4.2 under the account's systemd, with
+Postgres 18.7 and Valkey 9.2.1, unless they say otherwise.
 
 - 3.102.0 from empty, with 133 migrations: `wealth.sh` added AUD and
   restarted Ghostfolio, and a second run changed and printed nothing. Two
@@ -269,8 +304,6 @@ network.
   nothing.
 - With MCP off, `/mcp`, both OAuth discovery documents and the token route
   answered 404, and a made-up security token was refused, 403.
-- 3.103.0 from an empty database: as 3.102.0 from empty, with 134
-  migrations.
 - On 2026-12-04, against 3.102.0 under Podman 4.9.3, as 2000:2000 with a
   read-only root and no capability: Ghostfolio from empty gathered rates for
   USD and USX alone. Each account the sign-up made had no base currency, so
@@ -297,8 +330,10 @@ wrote the sign-up setting where none was, which Ghostfolio already reads as
 on, it did not say that Ghostfolio takes up to a minute to read the change,
 and with `CURRENCY` unset it blamed the database.
 
-Not run: a sign-in through Authentik (docs/gaps.md, item 3). The timer that
-runs the script. On this VM.
+Not run: a sign-in through Authentik (docs/gaps.md, item 3), for which the
+stand-in stood. The sign-in through the gateway in a browser, which carries
+the cookie and the fragment. 3.104.0 from an empty database, whose 134
+migrations are 3.103.0's. The timer that runs the script. On this VM.
 
 ### Wallos 6.1.0 (2026-12-11)
 

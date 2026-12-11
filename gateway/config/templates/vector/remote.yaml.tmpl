@@ -18,9 +18,10 @@
 # name holding token is blanked, not only one ending in it. Traefik writes
 # JSON whose '&' is \u0026, because logrus escapes HTML by default (v1.9.4
 # json_formatter.go L119), so that is a separator too.
-# Ghostfolio's sign-in ends at /<language>/auth/<session token>, a JWT it
-# honours for 180 days, in the path rather than the query. A JWT opens with
-# eyJ, the encoding of {", so that is what is blanked after /auth/.
+# Ghostfolio's sign-in ended at /<language>/auth/<session token> before
+# 3.104.0, a JWT it honours for 180 days, in the path rather than the query,
+# and would again on a release taken back. A JWT opens with eyJ, the encoding
+# of {", so that is what is blanked after /auth/.
 # A visitor with no session is sent to /outpost.goauthentik.io/start?rd=<the
 # URL asked for>, its query whole (redirect_to_start in
 # src/outpost/proxy/application/handlers/mod.rs at 2026.11.0), so rd is

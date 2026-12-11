@@ -3632,7 +3632,7 @@ partner could sign in as the other, around the account's own sign-in through
 Authentik, wherever a token was made. The other three routes make one. The
 anonymous sign-up, `POST /api/v1/user`, makes an account and hands back its
 token, and the two `access-token` routes issue an account a new one, its own
-and, for an administrator, any account's (`user.controller.ts` at 3.103.0).
+and, for an administrator, any account's (`user.controller.ts` at 3.104.0).
 Sign-up stays on in Ghostfolio, since its OpenID sign-in makes a partner's
 account only while it is (personal/docs/decisions.md), so with the anonymous
 sign-up refused here, a first sign-in through Authentik is the one way an
@@ -4040,12 +4040,16 @@ The routers `actual`, `ghostfolio` and `inbox-zero` set
 `observability.accessLogs: false`, as `nametag` (2026-12-02), `opennutrition`
 (2026-12-08) and `aurral-subsonic` (2026-12-08) do.
 
-**Why.** Each sign-in to Actual or Ghostfolio ends at a URL carrying a session:
-Actual's at `/openid-cb?token=<session token>`, a token that by default never
-expires, and Ghostfolio's at `/<language>/auth/<JWT>`, valid 180 days. Vector's
-`remote_redacted` blanks both on the way off-box, but the local log and its
-archive would keep them, and anyone who could read `gw_logs_archive` would hold
-a session for each sign-in kept there. Inbox Zero's paths name the couple's
+**Why.** Each sign-in to Actual ends at `/openid-cb?token=<session token>`, a
+token that by default never expires, and each to Ghostfolio before 3.104.0
+ended at `/<language>/auth/<JWT>`, valid 180 days. Vector's `remote_redacted`
+blanks both on the way off-box, but the local log and its archive would keep
+them, and anyone who could read `gw_logs_archive` would hold a session for each
+sign-in kept there. From 3.104.0 Ghostfolio's ends at `/en/auth` with a login
+code valid five minutes in the fragment, which no browser sends, but a release
+taken back would put the session in the path again, and its API's paths name
+the portfolio's holdings (`/api/v1/portfolio/holding/<source>/<symbol>`).
+Inbox Zero's paths name the couple's
 senders and threads, and Google's sign-in returns its code through them, so its
 log would be a record of their mail. Nametag's searches name the people the
 couple knows, and openNutrition's paths carry the days of the diary and the
@@ -5219,11 +5223,13 @@ Traefik keeps every query parameter in `RequestPath` by default
 websocket with `?api_key=` and its access token. Traefik's JSON writes `&` as
 `\u0026`, because logrus escapes HTML by default, so that is a separator too.
 Actual's sign-in ends at `/openid-cb?token=`, which the `token` names cover.
-Ghostfolio's ends at `/<language>/auth/<JWT>`, a token it honours for 180 days,
-in the path, so `remote_redacted` also blanks `/auth/eyJ…`, a JWT opening with
-the encoding of `{"`, and leaves `/api/v1/auth/anonymous` and
-`/en/authors/eyJunk` whole. Both routers write no access log at all (Actual's,
-Ghostfolio's and Inbox Zero's routers write no access log), nor does
+Ghostfolio's ended at `/<language>/auth/<JWT>` before 3.104.0, a token it
+honours for 180 days, in the path, so `remote_redacted` also blanks
+`/auth/eyJ…`, a JWT opening with the encoding of `{"`, and leaves
+`/api/v1/auth/anonymous` and `/en/authors/eyJunk` whole. From 3.104.0 a login
+code in the fragment, which no browser sends, takes its place, and the blanking
+stays for a release taken back. Both routers write no access log at all
+(Actual's, Ghostfolio's and Inbox Zero's routers write no access log), nor does
 `aurral-subsonic` (Aurral is at `music.${DOMAIN}` on `chain-internal`, with its
 onboarding refused). Wallos signs out with `?id_token_hint=` and its ID token, a
 JWT carrying the user's name, address and groups, which is why any name holding
