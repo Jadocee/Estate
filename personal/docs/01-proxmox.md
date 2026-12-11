@@ -65,7 +65,7 @@ that marks a lease.
 The kernel may keep IPv6 or be booted without it: no network here carries
 IPv6, and Proxmox's firewall passes none. Wallos's nginx listens on `[::]:80`
 for both families where the kernel has IPv6, and from 5.10.2 its start
-script moves it to IPv4 alone where it has none (`startup.sh` at 6.0.1).
+script moves it to IPv4 alone where it has none (`startup.sh` at 6.1.0).
 openGym's nginx adds `[::]:8080` beside its IPv4 listen where the kernel
 has IPv6, and skips it where it has none. It edits only the rendered
 `conf.d/default.conf`, a tmpfs (`web/30-listen-on-ipv6.sh` at 1.4.6).

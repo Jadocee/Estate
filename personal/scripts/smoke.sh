@@ -630,7 +630,7 @@ fi
 # no password field and a link to the gateway's authorize endpoint. A
 # password posted without the form proves nothing on its own here, since it
 # is refused for want of an account's password either way. From 5.8.2, and
-# at 6.0.1, the setting that drops the field is the one that refuses a posted
+# at 6.1.0, the setting that drops the field is the one that refuses a posted
 # password (login.php, password_login_disabled), so the field's absence is
 # the proof. From 6.0.0 the API signs in by password too, and answers that
 # setting with a code of its own before it reads a name, so its refusal is

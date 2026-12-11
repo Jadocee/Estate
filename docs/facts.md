@@ -102,7 +102,7 @@ that name.
 | personal | inbox-zero-kv | `personal-inbox-zero:2.30.0` | personal/tools/inbox-zero | `ghcr.io/elie222/inbox-zero:2.30.0@sha256:e9970c499a79b8a15bbab21363d1b87ea247c75b2721f036c7cee0e2c78d1fcc` (personal/tools/inbox-zero/Dockerfile:20) | inbox |
 | personal | inbox-zero-relay | `personal-inbox-zero:2.30.0` | personal/tools/inbox-zero | `ghcr.io/elie222/inbox-zero:2.30.0@sha256:e9970c499a79b8a15bbab21363d1b87ea247c75b2721f036c7cee0e2c78d1fcc` (personal/tools/inbox-zero/Dockerfile:20) | inbox |
 | personal | up-fetch | `personal-household:26.12.0` | personal/tools/household | `docker.io/library/node:26.14.0-alpine@sha256:454d0b047f8c94058fee4e5c4c05c6ff84eb61989321c334cbb6f343f295a9eb` (personal/tools/household/Dockerfile:12) | jobs |
-| personal | wallos | `personal-wallos:6.0.1` | personal/tools/wallos | `docker.io/bellamy/wallos:6.0.1@sha256:af83c14e0c39f7c71b7ebdb409d387d817f901a1de76f69bc9df59aefe611f56` (personal/tools/wallos/Dockerfile:14) | always |
+| personal | wallos | `personal-wallos:6.1.0` | personal/tools/wallos | `docker.io/bellamy/wallos:6.1.0@sha256:f8094cd32183a16d0578e1312bc7af3226e47f253430bf048ce4d43976389617` (personal/tools/wallos/Dockerfile:14) | always |
 
 ## Packages on each host
 

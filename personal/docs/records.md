@@ -300,24 +300,54 @@ and with `CURRENCY` unset it blamed the database.
 Not run: a sign-in through Authentik (docs/gaps.md, item 3). The timer that
 runs the script. On this VM.
 
-### Wallos 6.0.1 (2026-12-09)
+### Wallos 6.1.0 (2026-12-11)
 
-In the sandbox's personal box, on Podman 5.4.2 under the account's systemd:
-Wallos under its unit with the stack's flags, and `scripts/wallos.sh` and
-`smoke.sh`'s Wallos checks as each tree has them. Each image was built here
-from its tree's `tools/wallos`. The box had no network and no IPv6.
+On this test host's Podman 4.9.3, as root rather than under the account's
+systemd: Wallos with the stack's capabilities and flags, its settings from
+the fixture's `.env`, and `ip_unprivileged_port_start` at 0 as the estate's
+Podman settings set it, with `scripts/wallos.sh` and `smoke.sh`'s Wallos
+checks from this tree, their `lib.sh` pointed at root's Podman. Both images
+were built here from `tools/wallos`, 6.0.1's from the tree before this
+move. The containers had no proxy and no IPv6.
 
-- Both images passed their own build's checks: the logo search asks GitHub,
-  and no file of Wallos's but its tests names jsDelivr.
-- 5.13.1 from empty: `smoke.sh`'s checks failed with no account yet.
-  `wallos.sh` registered `household` in AUD and keyed it to the claim. A
-  second run changed nothing and printed its closing line alone, and the
-  checks then passed. 73 migrations, and `crond` running with the 11 jobs
-  in its crontab and the same file in `/etc/cron.d`, the double reading
-  that 6.0.1 ends.
-- Two subscriptions and three weekly cost records were then written to its
-  database: one monthly from 31 January and next due on 28 February, filed
-  under No category and Entertainment, and two of the records on one day.
+- Both images passed their own build's checks.
+- 6.0.1 from empty: 77 migrations. `wallos.sh` registered `household` in
+  AUD and keyed it to the claim, and a second run printed its closing line
+  alone. The sign-in page had no password field, a password posted to
+  `login.php` signed nobody in, `api/users/login.php` answered
+  `password_login_disabled` to JSON and to a form, and the throttle counted
+  none of them.
+- 6.1.0 over that database: healthy after a second, with no migration to
+  run. The account kept its claim and its mark, `wallos.sh` changed nothing,
+  the refusals were as on 6.0.1 and `smoke.sh`'s five Wallos checks passed.
+- 6.1.0 from empty: before any account existed, `login.php` sent a
+  stranger on to `registration.php`, which answered 200, and the API's
+  sign-in options, which from 6.1.0 offer registration on a server with no
+  account, offered none while password sign-in is off
+  (`includes/registration_offer.php`). `wallos.sh` made the account as on
+  6.0.1, and `registration.php` then sent a stranger to `login.php`. The
+  account took the settings row the migrations make, so the logo
+  backgrounds that 6.1.0 removes for a new account are kept for it.
+- With `OIDC_DISABLE_PASSWORD_LOGIN` false, `smoke.sh` failed the page for
+  its password field and the API for answering `invalid_login`.
+- `startup.sh`, `login.php`, `api/users/login.php`,
+  `includes/local_password.php`, `health.php` and nginx's site are the same
+  in both images, so the citations hold at 6.1.0. Each start moved nginx to
+  IPv4 alone, and each stop took half a second.
+- The release check now asks api.github.com through `wallos_http_get`,
+  which, like every request Wallos makes from 6.1.0, takes a proxy only
+  when one is configured. The stack configures none.
+
+The runs below were made on 6.0.1 and earlier, on 2026-12-09 in the
+sandbox's personal box on Podman 5.4.2 under the account's systemd, unless
+they say otherwise.
+
+- On 5.13.1, from empty with `household` made by `wallos.sh`, two
+  subscriptions and three weekly cost records were written to its
+  database. One subscription was monthly from 31 January and next due on
+  28 February, filed under No category and Entertainment, and two of the
+  records fell on one day. Its `crond` read the 11 jobs twice, from its
+  crontab and from the same file in `/etc/cron.d`.
 - 6.0.1 over that data: healthy after its unit's restart, with 77
   migrations. 0075 anchored the first subscription to 31 January and the
   other to its next payment, 0076 added the table for the phone app's
@@ -326,18 +356,6 @@ from its tree's `tools/wallos`. The box had no network and no IPv6.
   `/etc/cron.d` was empty and the crontab held each job once. The account
   kept its id, its key and its mark. `wallos.sh` changed nothing, and the
   checks passed, the API's refusal among them.
-- 6.0.1 from an empty database: as 5.13.1 from empty, with 77 migrations,
-  and the API refused a password before any account existed.
-- On 6.0.1, with password sign-in off, five passwords posted to `login.php`
-  and six to `api/users/login.php` were each refused and none signed in. The
-  API answered `password_login_disabled` each time, and the throttle counted
-  none of them.
-- Faults on 6.0.1: with `OIDC_DISABLE_PASSWORD_LOGIN` false, `smoke.sh`
-  failed the page for its password field and the API for answering
-  `invalid_login`. On the 5.13.1 image it failed the API as missing, naming
-  an image older than 6.0.0. Put back, every check passed.
-- Each start moved nginx to IPv4 alone, which `startup.sh` does where the
-  kernel has no IPv6.
 - At 5.13.0 on 2026-12-04, under Podman 4.9.3: the profile page, as the
   couple's session saw it, said the password is managed by the identity
   provider and offered no password field. Without the script's mark it asked
@@ -362,7 +380,8 @@ from its tree's `tools/wallos`. The box had no network and no IPv6.
 Not run: a sign-in through Authentik (docs/gaps.md, item 3), whose claim the
 stand-in of 2026-10-09 covers. The phone app's sign-in through the browser.
 With IPv6 (docs/gaps.md, item 6). A logo search from a browser behind the
-gateway. On this VM.
+gateway. On this VM. 6.1.0 under Podman 5.4.2 and the account's systemd, or
+over a database holding subscriptions.
 
 ### Valkey (2026-12-09)
 
