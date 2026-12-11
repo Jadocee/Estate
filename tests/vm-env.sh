@@ -2,7 +2,8 @@
 # tools/vm-env.py, the gateway's make vm-env piped into each VM's make
 # env-import, on a scratch copy of the tree with tests/fixtures/gateway.env as
 # the Pi's .env: what each VM is sent, a .env made at mode 600, a second run
-# that changes nothing, COMPOSE_PROFILES kept once the VM has its own, and
+# that changes nothing, COMPOSE_PROFILES kept once the VM has its own, the
+# media VM's links following the Pi's other VMs, and
 # input refused whole when it is another VM's, cut short or carries a key the
 # VM does not take from the Pi. Each case states what it expects, and the run
 # exits 1 if any does not hold. Run it when the tool, a Makefile's target or a
@@ -61,13 +62,18 @@ expect "personal: SSO_SEED is the Pi's PERSONAL_SSO_SEED" has personal "SSO_SEED
 expect "personal: no media secret reaches it" lacks personal JELLYFIN_SSO_CLIENT_SECRET
 expect "renovate: GATEWAY_STATUS_KEY is the public half of RENOVATE_STATUS_KEY" has renovate "GATEWAY_STATUS_KEY=$(cd "${work}/gateway" && scripts/renovate-key.sh --show)"
 expect "renovate: no DOMAIN, which its .env.example does not name" lacks renovate DOMAIN
+expect "media: LINK_APPS is the apps VM's name and the Pi's APPS_PROFILES" has media "LINK_APPS=apps,$(pi APPS_PROFILES)"
+expect "media: LINK_PERSONAL is the personal VM's name and the Pi's PERSONAL_PROFILES" has media "LINK_PERSONAL=personal,$(pi PERSONAL_PROFILES)"
+expect "apps: no LINK_APPS, which its .env.example does not name" lacks apps LINK_APPS
 
 sed -i 's/^COMPOSE_PROFILES=.*/COMPOSE_PROFILES=qui,music/' "${work}/media/.env"
 expect "media: its own COMPOSE_PROFILES is kept, and said so" bash -c "$(declare -f send take); work='${work}'; send media | take media | grep -q '^kept COMPOSE_PROFILES'"
 expect "media: COMPOSE_PROFILES is still its own" has media "COMPOSE_PROFILES=qui,music"
 
 sed -i 's/^DNS_VIP=.*/DNS_VIP=192.168.0.53/' "${work}/gateway/.env"
+sed -i 's/^VM_APPS_HOST=.*/VM_APPS_HOST=/' "${work}/gateway/.env"
 expect "media: DNS_SERVERS follows DNS_VIP once failover is on" bash -c "$(declare -f send take); work='${work}'; send media | take media >/dev/null && grep -qx 'DNS_SERVERS=192.168.0.53' '${work}/media/.env'"
+expect "media: LINK_APPS is emptied once the Pi routes to no apps VM" has media "LINK_APPS="
 
 rm -f "${work:?}/media/.env"
 expect "another VM's values are refused, and nothing is written" refused bash -c "$(declare -f send take); work='${work}'; send personal | take media"

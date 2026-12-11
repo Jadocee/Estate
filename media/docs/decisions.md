@@ -1834,6 +1834,29 @@ section), which only an administrator, the converge key, can change.
 **What a naive change would break.** Changing a board in Homarr's UI: the
 next reload undoes it, and the change is recorded nowhere.
 
+### The media board links the other VMs' apps, as links alone (2026-12-11)
+
+`links:` on a board names apps of the apps and personal VMs, declared with
+`vm:`. Each is a tile while `LINK_APPS` or `LINK_PERSONAL` names its VM and
+its profile, which `make env-import` carries from the Pi's `VM_*_HOST` and
+`*_PROFILES`. They sit below every widget, at `link_tiles`, so a VM not yet
+running leaves no gap.
+
+**Why.** The household signs in here first. The apps it uses on the other
+VMs were reached by typing their names. The Pi already knows which VMs it
+routes to and what each runs, so the board follows it with no value typed
+twice. Homarr reaches no other VM by name on `media_apps`. Through the Pi's
+443 a ping would meet forward authentication and report Authentik's
+redirect, not the app, so `homarr.sh` refuses `ping` on such an app.
+
+**What a naive change would break.** A personal VM app on a board for a
+wider group shows it to everyone who views that board, while the route
+(chain-personal) still opens it for the `personal` group alone. Hiding it
+would need a board of its own, viewed by a group Homarr's Authentik
+application admits, which the gateway's `validate.sh` holds to its
+blueprint. `make validate` fails such an app in a board's `apps:`, this
+VM's own in `links:` and a `ping` on any app with `vm:`.
+
 ### One search engine, Jellyfin's, declared (2026-10-08)
 
 **Why.** Homarr seeds Google's, YouTube's and its documentation's at every

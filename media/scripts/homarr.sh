@@ -10,11 +10,15 @@
 #   header           - the banner image atop the boards, uploaded as a media
 #                      named for its content, and the rule naming it that
 #                      ends the custom CSS
-#   apps             - the links on the boards, and what Homarr pings for each
+#   apps             - the links on the boards, and what Homarr pings for
+#                      each. One with vm: is the apps or personal VM's,
+#                      linked while LINK_APPS or LINK_PERSONAL names it, and
+#                      never pinged
 #   integrations     - the services the boards read, each with its key from
 #                      .env. One whose key is made in its own app waits for it
 #   groups           - Authentik's, one of them acting through every integration
-#   boards           - private, their items, who may view them, home boards
+#   boards           - private, their items, who may view them, home boards,
+#                      and the other VMs' links below every widget
 #   costs            - the cost summary a board's notebook shows, worked out
 #                      here from the declared figures
 #   sign-in          - Authentik alone, and its discovery document as Homarr
@@ -180,6 +184,10 @@ EVERYONE, ADMINS, ACCOUNT = "everyone", "credentials-admin", "homarr-converge"
 # administrators' keys, so either would show every viewer what everyone
 # watches or requests. SABnzbd's key runs its whole queue.
 OPERATORS, OPERATED = "gateway-admins", {"qBittorrent", "sabNzbd", "prowlarr", "jellyfin", "seerr"}
+
+# The VMs whose services a board may link, each while LINK_<VM> in .env
+# names it, as the gateway's make vm-env writes it there.
+LINKED = ("apps", "personal")
 
 # A text's length as Homarr limits it: JavaScript's, in UTF-16 code units.
 def js_len(s):
@@ -504,8 +512,16 @@ def load():
         where = "apps.%s" % key
         if not isinstance(key, str) or not re.fullmatch(r"[a-z0-9-]+", key):
             bad("the app key %r is not lower-case letters, digits or '-'" % (key,))
-        a = mapping(where, a, {"profile", "name", "href", "ping", "icon"}, ("name", "href", "icon"))
-        profile(where, a)
+        a = mapping(where, a, {"profile", "name", "href", "ping", "icon", "vm"}, ("name", "href", "icon"))
+        if "vm" in a:
+            if a["vm"] not in LINKED:
+                bad("%s.vm is %r, not %s" % (where, a["vm"], " or ".join(LINKED)))
+            if "ping" in a:
+                bad("%s pings a service of the %s VM, which Homarr reaches by no name on media_apps" % (where, a["vm"]))
+            if a.get("profile") is not None:
+                text(where + ".profile", a["profile"], r"[a-z0-9-]+")
+        else:
+            profile(where, a)
         text(where + ".name", a.get("name"), r"\S(.{0,62}\S)?")
         text(where + ".href", a.get("href"), r"https?://\S+")
         text(where + ".icon", a.get("icon"), ICON)
@@ -545,25 +561,30 @@ def load():
         where = "boards.%s" % name
         if not isinstance(name, str) or not re.fullmatch(r"[A-Za-z0-9_-]{1,255}", name):
             bad("the board name %r is not letters, digits, '-' or '_', which Homarr refuses (validation/src/board.ts)" % (name,))
-        b = mapping(where, b, {"view", "tiles", "apps", "widgets"}, ("view",))
+        b = mapping(where, b, {"view", "tiles", "apps", "widgets", "links", "link_tiles"}, ("view",))
         viewers = set(group_list(where + ".view", b.get("view", []), groups))
         if not viewers:
             bad("%s is viewed by no group" % where)
-        if "apps" in b:
-            if not isinstance(b["apps"], list):
-                bad("%s.apps is not a list" % where)
-            for a in b.get("apps") or []:
+        for list_key, tiles_key, other in (("apps", "tiles", False), ("links", "link_tiles", True)):
+            if list_key not in b:
+                continue
+            if not isinstance(b[list_key], list):
+                bad("%s.%s is not a list" % (where, list_key))
+            for a in b.get(list_key) or []:
                 if a not in apps:
-                    bad("%s.apps names the app %r, which apps does not declare" % (where, a))
+                    bad("%s.%s names the app %r, which apps does not declare" % (where, list_key, a))
+                elif ("vm" in (apps[a] or {})) != other:
+                    bad("%s.%s names the app %s, %s" % (where, list_key, a, "which is this VM's: list it in apps" if other
+                                                        else "which is another VM's: list it in links"))
                 item_ids.setdefault("%s-app-%s" % (name, a), []).append(where)
-            tiles = mapping(where + ".tiles", b.get("tiles"), {"base", "mobile"}, ("base", "mobile"))
+            tiles = mapping("%s.%s" % (where, tiles_key), b.get(tiles_key), {"base", "mobile"}, ("base", "mobile"))
             for layout in ("base", "mobile"):
-                t = mapping("%s.tiles.%s" % (where, layout), tiles.get(layout, {}), {"from", "size", "per_row"}, ("from", "size", "per_row"))
+                t = mapping("%s.%s.%s" % (where, tiles_key, layout), tiles.get(layout, {}), {"from", "size", "per_row"}, ("from", "size", "per_row"))
                 ok = (isinstance(t.get("from"), list) and len(t["from"]) == 2 and isinstance(t.get("size"), list)
                       and len(t["size"]) == 2 and isinstance(t.get("per_row"), int) and t["per_row"] >= 1
                       and all(isinstance(n, int) for n in t["from"] + t["size"]))
                 if not ok:
-                    bad("%s.tiles.%s is not from: [x, y], size: [width, height], per_row: n" % (where, layout))
+                    bad("%s.%s.%s is not from: [x, y], size: [width, height], per_row: n" % (where, tiles_key, layout))
         for key, w in (mapping(where + ".widgets", b.get("widgets") or {}, None)).items():
             ww = "%s.widgets.%s" % (where, key)
             w = mapping(ww, w, {"profile", "kind", "integrations", "base", "mobile", "content"}, ("kind", "base", "mobile"))
@@ -713,8 +734,16 @@ def load():
     if problems:
         return None, problems
 
+    linked = {vm: {t.strip() for t in env.get("LINK_%s" % vm.upper(), "").split(",") if t.strip()} for vm in LINKED}
+
     def resolve(on, every_key=False):
         enabled = lambda e: (e or {}).get("profile") is None or e["profile"] in on
+
+        def shown(a):
+            vm = (a or {}).get("vm")
+            if vm is None:
+                return enabled(a)
+            return every_key or (vm in linked[vm] and (a.get("profile") is None or a["profile"] in linked[vm]))
         out = {"settings": {k: dict(v, **(settings.get(k) or {})) for k, v in DEFAULTS.items()}, "groups": [{"name": n, "home": (g or {}).get("home"), "interact": (g or {}).get("interact") is True}
                                                 for n, g in groups.items()],
                "search_engines": {k: {"name": e["name"], "short": e["short"], "urlTemplate": sub(e["url"]), "iconUrl": sub(e["icon"]),
@@ -724,7 +753,7 @@ def load():
             out["settings"]["branding"].update(themeId="custom", customTheme=THEME(css))
         out["header"] = header
         for key, a in apps.items():
-            if enabled(a):
+            if shown(a):
                 out["apps"][key] = {"name": a["name"], "href": sub(a["href"]), "pingUrl": sub(a["ping"]) if a.get("ping") else None,
                                     "iconUrl": sub(a["icon"]), "description": None}
         waiting = {}
@@ -738,18 +767,19 @@ def load():
                                         "app": i.get("app")}
         for name, b in boards.items():
             items = []
-            tiles = [a for a in b.get("apps") or [] if a in out["apps"]]
-            for n, a in enumerate(tiles):
-                place = {}
-                for layout in ("base", "mobile"):
-                    t = b["tiles"][layout]
-                    (x, y), (w, h), per = t["from"], t["size"], t["per_row"]
-                    place[layout] = [x + n % per * w, y + n // per * h, w, h]
-                # From v2.9.0 an app opens by openIn, and a save rewrites the
-                # openInNewTab before it, which would differ at every run
-                # (packages/validation/src/app-model.ts at v2.16.0).
-                items.append(dict({"id": "%s-app-%s" % (name, a), "kind": "app", "app": a, "integrations": [],
-                                   "options": {"openIn": "newTab", "pingEnabled": bool(out["apps"][a]["pingUrl"])}}, **place))
+            for list_key, tiles_key in (("apps", "tiles"), ("links", "link_tiles")):
+                tiles = [a for a in b.get(list_key) or [] if a in out["apps"]]
+                for n, a in enumerate(tiles):
+                    place = {}
+                    for layout in ("base", "mobile"):
+                        t = b[tiles_key][layout]
+                        (x, y), (w, h), per = t["from"], t["size"], t["per_row"]
+                        place[layout] = [x + n % per * w, y + n // per * h, w, h]
+                    # From v2.9.0 an app opens by openIn, and a save rewrites
+                    # the openInNewTab before it, which would differ at every
+                    # run (packages/validation/src/app-model.ts at v2.16.0).
+                    items.append(dict({"id": "%s-app-%s" % (name, a), "kind": "app", "app": a, "integrations": [],
+                                       "options": {"openIn": "newTab", "pingEnabled": bool(out["apps"][a]["pingUrl"])}}, **place))
             for key, w in (b.get("widgets") or {}).items():
                 if not enabled(w):
                     continue

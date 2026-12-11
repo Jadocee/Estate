@@ -16,8 +16,9 @@ the way. From the admin machine, which reaches both over SSH:
 Shared means the same value on both sides: the household's zone, the Pi's
 and the VM's addresses, the time zone, the alerts' URL, the SSH keys, the
 backups' recipient and the estate's registry. Renamed on the way are the
-VM's seed and its clients' secrets, its profiles, its resolvers and the
-Renovate VM's key for the Pi. A key goes only where the VM's .env.example
+VM's seed and its clients' secrets, its profiles, its resolvers, the
+Renovate VM's key for the Pi and, for the media VM's dashboard, which of the
+apps and personal VMs the Pi routes to, with their profiles. A key goes only where the VM's .env.example
 names it, and an empty value on the Pi is not sent. COMPOSE_PROFILES is the
 VM's own once set, the Pi copying it back, so an import sets it only over
 the example's value. Standard library only.
@@ -34,6 +35,7 @@ VMS = ("media", "apps", "personal", "renovate")
 SAME = ("TZ", "DOMAIN", "PI_LAN_IP", "ADMIN_SUBNET", "ALERT_URL", "ADMIN_SSH_KEYS",
         "BACKUP_AGE_RECIPIENT", "IMAGE_REGISTRY", "GHCR_USER", "GHCR_TOKEN",
         "DOZZLE_AGENT_CERT", "DOZZLE_AGENT_KEY")
+LINKS = ("LINK_APPS", "LINK_PERSONAL")
 HEAD = "# vm-env %s"
 TAIL = "# end"
 CLIENT = re.compile(r"([A-Z0-9]+)_SSO_CLIENT_SECRET$")
@@ -57,7 +59,7 @@ def wanted(vm, names):
             out[name] = "%s_PROFILES" % vm.upper()
         elif client:
             out[name] = "%s_OIDC_CLIENT_SECRET" % client.group(1)
-        elif name in ("DNS_SERVERS", "GATEWAY_STATUS_KEY"):
+        elif name in ("DNS_SERVERS", "GATEWAY_STATUS_KEY") or name in LINKS:
             out[name] = None
     return out
 
@@ -87,11 +89,16 @@ def export(vm):
                 if run.returncode:
                     sys.exit("scripts/renovate-key.sh --show failed: %s" % run.stderr.strip())
                 value = run.stdout.strip()
+        elif name in LINKS:
+            other = name[len("LINK_"):]
+            value = ""
+            if env.get("VM_%s_HOST" % other):
+                value = ",".join([other.lower()] + [p for p in env.get("%s_PROFILES" % other, "").split(",") if p])
         else:
             value = env.get(source, "")
         if value.startswith("generate-with"):
             value = ""
-        if value:
+        if value or name in LINKS:
             lines.append("%s=%s" % (name, value))
         else:
             empty.append(source or name)
