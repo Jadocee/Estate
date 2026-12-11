@@ -39,6 +39,32 @@ flowchart LR
   SW ---|"the LAN untagged,<br/>VLAN ${DMZ_VLAN_ID} tagged, PVID 1"| NIC
 ```
 
+## The order, in short
+
+Each step is a section below, and each ends in a state the next one needs.
+
+1. Note every address the host and its guests take (§1). Each is a value in
+   `.env` already.
+2. Set the firmware, cable the port, keep the addresses out of the router's
+   pool, and check and write the ISO (§2).
+3. Install, at the machine's own screen (§3).
+4. From a machine in `${ADMIN_SUBNET}`, log in at `https://${PROXMOX_HOST}:8006`
+   (§4).
+5. Set the time zone, the resolvers, the bridge's VLAN awareness and the
+   router's reservation (§5).
+6. From the checkout's `gateway/`, `ssh-copy-id root@${PROXMOX_HOST}`, then
+   `ssh root@${PROXMOX_HOST} bash -s < scripts/proxmox-host.sh`. Upgrade and
+   reboot under **Updates** (§6).
+7. TOTP for `root@pam` (§7).
+8. The firewall, the web UI to `${ADMIN_SUBNET}` and the Pi alone (§8).
+9. Notifications, which step 6 has already set when given `ALERT_URL` (§9).
+10. The guests, each from its own docs/01-proxmox.md (§10). The media VM's
+    card comes first, by `--gpu` (§6).
+11. Verify (§11), then whole-VM backups (§12).
+
+When a step does not go as written, [failure-modes.md](failure-modes.md#the-proxmox-host)
+lists what each symptom means.
+
 ## 1. The address plan
 
 Every address the host and its guests use is already a value in this
@@ -141,9 +167,27 @@ select it. It goes to the media VM whole (media/docs/01-proxmox.md §2), and the
 installer erases whatever disk it is pointed at.
 
 **The ISO.** Download the current Proxmox VE ISO from
-`https://www.proxmox.com/en/downloads`. Compare its SHA-256 with the one
-published beside it, then write it to a USB stick with balenaEtcher, Rufus in DD
-mode or `dd`.
+`https://www.proxmox.com/en/downloads`. Its SHA-256 is published beside it.
+Work it out on the machine that downloaded it, and compare the two:
+
+```bash
+sha256sum proxmox-ve_9.*.iso                            # Linux
+shasum -a 256 proxmox-ve_9.*.iso                        # macOS
+Get-FileHash .\proxmox-ve_9.*.iso -Algorithm SHA256     # Windows, in PowerShell
+```
+
+A difference is a broken or altered download: fetch it again, never install
+it. Then write it to a USB stick of at least 2 GB, which it erases whole:
+
+- **balenaEtcher**, on any of the three.
+- **Rufus**, on Windows: choose **DD Image** mode when it asks. Its ISO mode
+  makes a stick that does not boot the installer.
+- **`dd`**, on Linux. `lsblk` before and after plugging the stick in names
+  it, `sdb` say. Write to the whole device, never a partition such as `sdb1`:
+
+  ```bash
+  sudo dd if=proxmox-ve_9.2-1.iso of=/dev/sdb bs=4M conv=fsync status=progress
+  ```
 
 ## 3. The installer, on the machine's own screen
 
@@ -183,6 +227,24 @@ memory, some 1.6 GiB of 16, which §10 has already given to the guests. With
 
 After the reboot, the console shows the address to open,
 `https://192.168.0.10:8006/`. Nothing more is done at the machine.
+
+**Whether the firmware's settings took**, in the node's **Shell** once §4 is
+done. The card's settings matter only for the media VM, but they are cheapest
+to correct now, before any guest depends on the host:
+
+```bash
+ls /dev/kvm                             # present: SVM is on. Missing, every VM refuses to start
+dmesg | grep -i -e 'AMD-Vi' -e iommu    # lines from AMD-Vi: the IOMMU is on
+ls /sys/kernel/iommu_groups | wc -l     # above 0, for the same reason
+lspci -nn | grep -i -e vga -e audio     # the card's address, 01:00.0 and its audio 01:00.1, say
+for d in /sys/kernel/iommu_groups/*/devices/*; do
+  g="${d%/devices/*}"; printf 'group %s  %s\n' "${g##*/}" "$(lspci -s "${d##*/}")"
+done | sort -V                          # the card's functions alone in their group
+```
+
+A group that holds the card beside anything but its own functions cannot be
+passed through: move the card to the slot wired to the CPU (§2).
+`scripts/proxmox-host.sh --gpu` checks the same and refuses (§6).
 
 ## 4. First login, in the browser
 

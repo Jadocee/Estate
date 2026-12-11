@@ -125,6 +125,20 @@ are AGENTS.md's, and a decision is cited by its title in
 | The authentik step or `make smoke` says `require-mfa.yaml` sets the MFA stage to `skip` | The file itself was changed, so a login with no second factor would get through. `not_configured_action` is judged as well as compared, so the converge and `make smoke` fail such a file, and `make validate` fails it first. Put `configure` back |
 | Every forward-auth route and every OpenID sign-in fails. `gw-authentik-server` refuses connections on 9000 and restarts, its log ending in `Address family not supported by protocol (os error 97)`. `gw-authentik-worker` sits `Up (unhealthy)`, having applied no blueprint | An `AUTHENTIK_LISTEN__*` line was removed from `stacks/identity.yaml` and the host kernel has no IPv6: Authentik's own listeners are `[::]`, which bind nothing there. Put the three back on the server and the worker |
 
+## The Proxmox host
+
+| Symptom | Cause and fix |
+|---|---|
+| The installer's screen stays black or freezes, on the GTX 1070 Ti | Its graphics mode and the card disagree. Choose **Install Proxmox VE (Terminal UI)** at the boot menu, which asks the same questions in text. Or press `e` on the graphical entry, add `nomodeset` to the line that begins `linux` and press Ctrl-X |
+| `https://${PROXMOX_HOST}:8006` loads from no machine at all, before the firewall is on | The installer kept an address or gateway from DHCP, or the cable is in another port. At the host's screen, `ip -br addr show vmbr0` and `ip route` say which. Correct `/etc/network/interfaces`, then `ifreload -a`. Type `https://` and `:8006` in full |
+| The web UI stopped answering once the firewall was on | `local_network` or `management` is wrong. At the host's screen, `pve-firewall stop`, correct them, then `pve-firewall start` (docs/08-proxmox.md §8) |
+| A VM will not start: `KVM virtualisation configured, but not available` | SVM is off in the firmware, and `/dev/kvm` is missing. Turn SVM Mode on (docs/08-proxmox.md §2) |
+| `proxmox-host.sh --gpu` says the IOMMU is off | The firmware's IOMMU is at Auto, which some boards read as off, or off. Set it to Enabled, then check for `AMD-Vi` in `dmesg` (docs/08-proxmox.md §3) |
+| `proxmox-host.sh --gpu` says another device shares the card's IOMMU group | The slot is wired through the chipset, beside other devices. Proxmox passes a group whole, so that device would go to the VM too. Move the card to the top full-length slot, the CPU's |
+| **Updates > Refresh** fails with `401 Unauthorized` from `enterprise.proxmox.com` | The enterprise repositories are on without a subscription. `scripts/proxmox-host.sh` turns them off and Proxmox's no-subscription repository on (docs/08-proxmox.md §6) |
+| `ssh root@${PROXMOX_HOST}` refuses a password after `proxmox-host.sh` | By design: the estate's SSH policy takes keys alone. `ssh-copy-id` first, from the machine whose key it is, or add the key in the web UI's **Shell** |
+| The host's own screen goes dark as it boots | Expected once the media VM holds the GTX 1070 Ti, the host's only display (docs/08-proxmox.md §2). The web UI and SSH are its console. media/docs/01-proxmox.md §3 brings the screen back for one boot |
+
 ## The VMs and their apps' sign-in
 
 | Symptom | Cause and fix |
