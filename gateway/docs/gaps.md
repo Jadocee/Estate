@@ -213,7 +213,8 @@ through a relay that passed only named hosts (docs/records.md, under the whole
 install). On the Pi, the first install under Podman passed every step through
 `monitors` and stopped at `vpn`: its kernel has no legacy iptables, which
 wg-easy's seeded hooks ran. The hooks are now emptied and the firewall
-masquerades peers (docs/records.md, the Pi's install under Podman). Not run
+masquerades peers. With them emptied, `vpn` passed, and `firewall` reverted
+for want of an answer (docs/records.md, the Pi's install under Podman). Not run
 anywhere yet:
 
 - ACME's issuance and Unbound's recursion, and so the blocklists' downloads

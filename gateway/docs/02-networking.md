@@ -541,9 +541,9 @@ Another survives it that no check on the Pi can see: a `trusted_admin` that
 shuts out the next login, because the session applying it is established and
 outlives the reload. When the candidate's set differs from the loaded one (a
 first run, or a change to `TRUSTED_ADMIN_NARROW` or a range the set holds),
-the script says so before `Proceed?`, and within the same 120 seconds asks
-whether a fresh SSH login has succeeded: from `${LAN_SUBNET}`, or with the
-switch on from `${ADMIN_SUBNET}`. No WireGuard peer reaches sshd. Anything but
+the script says so before `Proceed?`. Within the same 120 seconds it prints
+the `ssh` command for a fresh login and asks whether that succeeded: from
+`${LAN_SUBNET}`, or with the switch on from `${ADMIN_SUBNET}`. No WireGuard peer reaches sshd. Anything but
 `y` reverts ([06-segments.md](06-segments.md) §2.1). A set it cannot compare, it
 says so and treats as changed.
 

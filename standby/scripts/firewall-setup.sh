@@ -76,6 +76,14 @@ mkdir -p "${BACKUP}/network"
 cp -a /etc/systemd/network/. "${BACKUP}/network/" 2>/dev/null || true
 NETWORKD_WAS_ENABLED=0
 systemctl is-enabled --quiet systemd-networkd 2>/dev/null && NETWORKD_WAS_ENABLED=1
+# Starting networkd starts its sockets too, and a netlink event on one starts
+# networkd again. disable --now stops the service alone, so the revert stops
+# the sockets this run started with it.
+networkd_sockets() {
+  systemctl list-units --type=socket --state=active --plain --no-legend 'systemd-networkd*.socket' \
+    2>/dev/null | awk '{print $1}' || true
+}
+NETWORKD_SOCKETS="$(networkd_sockets)"
 
 # Raspberry Pi OS runs NetworkManager. Left managing ${LAN_IF} beside networkd,
 # the two fight over its addresses, and NetworkManager's reapply deletes any
@@ -153,7 +161,12 @@ revert() {
   if [[ "${NETWORKD_WAS_ENABLED}" -eq 1 ]]; then
     systemctl restart systemd-networkd
   else
-    systemctl disable --now systemd-networkd
+    started=()
+    while IFS= read -r socket; do
+      [[ -n "${socket}" ]] && ! grep -qxF "${socket}" <<<"${NETWORKD_SOCKETS}" && started+=("${socket}")
+    done <<<"$(networkd_sockets)"
+    systemctl stop "${started[@]}" systemd-networkd.service
+    systemctl disable systemd-networkd
   fi
 
   rm -rf "${BACKUP}"

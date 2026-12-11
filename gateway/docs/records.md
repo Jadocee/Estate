@@ -11,8 +11,8 @@ Runs dated before 2026-11-27 used Docker, before the estate moved to Podman
 (`../docs/podman.md`). Later runs name their engine. A test host is a Debian 13
 machine under systemd with rootful Podman 5.4.2, and a box is the sandbox's
 (`../docs/sandbox.md`). On the Pi itself, only the first install has run
-whole, and the first under Podman stopped at the vpn step (docs/gaps.md, item
-46).
+whole, and the first under Podman has passed every step before the firewall
+step (docs/gaps.md, item 46).
 
 ## The install and the host
 
@@ -66,8 +66,18 @@ its blueprints in about eight more. The vpn step then stopped: "wg-easy answered
   holds each minute while the run lasts. With a grace of two minutes, a login
   renewed so still held after 210 seconds under sudo 1.9.15p5 and sudo-rs 0.2.2,
   and one left alone had lapsed under both.
-- Not run: the vpn step and the steps after it on the Pi, and a peer's traffic
-  through `gateway_nat` there.
+- With the hooks emptied by hand in wg-easy's database, as `wg-easy-config.sh`
+  now does, the vpn step passed on the Pi. The firewall step after it reverted
+  when its fresh-login question had no answer within 120 seconds. It had shown
+  no command to log in with, and it now prints the `ssh` line and says that the
+  120 seconds have started.
+- Found and fixed: that revert left `systemd-networkd.socket` running, and a
+  netlink event on it starts networkd again. Under systemd 257 in a Debian 13
+  container, the old revert left it so, and one address added to `lo` started
+  networkd. The revert now stops the sockets its run started, and after it the
+  same event started nothing. A socket already active before the run stays so.
+- Not run: the firewall step and the steps after it on the Pi, and a peer's
+  traffic through `gateway_nat` there.
 
 ### The whole install under Podman (2026-11-28)
 
