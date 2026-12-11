@@ -83,19 +83,73 @@ otherwise ([registry.md](registry.md)).
   that wrote it first, before the reviewed change merged, would be what every
   host ran.
 
+### The images made here are published, not built on each host (2026-11-06)
+
+CI builds each image made here once, from the reviewed files, and publishes it
+to the private registry above. A host pulls the image built from exactly its
+own inputs, and builds it only when the registry has none or the host holds no
+token ([registry.md](registry.md)).
+
+**Why.**
+
+- **Checked once, before any host.** Each patch's build asserts what it
+  changes and fails when upstream moves it. The Images workflow runs that on
+  every pull request into `main`, so a release that breaks a patch fails there,
+  not on a host halfway through `make update`.
+- **The same bytes on every host.** A reference names its inputs, and CI
+  writes each once. Every host with the same files runs the same image, and an
+  image a host ran before can be pulled again by its reference.
+- **One source at deploy time.** A build fetches from npm, GitHub, Debian's
+  archive and upstream's registry. A pull needs GHCR alone, so a host deploys
+  while any of those is down or slow.
+- **Less work on the hosts.** The Pi is the household's DNS, VPN and sign-in,
+  and a build there takes the CPU, memory and storage those need.
+  FlareSolverr's build upgrades Debian's packages over upstream's image and
+  Inbox Zero's rewrites every page it serves. A pull writes the layers alone.
+  CI builds the Pi's images for `linux/arm64` under QEMU.
+
+**Weighed and set aside:**
+
+- Each host building every image. Each would need every build's sources and
+  time, and a broken patch would show first on whichever host built it.
+- A public registry, Docker Hub's or GHCR's public packages. The images carry
+  the household's domain, and the set of them says what it runs (the section
+  above).
+- Sending every change upstream instead. Where a change fixes upstream's bug,
+  [upstream.md](upstream.md) names what would retire it. The rest are this
+  estate's own rules, such as no third-party fetch and no tunnel past the
+  gateway, which an upstream serving everyone has no reason to take.
+
+**Do not:**
+
+- Give a host a token that can write packages. A reference is written once,
+  so the first image pushed under it, checked or not, is what every host would
+  pull.
+- Drop a patch's assertion to make CI's build pass (the next section).
+
 ### Patched upstream images are kept (2026-11-06)
 
-Fourteen of the fifteen images made here change upstream's image. Nine serve a
+Thirteen of the fourteen images made here change upstream's image, and the
+fourteenth, the personal VM's household job, is this tree's own. Nine serve a
 file from the household's own origin that a page or job asked a third party
 for. The others run Valkey in Redis's place, Debian's current Chromium or Inbox
 Zero on a read-only root, leave out Aurral's tunnel program and limit guesses at
 its Subsonic API, or carry Traefik's CrowdSec plugin. Each change is small, and
 its build asserts what it changes ([upstream.md](upstream.md)).
 
-**Why.** Apps that need no patch were weighed against the two that need the
-most, changedetection.io and BentoPDF. Each patch is small, and its build
-fails when upstream moves what it changes, so a release cannot silently undo
-it.
+**Why.**
+
+- A page that asks a third party for a script, a font or an icon tells it the
+  household's address and when the app is in use. A script it serves runs
+  with the app's own session, so whoever controls that address controls the
+  page.
+- Some upstream images run what the estate refuses everywhere else: a
+  Chromium months behind its fixes loading indexers' pages, a tunnel from the
+  internet past the gateway, a start that fetches code from a plugin
+  catalogue, or a root that must stay writable.
+- Apps that need no patch were weighed against the two that need the most,
+  changedetection.io and BentoPDF. Each patch is small, and its build fails
+  when upstream moves what it changes, so a release cannot silently undo it.
 
 **Do not** drop a patch's assertion to make a build pass. The patch would
 then do nothing, unnoticed.
