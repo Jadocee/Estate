@@ -33,7 +33,9 @@
                                       here, or a host without the Podman its
                                       lib.sh runs, rootful or rootless
     tools/estate.py schedules         fail a timer a host's schedule.sh writes
-                                      whose OnCalendar= names no zone
+                                      whose OnCalendar= names no zone, and a
+                                      unit with tools/unit-sandbox.conf that
+                                      runs Podman
     tools/estate.py workflows         fail a workflow that pins an action or
                                       an image short of a commit or a
                                       digest, grants more than reading at
@@ -1113,6 +1115,61 @@ def cmd_schedules():
                "check reads has changed")
     elif len(problems) == before:
         print("OK    %d schedules the hosts' schedule.sh write, each naming its zone" % count)
+    sandboxed()
+
+
+# A unit that carries tools/unit-sandbox.conf runs no container, as Podman
+# needs the namespaces, devices and new privileges it takes away. Each unit a
+# schedule.sh writes with ${SANDBOX} is read for its Exec lines, and each
+# script one runs for a call to Podman. A script reached only through a
+# library it sources is not read.
+SANDBOX_CONF = "tools/unit-sandbox.conf"
+HEREDOC = re.compile(r"<<\s*'?(\w+)'?\n(.*?)\n\1\n", re.S)
+RUNS_PODMAN = re.compile(r"\bpodman\b|\bpm\b|stack\.sh|\$\{KUMAPUSH\}")
+
+
+def sandboxed():
+    before, units = len(problems), 0
+    conf = ROOT / SANDBOX_CONF
+    if not conf.is_file():
+        report("error", SANDBOX_CONF, 1, "missing: each host's schedule.sh reads it")
+        return
+    for n, line in enumerate(conf.read_text(encoding="utf-8").split("\n"), 1):
+        if line and not line.startswith("#") and not re.fullmatch(r"[A-Z][A-Za-z]+=\S.*", line):
+            report("error", SANDBOX_CONF, n, "%r is not a directive: schedule.sh writes every line but comments "
+                   "and blank ones into a unit" % line)
+    for d in DIRS:
+        rel = "%s/scripts/schedule.sh" % d
+        path = ROOT / rel
+        if not path.is_file():
+            continue
+        text = path.read_text(encoding="utf-8")
+        for m in HEREDOC.finditer(text):
+            if "${SANDBOX}" not in m.group(2):
+                continue
+            units += 1
+            line = text.count("\n", 0, m.start()) + 1
+            if "SANDBOX=" not in text[:m.start()]:
+                report("error", rel, line, "a unit names ${SANDBOX} before the script reads %s" % SANDBOX_CONF)
+            for exec_line in (x for x in m.group(2).split("\n") if x.startswith("Exec") or x == "${KUMAPUSH}"):
+                if RUNS_PODMAN.search(exec_line):
+                    report("error", rel, line, "a unit with the sandbox runs Podman in %s, which the sandbox "
+                           "stops: take ${SANDBOX} out of it" % exec_line)
+                    continue
+                cmd = exec_line.split("=", 1)[-1].lstrip("-").split()[0] if "=" in exec_line else ""
+                script = re.sub(r'^(\$\{tools\}|\$\(cd "\$\{ROOT\}/\.\." && pwd\)/tools)/', "tools/", cmd)
+                script = re.sub(r"^\$\{ROOT\}/", d + "/", script)
+                if script.startswith(("tools/", d + "/")) and (ROOT / script).is_file():
+                    code = [x for x in (ROOT / script).read_text(encoding="utf-8").split("\n")
+                            if not x.lstrip().startswith("#")]
+                    if any(RUNS_PODMAN.search(x) for x in code):
+                        report("error", rel, line, "a unit with the sandbox runs %s, and it calls Podman, which the "
+                               "sandbox stops: take ${SANDBOX} out of it" % script)
+    if not units:
+        report("error", SANDBOX_CONF, 1, "no schedule.sh writes ${SANDBOX} into a unit: the pattern this check "
+               "reads has changed")
+    elif len(problems) == before:
+        print("OK    %d units the hosts' schedule.sh write carry %s, and none runs Podman" % (units, SANDBOX_CONF))
 
 
 WORKFLOW_FORK_TRIGGERS = ("pull_request_target", "workflow_run")

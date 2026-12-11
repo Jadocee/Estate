@@ -22,6 +22,9 @@ umask 022
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 # shellcheck source=scripts/lib.sh
 source "${ROOT}/scripts/lib.sh"
+# The sandbox of each unit here that runs no container
+# (../tools/unit-sandbox.conf), its directives alone.
+SANDBOX="$(sed '/^#/d;/^$/d' "$(cd "${ROOT}/.." && pwd)/tools/unit-sandbox.conf")"
 
 require_root
 load_env "${ROOT}/.env"
@@ -122,6 +125,7 @@ ExecStart=${ROOT}/scripts/log-prune.sh ${ARCHIVE} ${LOG_RETENTION_DAYS}
 # timer shows as running, and no OnFailure= can fire. Deliberately no alert on
 # this one: a failed prune costs disk, slowly, and is visible in the archive.
 TimeoutStartSec=10min
+${SANDBOX}
 PRUNE
 
 cat >/etc/systemd/system/gateway-log-prune.timer <<TIMER
@@ -737,6 +741,7 @@ Type=oneshot
 WorkingDirectory=${ROOT}
 ExecStart=${ROOT}/scripts/alert.sh %i
 TimeoutStartSec=90s
+${SANDBOX}
 ALERT
   chmod 0644 /etc/systemd/system/gateway-alert@.service
 else

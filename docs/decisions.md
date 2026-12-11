@@ -647,6 +647,63 @@ and the tests' containers neither write nor read the settings.
 - Change the file without the Proxmox host's copy in `kernel_text`, or the
   copy without the file. `tools/estate.py check` fails until both agree.
 
+### The scheduled units that run no container are sandboxed (2026-12-11)
+
+Each scheduled unit that runs no container carries `tools/unit-sandbox.conf`
+in its `[Service]` section. Each host's `scripts/schedule.sh` reads the file
+and writes its directives in. Fourteen units carry it:
+
+- every host's alert handler, `<host>-alert@.service`
+- the Pi's log prune and the standby's heartbeat
+- the media, apps and personal VMs' off-box push and its read-back.
+
+The sandbox leaves each script its tree, its `.env`, `/var`, `/srv`, root's
+home and the network. It takes away:
+
+- `/usr`, `/boot` and `/etc` for writing, the host's `/tmp` and its devices
+- the kernel's settings, modules and log, the control groups, the clock and
+  the host name
+- new namespaces, real-time scheduling, set-user-ID programs, new privileges
+  and system calls outside systemd's `@system-service` set
+- every capability but `CAP_CHOWN`, `CAP_DAC_OVERRIDE`, `CAP_DAC_READ_SEARCH`,
+  `CAP_FOWNER` and `CAP_FSETID`.
+
+`tools/estate.py check` fails a unit with the sandbox that runs Podman, in an
+`Exec` line or in the script that line runs.
+
+**Why.**
+
+- These scripts run as root and talk to the network: a webhook, a heartbeat
+  check, an off-box remote. Without the sandbox, code run through `curl`,
+  `rclone` or what a remote answers would hold the whole machine. With it,
+  that code can still read and write files, but cannot load a module, change
+  a kernel setting, reach a device or gain a capability back.
+- `systemd-analyze security` scores each such unit 2.6 with the sandbox,
+  against 9.6 without it (gateway/docs/records.md).
+- One file holds the set, so the six hosts cannot drift apart.
+
+**Weighed and set aside:**
+
+- The same set on the units that run Podman: the backups, the drills, the
+  smoke tests, the resources check and the Pi's heartbeat. Podman needs new
+  namespaces, devices, new privileges and the host's `/tmp`, and the Pi's
+  units that report to Uptime Kuma run Podman after their script. A set they
+  could all take would hold back little.
+- `ProtectSystem=strict` with the paths each script writes. The paths differ
+  by host and by script, and a path missed fails only at night.
+- `ProtectHome`. rclone keeps its configuration in root's home and rewrites
+  it when a remote's token renews.
+- `MemoryDenyWriteExecute`. Not tried: the scripts start Python, whose
+  `ctypes` callbacks can need writable executable memory.
+
+**Do not:**
+
+- Add `${SANDBOX}` to a unit that runs Podman. `tools/estate.py check` fails
+  it, but not a call reached only through a library the script sources.
+- Add Podman to a script whose unit carries the sandbox. Take `${SANDBOX}`
+  out of that unit in the same change.
+- Widen the set for one unit. Leave that unit out instead, and say why here.
+
 ### Resources checked every five minutes on every host (2026-11-06)
 
 `tools/host-health.sh` runs from each host's `<host>-health.timer` and alerts

@@ -299,6 +299,33 @@ writes: 123 of 123 checks.
   `ssh-mldsa44-ed25519` host key.
 - Not run: Raspberry Pi OS, arm64 or a client older than OpenSSH 9.0.
 
+### The scheduled units' sandbox (2026-12-11)
+
+`tools/unit-sandbox.conf`, written by each host's `scripts/schedule.sh`, in
+the sandbox's boxes with systemd 257.
+
+- The apps VM's box, with an off-box remote from `tests/sandbox.sh offbox`
+  and a backup made by `make backup`: `apps-backup-push.service` encrypted
+  and pushed the archive, probed the remote and exited 0.
+  `apps-offbox-verify.service` read it back whole and exited 0.
+- `apps-alert@.service`, with `ALERT_URL` at a listener in the box: a unit
+  that failed was reported at once. The push's alert was held at its first
+  failure, sent at its second, and its two files under `/var/lib/apps-alert`
+  were cleared by the next good push.
+- The Pi's box: `gateway-log-prune.service` removed a day directory owned by
+  another account and left unreadable to the rest, and a stale directory,
+  and kept the day's. `gateway-alert@.service` reported a failed unit.
+- The standby's box: `standby-heartbeat.service` reported to
+  `HEARTBEAT_URL`, unhealthy as an isolated box is, and
+  `standby-alert@.service` reported a failed unit.
+- `systemd-analyze security`: 2.6 for each unit with the sandbox, 9.6 for
+  the apps VM's backup and resources check without it.
+- `tools/estate.py check` failed the sandbox added to the Pi's backup unit,
+  for `backup.sh` and for its Uptime Kuma push, and to the apps VM's
+  resources check, for `tools/host-health.sh`.
+- Not run: on a host, the media and personal VMs' push and read-back, and
+  Renovate's alert.
+
 ### The kernel's settings on every host (2026-12-11)
 
 `tools/host-baseline.sh` in a privileged Debian 13 container with systemd 257,

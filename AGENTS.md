@@ -46,6 +46,7 @@ holds for all of them.
 | `tools/host-baseline.sh` | sets the system under each stack: unattended-upgrades, sudo-rs, the kernel's settings in `tools/kernel-hardening.conf` and SSH. `--check` reports it, `--keys` prints the host keys | each `host-prep.sh`. Each `smoke.sh` reads it |
 | `tools/sudo-rs.sh` | puts sudo-rs in sudo's place, and the original back at any failure | `tools/host-baseline.sh` |
 | `tools/host-health.sh` | checks a host's disks, memory, PID limits and a Pi's temperature against `.env` | each `<host>-health.timer`, every five minutes |
+| `tools/unit-sandbox.conf` | the systemd sandbox of each scheduled unit that runs no container: no device, no kernel setting, no new privilege and five capabilities ([docs/decisions.md](docs/decisions.md)) | each `schedule.sh`, for the alert handlers, the Pi's log prune, the standby's heartbeat and the VMs' off-box push and read-back |
 | `tools/offbox-verify.sh` | reads the newest off-box copy back against what its push recorded | each `<host>-offbox-verify.timer`, twice a month |
 | `tools/progress.sh` | draws each `setup.sh`'s progress bar | every `setup.sh` |
 | `tools/sso-secret.py` | derives each OpenID client's secret from its VM's seed, so the gateway and the VM compute the same value. `gateway` makes the seeds, `vm` fills a VM's secrets | the gateway's `sso` step, and the media and personal VMs' env step |
@@ -63,7 +64,8 @@ holds for all of them.
   upstream release
 - every relative link, and the typography of pages, comments and messages
 - the copies kept in several directories, and the diagrams
-- the host packages' list and keys, and every timer's zone
+- the host packages' list and keys, every timer's zone, and no unit with
+  `tools/unit-sandbox.conf` running Podman
 - the workflows' grants, pins, triggers, scripts and checkouts
 
 **Each directory stands alone on its host.** Its scripts find their tree from
