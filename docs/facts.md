@@ -20,7 +20,7 @@ so it is never stale.
 | gateway | crowdsec | `docker.io/crowdsecurity/crowdsec` | `v1.8.3` | `sha256:37c8e8120838` | always | gateway/stacks/security.yaml:3 |
 | gateway | dashboard-socket-proxy | `ghcr.io/tecnativa/docker-socket-proxy` | `v0.5.0` | `sha256:1f5038b54f06` | always | gateway/stacks/observability.yaml:359 |
 | gateway | docker-socket-proxy | `ghcr.io/tecnativa/docker-socket-proxy` | `v0.5.0` | `sha256:1f5038b54f06` | always | gateway/stacks/core.yaml:72 |
-| gateway | dozzle | `docker.io/amir20/dozzle` | `v11.6.1` | `sha256:9acf3d1fbaa7` | always | gateway/stacks/observability.yaml:3 |
+| gateway | dozzle | `docker.io/amir20/dozzle` | `v11.6.2` | `sha256:eb26b30adc22` | always | gateway/stacks/observability.yaml:3 |
 | gateway | dozzle-socket-proxy | `ghcr.io/tecnativa/docker-socket-proxy` | `v0.5.0` | `sha256:1f5038b54f06` | always | gateway/stacks/observability.yaml:382 |
 | gateway | homepage | `docker.io/gethomepage/homepage` | `v2.9.1` | `sha256:62d91aa40aaa` | always | gateway/stacks/observability.yaml:260 |
 | gateway | security-txt | `docker.io/library/busybox` | `1.38.0-musl` | `sha256:80e38f9a1b39` | always | gateway/stacks/core.yaml:214 |
@@ -38,7 +38,7 @@ so it is never stale.
 | media | dispatcharr-cache | `docker.io/valkey/valkey` | `9.2.2-alpine` | `sha256:ae04a5023e8d` | iptv | media/stacks/vpn.yaml:598 |
 | media | dispatcharr-celery | `ghcr.io/dispatcharr/dispatcharr` | `0.34.1` | `sha256:3716ebb0aba1` | iptv | media/stacks/vpn.yaml:515 |
 | media | dispatcharr-db | `docker.io/library/postgres` | `19.0-alpine` | `sha256:5486f5ec5895` | iptv | media/stacks/vpn.yaml:547 |
-| media | dozzle-agent | `docker.io/amir20/dozzle` | `v11.6.1` | `sha256:9acf3d1fbaa7` | logs | media/stacks/logs.yaml:22 |
+| media | dozzle-agent | `docker.io/amir20/dozzle` | `v11.6.2` | `sha256:eb26b30adc22` | logs | media/stacks/logs.yaml:22 |
 | media | dozzle-socket-proxy | `ghcr.io/tecnativa/docker-socket-proxy` | `v0.5.0` | `sha256:1f5038b54f06` | logs | media/stacks/logs.yaml:97 |
 | media | gluetun | `ghcr.io/qdm12/gluetun` | `v3.41.3` | `sha256:fa19cc76b2af` | always | media/stacks/vpn.yaml:65 |
 | media | janitorr | `ghcr.io/schaka/janitorr` | `v1.8.0` | `sha256:96d4d3631509` | janitorr | media/stacks/automation.yaml:367 |

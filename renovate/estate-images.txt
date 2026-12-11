@@ -7,7 +7,7 @@
 #
 # platform reference used-by
 linux/amd64 docker.io/actualbudget/actual-server:26.12.0@sha256:8d54b6672b0f006b24280899baa16feb84f68b4e79b14040aaaed4227ebe3316 personal/actual
-linux/amd64 docker.io/amir20/dozzle:v11.6.1@sha256:9acf3d1fbaa75807432d9c88a66f237b276e587cf02d6b0bcb7cfa8df569f56d media/dozzle-agent
+linux/amd64 docker.io/amir20/dozzle:v11.6.2@sha256:eb26b30adc2284e7b1a0ba2aeda78b1665c5271942c4b00c9d68e5a313ea4ac9 media/dozzle-agent
 linux/amd64 docker.io/aquasec/trivy:0.77.0@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36 renovate/trivy
 linux/amd64 docker.io/bellamy/wallos:6.0.1@sha256:af83c14e0c39f7c71b7ebdb409d387d817f901a1de76f69bc9df59aefe611f56 personal/wallos's build
 linux/amd64 docker.io/bentopdfteam/bentopdf-simple:2.8.12@sha256:f96da8c4a347880b891d66aa2ebfa6b63f76277dafcfcdfa40c8e6b92c59ef44 apps/bentopdf's build
@@ -59,7 +59,7 @@ linux/amd64 ghcr.io/slskd/slskd:0.26.2@sha256:d0963a3e5b16facd295bf4f2156dad0182
 linux/amd64 ghcr.io/tecnativa/docker-socket-proxy:v0.5.0@sha256:1f5038b54f06c3e18422902cf00ba21803d1c97805aae032e5e6673d532d3459 media/dozzle-socket-proxy
 linux/amd64 ghcr.io/unpackerr/unpackerr:1.1.0@sha256:36c5d4a0ecb691ad2ac61f2c40741c7b906fa0a26f83786ef79819c076d5472c media/unpackerr
 linux/arm64 docker.io/adguard/adguardhome:v1.0.2@sha256:bf07bd1fcdc47c4b5878897442d77ff8ed103de9cbe65c6b1d868829bf86d152 gateway/adguardhome, standby/adguardhome
-linux/arm64 docker.io/amir20/dozzle:v11.6.1@sha256:9acf3d1fbaa75807432d9c88a66f237b276e587cf02d6b0bcb7cfa8df569f56d gateway/dozzle
+linux/arm64 docker.io/amir20/dozzle:v11.6.2@sha256:eb26b30adc2284e7b1a0ba2aeda78b1665c5271942c4b00c9d68e5a313ea4ac9 gateway/dozzle
 linux/arm64 docker.io/crowdsecurity/crowdsec:v1.8.3@sha256:37c8e8120838a18e1e27e1cd175764018143121972f3934ae801129fcc3c3c42 gateway/crowdsec
 linux/arm64 docker.io/favonia/cloudflare-ddns:1.18.0@sha256:345b41895a8846d74c62d30bd27e61101a754f8ab8da10c68115823883803afb gateway/cloudflare-ddns
 linux/arm64 docker.io/gethomepage/homepage:v2.9.1@sha256:62d91aa40aaa6ce04facb0d378d683f0b1e1b55c5d529153ecf589d87e5fd35e gateway/homepage

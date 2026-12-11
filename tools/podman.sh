@@ -514,10 +514,10 @@ stack_route_metric() {
 # Its gateway is the subnet's first address, always. Podman picks that for a
 # network that is not internal and gives an internal one none unless told,
 # and its Docker API then reports that gateway as the string <nil>. Traefik
-# v3.8.2 and Dozzle v11.6.1, its agent too, read that API with Docker's Go
+# v3.8.2 and Dozzle v11.6.2, its agent too, read that API with Docker's Go
 # client, which parses every gateway as an address: one <nil> and each lists
 # no container at all, so Traefik builds no route from a label and Dozzle
-# stops at start (observed at v11.5.0, and v11.6.1 keeps its moby client,
+# stops at start (observed at v11.5.0, and v11.6.2 keeps its moby client,
 # v0.6.3). Docker gave every network a gateway.
 stack_network_drift() {
   local name="$1" subnet="$2" range="$3" internal="$4" bridge="$5" dns="$6" metric="${7:-}"

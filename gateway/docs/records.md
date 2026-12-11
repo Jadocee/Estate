@@ -1449,24 +1449,32 @@ its entrypoint. The box held Authentik as setup made it from empty: 241 tables,
 Not run: the Pi, a memory limit under cgroup v2, which this machine's cgroups
 do not give a container, or a database larger than the box's.
 
-### Dozzle v11.6.1 (2026-12-06)
+### Dozzle v11.6.2 (2026-12-11)
 
-The hub on this stack's networks with the mounted `dozzle.yml`, and the agent on
-the media VM's definition with the pair, each behind its own socket proxy,
-beside v11.6.0, under Podman 4.9.3 in a test container.
+The hub with this stack's settings and the mounted `dozzle.yml`, and the agent
+with the media VM's, each behind its own socket proxy and sharing a test pair,
+beside v11.6.1, under Podman 4.9.3 in a test container. The two shared one
+engine, so the test agent alone was given `DOZZLE_HOST_ID`: without it the hub
+dropped the agent as a duplicate of its own host. Podman hands a container the
+test host's proxy variables unless told not to, and the hub then dialled the
+agent through them, so each ran with `--http-proxy=false`.
 
 - Both releases were healthy, the agent connected and each host was listed with
-  nine containers. A container writing a line a second was read through each
-  host, and each of the hub's write routes for a container (restart, prune, exec
-  and attach) answered 404.
+  the five test containers. A container writing a line a second was read
+  through each host, and each of the hub's write routes for a container
+  (restart, prune, exec and attach) answered 404.
 - The setup window stayed shut: `GET /api/setup` answered 200, and every setup
-  route refused a JSON write with 403 and a form with 415.
+  route refused a JSON write with 403. A form was refused with 415 where the
+  route asks for JSON and with 403 elsewhere. Every answer and setting matched
+  v11.6.1's.
 - Each socket proxy served the ping, version, info, the container list and a
-  container's inspect and logs, and refused the disk usage call with 403.
-  Neither log held a warning or an error.
-- New at v11.6.1: the page's settings add `enableCleanup`, false, and
-  `shellHostAllowed`, the shell's guard against DNS rebinding where no login is
-  asked. It read true for a request by address, and the shell stays off.
+  container's inspect and logs, and refused the disk usage call, the image list
+  and a restart with 403. Neither log held a warning or an error.
+- New at v11.6.2: `action_filters` in the users file, which confine where a
+  user's actions apply. The `none` provider reads no users file and gives every
+  caller every role, and actions stay off here. Of the files the estate cites,
+  only `cloud_chat.go` and `setup.go` changed, and neither in the part cited.
+- Its tag was taken before the three days the estate waits for a release.
 - Kept from v11.6.0's run on 2026-12-02: a removed container dropped from the
   lists, and without the mounted `dozzle.yml` the setup window opened, so the
   mount is what keeps it shut.
