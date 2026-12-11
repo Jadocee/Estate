@@ -1665,7 +1665,9 @@ as Debian 13 ships them.
 
 ### The estate audited (2026-12-06)
 
-The audit is `../docs/estate-audit-2026-12-06.md`. What ran for it:
+An audit of the whole estate. Its page was removed once each finding was fixed
+or held as a gap: the gateway's 44 and 52, the media VM's 55 and the personal
+VM's 49. What ran for it:
 
 - The containers, from each directory's model: 76 services, none privileged,
   each with `no-new-privileges` and a PID limit, 73 pinned by digest or built

@@ -191,9 +191,9 @@ firewall of its own is out of reach both ways.
 Bookshelf softcover-v0.4.21.182 runs on Alpine 3.21, which Trivy reports
 out of support, with curl, libxml2, libxslt and ImageSharp behind. Janitorr
 v1.8.0's Tomcat 10.1.44 and Spring 6.2.10 carry flaws of authentication
-bypass and code execution. Each is the newest release of its app (the
-estate's docs/estate-audit-2026-12-06.md, finding 6). Bookshelf sits behind
-`chain-admin`. Janitorr publishes no port and has no route, so only the
+bypass and code execution, read by Trivy 0.76.2 on 2026-12-06 (the
+gateway's docs/records.md, the estate audited). Each is the newest release
+of its app. Bookshelf sits behind `chain-admin`. Janitorr publishes no port and has no route, so only the
 containers on its networks reach it. Each closes with a release on current
 packages, which Renovate moves in.
 

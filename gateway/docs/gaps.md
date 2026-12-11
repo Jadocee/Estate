@@ -174,7 +174,7 @@ like every other port.
 - **Twelve of the Pi's 17 images lack fixes upstream has not built.** Trivy
   found them on 2026-12-06, each pin its tag's newest build of the newest
   release, Uptime Kuma's and CrowdSec's among them. None lies on a path from
-  outside (../docs/estate-audit-2026-12-06.md, finding 6). Renovate moves each
+  outside (docs/records.md, the estate audited). Renovate moves each
   fix in as upstream builds it, and the Renovate VM's weekly scan reports each
   fixable finding that appears after its first (renovate/docs/decisions.md,
   "The estate's images are scanned here weekly").
@@ -267,11 +267,16 @@ check that must pass, and let the repository's administrators past them always.
 A token acts for the account that made it, so `RENOVATE_TOKEN`, made by an
 administrator, could push to `dev` past its rules, or open a pull request and
 merge it, which needs no approval (read from the rulesets, not tried). No host
-takes `dev` but at a person's `git pull`, which is what holds. The settings are
-GitHub's, not a file here. ../docs/estate-audit-2026-12-06.md, finding 5, weighs
-naming CI's jobs as checks `main` requires and running Renovate as an account of
-its own. ../docs/operator-checklist.md, On GitHub, gives the steps for the
-first.
+takes `dev` but at a person's `git pull`, which is what holds. Two settings on
+GitHub narrow it:
+
+- **Name CI's jobs as checks `main` requires.** A release that fails them
+  waits, though an administrator's token can still overrule it. It is cheap,
+  and ../docs/operator-checklist.md, On GitHub, gives the steps.
+- **Run Renovate as an account of its own**, a collaborator with the Write
+  role, with one approval required on `dev` and `main`. Its token could then
+  push its own branches and open pull requests, and merge nothing. It costs an
+  account to keep, and an approval on every merge.
 
 ### 53. The check of the sources `wg0` takes has run on stand-ins alone
 
