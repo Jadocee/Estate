@@ -252,7 +252,7 @@ reads it with `--check`. It sets:
   firmware
 - a reboot at `HOST_REBOOT_TIME`: 01:30 on the Zero and the VMs, the
   operator's choice on the Pi
-- the SSH policy and sudo-rs, each a section below
+- the SSH policy, sudo-rs and the kernel's settings, each a section below
 
 **Why.** The containers were pinned and read release by release, while the
 systems under them were patched when someone remembered. On 2026-11-05 an
@@ -531,6 +531,76 @@ security suite.
   step has run.
 - Make ML-DSA-44 the only host key. Clients before OpenSSH 10.6 know Ed25519
   alone.
+
+### The kernel hardened on every host (2026-12-11)
+
+Every host's kernel takes the settings in `tools/kernel-hardening.conf`. The
+baseline writes the file as `/etc/sysctl.d/60-selfhost-hardening.conf` and
+applies it with `systemd-sysctl`, the program that applies it at every boot.
+The Proxmox host's script carries a copy, which `tools/estate.py check` holds
+equal to the file. The settings:
+
+- Kernel addresses hidden from every account, root's included, and the
+  kernel's log from accounts without `CAP_SYSLOG`.
+- ptrace of a process's own descendants alone (Yama's scope 1).
+- No BPF without `CAP_BPF` until the next boot, its compiler hardened for
+  every caller, and no perf events without `CAP_PERFMON`.
+- No kexec until the next boot.
+- No line discipline loaded, no userfaultfd and no keystroke pushed into
+  another terminal (TIOCSTI) for an account without the capability.
+- No core dump of a setuid program. Links, FIFOs and files in shared sticky
+  directories followed or opened by their owners alone.
+- No ICMP redirect taken or sent on any interface, SYN cookies, and RFC 1337's
+  guard on sockets in TIME-WAIT.
+
+`make smoke` reads each value back where the kernel keeps it. It fails one
+that differs and notes one the kernel lacks, as Raspberry Pi's build of the
+kernel may. A container shares its machine's kernel, so the sandbox's boxes
+and the tests' containers neither write nor read the settings.
+
+**Why.**
+
+- Each setting closes a step that code running as an unprivileged account
+  takes towards root: a kernel address that defeats the kernel's own
+  randomisation, a BPF or userfaultfd primitive for an exploit, a ptrace of a
+  neighbouring process, or a file planted in `/tmp`. Every service here runs as
+  an unprivileged account in a container, so that is the account a compromised
+  service holds.
+- kexec would let root replace the running kernel without a boot, and with it
+  everything the boot verified.
+- A redirect from the LAN can steer a host's traffic through another device.
+  No host needs one: the Pi forwards into the DMZ and out of `wg0` through
+  interfaces other than the one a packet arrived on.
+- Debian's defaults leave several of these open: kernel addresses shown to
+  root, Yama's scope 0, redirects accepted and `protected_fifos` and
+  `protected_regular` at 1.
+- The values are the Kernel Self Protection Project's recommended settings
+  (`https://kspp.github.io/Recommended_Settings`, read on 2026-12-11), less
+  those set aside below.
+
+**Weighed and set aside:**
+
+- KSPP's `user.max_user_namespaces` 0. Rootless Podman on the apps, personal
+  and Renovate VMs runs in user namespaces.
+- KSPP's Yama scope 3, which blocks every attach. Scope 1 already keeps a
+  compromised service from its neighbours' processes, and KSPP names it for a
+  host that needs ptrace.
+- KSPP's `kernel.modules_disabled` 1. WireGuard, nftables and Podman's
+  networks load modules after boot.
+- KSPP's `kernel.warn_limit` and `kernel.oops_limit` 1. A driver's warning
+  would reboot the Pi, and with it the household's DNS and VPN.
+- Strict reverse-path filtering. The Pi's firewall already drops a source that
+  does not belong to the interface it arrived on, for `wg0` and the DMZ alike.
+
+**Do not:**
+
+- Change a value in `/etc/sysctl.d` by hand. The next host step writes the
+  file again, and `make smoke` fails until it does.
+- Write or apply the settings from a container, the sandbox's boxes
+  included. A privileged container's kernel is its machine's, and the BPF and
+  kexec settings hold there until that machine's next boot.
+- Change the file without the Proxmox host's copy in `kernel_text`, or the
+  copy without the file. `tools/estate.py check` fails until both agree.
 
 ### Resources checked every five minutes on every host (2026-11-06)
 

@@ -172,6 +172,8 @@ out="$(apply -- --check)"; rc=$?
 expect "--check: exit 0" test "${rc}" -eq 0
 expect "... no FAIL" lacks "${out}" "FAIL"
 expect "... OpenSSH at its floor" has "${out}" "at or above 1:10.6p2-1~bpo13+1"
+expect "... the kernel left to the machine, as this is a container" has "${out}" "NOTE  this host is a container, whose kernel is its machine's"
+expect "... and no kernel settings written" test ! -e /etc/sysctl.d/60-selfhost-hardening.conf
 floor="$(awk '$1 == "backports" && $2 == "openssh-server" {sub(/^>=/, "", $3); print $3}' /tree/tools/host-packages.txt)"
 expect "the script's floor is tools/host-packages.txt's" grep -qxF "SSH_FLOOR=\"${floor}\"" "${S}"
 

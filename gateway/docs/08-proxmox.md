@@ -316,7 +316,12 @@ compares alone, exiting 1 on any difference. It:
    `ssh root@`. It writes the policy only while root's `authorized_keys`
    holds a key the policy takes, and takes it back if `sshd -t` refuses it.
    Forwarding is left as Debian has it and no group is named.
-6. With `--gpu <address>`, the card's address as `lspci` prints it (`01:00`
+6. Writes the estate's kernel settings, `../tools/kernel-hardening.conf`, as
+   `/etc/sysctl.d/60-selfhost-hardening.conf` and applies them at once, as
+   every other host's baseline does
+   ([03-security.md](03-security.md#the-kernel-on-every-host)). QEMU runs as
+   root, so none of them stands in a guest's way.
+7. With `--gpu <address>`, the card's address as `lspci` prints it (`01:00`
    for all of its functions), hands the media VM's card to `vfio-pci` from
    the next boot: its IDs ahead of each host driver, vfio's modules and
    `iommu=pt` on the kernel's command line, with
@@ -625,6 +630,8 @@ sshd -T | grep -E '^(passwordauthentication|kbdinteractiveauthentication|permitr
                                      # then ML-KEM and sntrup761 alone, and AES-GCM alone
 systemctl is-enabled apt-daily-upgrade.timer   # enabled
 grep '^notify:' /etc/pve/datacenter.cfg        # notify: package-updates=always
+sysctl kernel.kptr_restrict kernel.yama.ptrace_scope kernel.kexec_load_disabled
+                                     # 2, 1 and 1: the estate's kernel settings in force
 ```
 
 From the admin machine:

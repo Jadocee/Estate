@@ -30,6 +30,10 @@
 # - The estate's SSH policy, with root's logins by key alone, written only
 #   while root's authorized_keys holds a key it takes, and taken back if
 #   sshd -t refuses it.
+# - The estate's kernel settings, tools/kernel-hardening.conf, as
+#   /etc/sysctl.d/60-selfhost-hardening.conf, applied at once by
+#   systemd-sysctl, which applies the file at every boot. A setting the
+#   kernel lacks is passed over, and --check notes it.
 # - With --gpu <address>, the card at that PCI address, as lspci prints it,
 #   handed to vfio-pci at every boot from the next, for the media VM to take
 #   whole: its functions' IDs to vfio-pci ahead of each host driver,
@@ -76,6 +80,8 @@ ED_KEY=/etc/ssh/ssh_host_ed25519_key
 RSA_KEY=/etc/ssh/ssh_host_rsa_key
 RSA_MIN=3072
 KEX=mlkem768x25519-sha256,sntrup761x25519-sha512,sntrup761x25519-sha512@openssh.com
+KERNEL_CONF=/etc/sysctl.d/60-selfhost-hardening.conf
+SYSCTL_APPLY=/usr/lib/systemd/systemd-sysctl
 DCCFG=/etc/pve/datacenter.cfg
 NOTIFY_CFG=/etc/pve/notifications.cfg
 NOTIFY_PRIV=/etc/pve/priv/notifications.cfg
@@ -151,6 +157,110 @@ Unattended-Upgrade::Origins-Pattern {
         "origin=Debian Backports,codename=${distro_codename}-backports,label=Debian Backports";
 };
 EOF
+}
+
+# Whether this runs in a container, as the sandbox's boxes and the tests do.
+# A container shares its machine's kernel, and no host of the estate is one,
+# so there the kernel's settings are the machine's, and left to it.
+in_container() {
+  if command -v systemd-detect-virt >/dev/null 2>&1; then
+    systemd-detect-virt --container --quiet
+  else
+    [[ -e /run/.containerenv || -e /.dockerenv ]]
+  fi
+}
+
+# tools/kernel-hardening.conf, which every other host installs from its
+# checkout. tools/estate.py check holds this copy equal to it.
+kernel_text() {
+  cat <<'KERNEL'
+# The estate's kernel settings, alike on every host: the Pi, the standby, each
+# VM and the Proxmox host. tools/host-baseline.sh installs this file as
+# /etc/sysctl.d/60-selfhost-hardening.conf at each host step, applies it and
+# reads it back with --check. gateway/scripts/proxmox-host.sh carries a copy,
+# which tools/estate.py check holds equal to this one. The leading '-' lets
+# systemd-sysctl pass over a setting the running kernel lacks, and --check
+# names each one passed over. Why each is set, and what not to undo, is in
+# docs/decisions.md, "The kernel is hardened on every host".
+
+# Kernel addresses hidden from every account, root's included, and the
+# kernel's log from accounts without CAP_SYSLOG.
+-kernel.kptr_restrict = 2
+-kernel.dmesg_restrict = 1
+
+# ptrace of a process's own descendants alone (Yama).
+-kernel.yama.ptrace_scope = 1
+
+# No BPF without CAP_BPF, until the next boot. Its compiler hardened for
+# every caller, and no perf events without CAP_PERFMON.
+-kernel.unprivileged_bpf_disabled = 1
+-net.core.bpf_jit_harden = 2
+-kernel.perf_event_paranoid = 3
+
+# No other kernel loaded over the running one, until the next boot.
+-kernel.kexec_load_disabled = 1
+
+# No line discipline or userfaultfd for an account without the capability,
+# and no keystroke pushed into another's terminal (TIOCSTI).
+-dev.tty.ldisc_autoload = 0
+-vm.unprivileged_userfaultfd = 0
+-dev.tty.legacy_tiocsti = 0
+
+# No core dump of a setuid program. Links, FIFOs and files in shared sticky
+# directories followed or opened only by their owners.
+-fs.suid_dumpable = 0
+-fs.protected_symlinks = 1
+-fs.protected_hardlinks = 1
+-fs.protected_fifos = 2
+-fs.protected_regular = 2
+
+# Every address randomised.
+-kernel.randomize_va_space = 2
+
+# No ICMP redirect taken or sent on any interface, a container's included.
+# The Pi forwards into the DMZ and out of wg0 through interfaces other than
+# the one a packet arrived on, so no host here has a redirect to send.
+-net.ipv4.conf.*.accept_redirects = 0
+-net.ipv4.conf.*.secure_redirects = 0
+-net.ipv4.conf.*.send_redirects = 0
+-net.ipv6.conf.*.accept_redirects = 0
+
+# SYN cookies under a flood, and no TIME-WAIT socket ended by a stray RST.
+-net.ipv4.tcp_syncookies = 1
+-net.ipv4.tcp_rfc1337 = 1
+KERNEL
+}
+
+# A line of "path value" for each file under /proc/sys a setting names, or
+# "missing key" for one this kernel lacks, as tools/host-baseline.sh reads it.
+kernel_wanted() {
+  local key value path found
+  while IFS='=' read -r key value; do
+    key="${key//[[:space:]]/}"
+    key="${key#-}"
+    [[ -n "${key}" && "${key}" != \#* ]] || continue
+    value="${value//[[:space:]]/}"
+    found=0
+    for path in /proc/sys/${key//.//}; do
+      [[ -e "${path}" ]] || continue
+      found=1
+      printf '%s %s\n' "${path}" "${value}"
+    done
+    (( found )) || printf 'missing %s\n' "${key}"
+  done < <(kernel_text)
+}
+
+# Each setting the kernel holds otherwise, as "name value, not wanted".
+kernel_differs() {
+  local path want have
+  while read -r path want; do
+    [[ "${path}" != missing ]] || continue
+    read -r have <"${path}" 2>/dev/null || have=unreadable
+    have="${have//[[:space:]]/}"
+    [[ "${have}" == "${want}" ]] && continue
+    path="${path#/proc/sys/}"
+    printf '%s %s, not %s\n' "${path//\//.}" "${have}" "${want}"
+  done < <(kernel_wanted)
 }
 
 pq_host_key() { ssh -Q HostKeyAlgorithms 2>/dev/null | grep -qx "${PQ_ALG}"; }
@@ -524,6 +634,24 @@ if [[ "${mode}" == check ]]; then
     bad "sshd -T does not say permitrootlogin prohibit-password"
   if (( $(root_keys) == 0 )); then bad "root's ${AUTH_KEYS} holds no key the policy takes, so nobody can log in over SSH"; fi
   (( failed == 0 )) && ok "SSH holds the estate's policy (sshd -T)"
+  if in_container; then
+    note "this host is a container, whose kernel is its machine's, so the estate's kernel settings are neither written nor read here"
+  else
+    if same "${KERNEL_CONF}" "$(kernel_text)"; then ok "${KERNEL_CONF} holds the estate's kernel settings"
+    else bad "${KERNEL_CONF} is not the estate's kernel settings, so a boot does not apply them: this script without --check writes it"; fi
+    differ="$(kernel_differs)"
+    if [[ -z "${differ}" ]]; then
+      ok "the kernel holds the estate's settings: its addresses and log hidden, ptrace, BPF, perf, kexec and userfaultfd held to root, no keystroke pushed into a terminal, shared directories protected and no ICMP redirect taken or sent"
+    else
+      n="$(wc -l <<<"${differ}")"
+      found="$(head -n 3 <<<"${differ}" | paste -sd'|' | sed 's/|/, then /g')"
+      (( n > 3 )) && found+=", and $((n - 3)) more"
+      bad "the kernel differs from the estate's settings: ${found}. This script without --check applies them"
+    fi
+    while read -r _ key; do
+      note "this kernel has no ${key}, so it goes without that setting"
+    done < <(kernel_wanted | grep '^missing ')
+  fi
   if dc_notify; then ok "the daily update job tells of pending updates (${DCCFG}: package-updates=always)"
   else bad "${DCCFG} does not say package-updates=always, so a host without a subscription is told of no update"; fi
   if [[ -n "${alert_base}" ]]; then
@@ -580,6 +708,15 @@ if ! nosub_on; then put_file "${NOSUB}" "$(nosub_text)" && changed=1; fi
 put_file "${BP_SOURCE}" "$(backports_text)" && changed=1
 put_file "${BP_PIN}" "$(pin_text)" && changed=1
 put_file "${UUCONF}" "$(uu_text)" && changed=1
+if in_container; then
+  echo "This host is a container, whose kernel is its machine's, so the estate's kernel settings are left to the machine."
+else
+  put_file "${KERNEL_CONF}" "$(kernel_text)" && changed=1
+  [[ -x "${SYSCTL_APPLY}" ]] && "${SYSCTL_APPLY}" "${KERNEL_CONF}"
+  refused="$(kernel_differs | wc -l)"
+  (( refused == 0 )) ||
+    echo "The kernel holds ${refused} of the estate's settings otherwise: --check names them, and ${SYSCTL_APPLY} ${KERNEL_CONF} says why." >&2
+fi
 if ! dc_notify; then
   put_pve "${DCCFG}" "$(dc_text)"
   echo "The daily update job now tells of pending updates, as it does by default only with a subscription."

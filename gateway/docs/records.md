@@ -299,6 +299,34 @@ writes: 123 of 123 checks.
   `ssh-mldsa44-ed25519` host key.
 - Not run: Raspberry Pi OS, arm64 or a client older than OpenSSH 9.0.
 
+### The kernel's settings on every host (2026-12-11)
+
+`tools/host-baseline.sh` in a privileged Debian 13 container with systemd 257,
+on the build machine's kernel, 6.18, which lacks Yama, kexec and IPv6.
+
+- As a container, the apply wrote nothing and said the kernel was left to the
+  machine, and `--check` noted the same.
+- With `systemd-detect-virt` answering that it was no container, in a network
+  namespace of its own: the apply wrote
+  `/etc/sysctl.d/60-selfhost-hardening.conf`, `systemd-sysctl` applied it and
+  the run said the settings were in force. `--check` passed 18 of the 22,
+  noting the four the kernel lacked there, `net.core.bpf_jit_harden` among them
+  outside the machine's first network namespace.
+- Two values set back by hand, `kernel.kptr_restrict` 1 and
+  `fs.protected_regular` 1, failed `--check` by name. A comment added to the
+  file failed it too. The next apply put both right, and `--check` passed.
+- `systemd-sysctl` passed over a setting the kernel lacked, silently with the
+  leading `-` and with a line of its own without it, and applied the interface
+  patterns to `all`, `default` and every interface. procps's `sysctl -p` 4.0.4
+  refused a missing setting despite the `-`, which is why the scripts apply
+  the file with `systemd-sysctl`.
+- `tests/sudo-rs.sh`, which runs the apply and `--check` in its container:
+  81 of 81. The apply left the container's kernel alone and said so.
+- `tools/estate.py check` failed a line added to the file alone, naming
+  `kernel_text` in `scripts/proxmox-host.sh`.
+- Not run: on the Pi, the standby or a VM. Raspberry Pi's kernel may lack
+  some settings, which `--check` then notes rather than fails.
+
 ### age built from source (2026-12-07)
 
 `tests/age.sh` built age and age-keygen with `tools/go/Containerfile` at the
@@ -696,12 +724,12 @@ schedule pausing it early on Sundays.
 - Not run: against a Samsung television, on the Pi or with the lists from their
   own hosts.
 
-### The Proxmox host's script (2026-12-10)
+### The Proxmox host's script (2026-12-11)
 
 `tests/proxmox-host.sh` ran `scripts/proxmox-host.sh` in a Debian 13 container
 dressed as a fresh Proxmox VE 9 host, its enterprise repositories on, trixie's
-OpenSSH running and root's `authorized_keys` a link into `/etc/pve`: 108 of
-108.
+OpenSSH running and root's `authorized_keys` a link into `/etc/pve`: 110 of
+110.
 
 - With no key for root it exited 1, naming `ssh-copy-id`, and wrote no policy.
   It had turned the enterprise repositories off, in deb822 files and a `.list`,
@@ -742,6 +770,12 @@ OpenSSH running and root's `authorized_keys` a link into `/etc/pve`: 108 of
   card after a later boot and the framebuffer's option lost. On a host
   booted by `proxmox-boot-tool`, the options went to `/etc/kernel/cmdline`,
   refreshed by it, with no GRUB file.
+- In the container, the kernel's settings were neither written nor read, and
+  `--check` noted it. Outside the test, its kernel code ran in a privileged
+  Debian 13 container with systemd 257 and its own network namespace, the
+  container check stood aside: it wrote `/etc/sysctl.d/60-selfhost-hardening.conf`
+  equal to `tools/kernel-hardening.conf`, `systemd-sysctl` applied it and
+  `--check`'s lines passed, noting the settings the machine's kernel lacked.
 - Not run: on a Proxmox host. `pveversion` was a stand-in, `/etc/pve` an
   ordinary directory and `pvesh` absent, so no test notification was sent.
   No card was bound to `vfio-pci` by a real boot.

@@ -739,6 +739,11 @@ def code_typography():
 # script of every Postgres, in each directory that runs one.
 PARITY = [("scripts/proxmox-firewall.sh", ("apps", "media", "personal")),
           ("config/static/postgres/start.sh", ("gateway", "media", "personal"))]
+# The kernel's settings: every host but the Proxmox host installs the file
+# from its checkout, and the Proxmox host's script, which travels over SSH
+# alone, carries it in its kernel_text.
+KERNEL_FILE = "tools/kernel-hardening.conf"
+KERNEL_COPY = "gateway/scripts/proxmox-host.sh"
 
 
 def cmd_parity():
@@ -756,9 +761,20 @@ def cmd_parity():
             found += 1
             report("error", "%s/%s" % (apart[0], rel), 1, "differs from %s/%s, and the copies are one file: "
                    "make the same change in each" % (dirs[0], rel))
+    want = (ROOT / KERNEL_FILE).read_text(encoding="utf-8")
+    script = (ROOT / KERNEL_COPY).read_text(encoding="utf-8")
+    m = re.search(r"^kernel_text\(\) \{\n  cat <<'KERNEL'\n(.*?)^KERNEL\n\}$", script, re.M | re.S)
+    if not m:
+        found += 1
+        report("error", KERNEL_COPY, 1, "holds no kernel_text, the copy of %s it installs on the Proxmox host"
+               % KERNEL_FILE)
+    elif m.group(1) != want:
+        found += 1
+        report("error", KERNEL_COPY, script.count("\n", 0, m.start()) + 1, "kernel_text differs from %s, "
+               "and the two are one file: make the same change in each" % KERNEL_FILE)
     if not found:
-        print("OK    %d %s kept in several directories, every copy alike"
-              % (len(PARITY), "file" if len(PARITY) == 1 else "files"))
+        print("OK    %d files kept in several directories, every copy alike, and %s's copy of %s"
+              % (len(PARITY), KERNEL_COPY, KERNEL_FILE))
 
 # Every Postgres starts through its directory's copy of start.sh, which
 # refuses an empty cluster beside an older major's and sizes the server to its
