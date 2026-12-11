@@ -307,6 +307,18 @@ systemctl restart systemd-timesyncd 2>/dev/null || true
 modprobe wireguard || true
 echo wireguard >/etc/modules-load.d/wireguard.conf
 
+# wg-easy's hooks write to the legacy iptables tables, and nothing inside its
+# container can load them: it has neither SYS_MODULE nor /lib/modules. Without
+# them its wg-quick up fails at the nat table and wg-easy exits at every start,
+# so the host loads them and pins them, as it does wireguard. The pin is
+# written only once they load, so a kernel without them fails no unit at boot.
+WG_EASY_MODULES=(ip_tables iptable_filter iptable_nat)
+if modprobe -a "${WG_EASY_MODULES[@]}"; then
+  printf '%s\n' "${WG_EASY_MODULES[@]}" >/etc/modules-load.d/wg-easy.conf
+else
+  echo "WARNING: this kernel did not load ${WG_EASY_MODULES[*]}, so wg-easy's hooks fail and it restarts at every start" >&2
+fi
+
 # --- the operating system ----------------------------------------------------
 # Security updates applied unattended, sudo-rs as sudo, and SSH installed if
 # it is not, hardened, and by key alone once an account that can sudo holds

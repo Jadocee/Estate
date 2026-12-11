@@ -207,11 +207,13 @@ The gap closes with a host's first run, recorded.
 
 ### 46. The stacks have not run whole on the Pi
 
-Only the first install has run on the Pi, in October 2026 under Docker. Under
-Podman the whole install has run on a test host given the Pi's addressing,
+Only the first install has run whole on the Pi, in October 2026 under Docker.
+Under Podman the whole install has run on a test host given the Pi's addressing,
 through a relay that passed only named hosts (docs/records.md, under the whole
-install). The Pi moves from Docker as ../docs/podman.md gives. Not run anywhere
-yet:
+install). On the Pi, the first install under Podman passed every step through
+`monitors` and stopped at `vpn`, for want of the legacy iptables tables
+`host-prep.sh` now loads (docs/records.md, the Pi's install under Podman). Not
+run anywhere yet:
 
 - ACME's issuance and Unbound's recursion, and so the blocklists' downloads
 - the kernel's WireGuard and keepalived's failover with the standby

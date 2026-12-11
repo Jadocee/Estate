@@ -10,8 +10,9 @@ that older commits cite. `make validate`, `make smoke` and
 Runs dated before 2026-11-27 used Docker, before the estate moved to Podman
 (`../docs/podman.md`). Later runs name their engine. A test host is a Debian 13
 machine under systemd with rootful Podman 5.4.2, and a box is the sandbox's
-(`../docs/sandbox.md`). Only the first install has run on the Pi itself
-(docs/gaps.md, item 46).
+(`../docs/sandbox.md`). On the Pi itself, only the first install has run
+whole, and the first under Podman stopped at the vpn step (docs/gaps.md, item
+46).
 
 ## The install and the host
 
@@ -32,6 +33,31 @@ the install settle: AdGuard's account in `.env`, wg-easy's TOTP and password,
 - Found and fixed: the firewall step asked for `keep` twice in one install, and
   `host-prep.sh` printed bare IDs. The filters step blamed AdGuard's wizard for
   an account AdGuard had refused.
+
+### The Pi's install under Podman (2026-12-11)
+
+`make setup` on the Pi, a Raspberry Pi 4 Model B on kernel
+6.18.65+rpt-rpi-v8, with Podman and sudo-rs from the packages step. Every step
+through `monitors` passed. Authentik applied its migrations in eight minutes and
+its blueprints in about eight more. The vpn step then stopped: "wg-easy answered
+000 when asked for its interface settings".
+
+- systemd had started `gw-wg-easy` 292 times. At each start its `wg-quick up`
+  ran the image's legacy iptables, which could not load `ip_tables` from inside
+  the container and found no `nat` table, so wg-easy exited. Its API answered
+  for under a second at a time, which is how the step's first check passed.
+- Under Docker on the iptables backend (the Pi's first install) Docker's own
+  rules had loaded those tables. Podman's nftables rules load none of them.
+  `host-prep.sh` now loads `ip_tables`, `iptable_filter` and `iptable_nat` and
+  pins them in `/etc/modules-load.d/wg-easy.conf`, and the vpn step names this
+  cause instead of the status 000.
+- sudo asked for the password again at the monitors step: Authentik's step had
+  outlasted its grace of 15 minutes. Every host's setup now renews a login sudo
+  holds each minute while the run lasts. With a grace of two minutes, a login
+  renewed so still held after 210 seconds under sudo 1.9.15p5 and sudo-rs 0.2.2,
+  and one left alone had lapsed under both.
+- Not run: the vpn step and the steps after it on the Pi, with the tables
+  loaded.
 
 ### The whole install under Podman (2026-11-28)
 

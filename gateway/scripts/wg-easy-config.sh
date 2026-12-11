@@ -429,7 +429,37 @@ for _ in $(seq 1 60); do
   if curl -fsS -o /dev/null "${API}/information" 2>/dev/null; then up=1; break; fi
   sleep 2
 done
-[[ ${up} -eq 1 ]] || { echo "wg-easy is not answering on ${API}: is gw-wg-easy running?" >&2; exit 1; }
+
+# Why wg-easy is not answering, from systemd and its log. A start whose
+# wg-quick up fails exits, and systemd starts it again, so its API answers for
+# a second at a time and the next request finds nothing there.
+gone() {
+  local restarts logs
+  restarts="$(systemctl show -p NRestarts --value gw-wg-easy.service 2>/dev/null)"
+  case "${restarts}" in
+    "" | 0 | *[!0-9]*) restarts="" ;;
+    1) restarts="once" ;;
+    *) restarts+=" times" ;;
+  esac
+  logs="$(journalctl -q -o cat -n 200 CONTAINER_NAME=gw-wg-easy 2>/dev/null)"
+  echo "wg-easy is not answering on ${API}${restarts:+, and systemd has started it again ${restarts}}." >&2
+  if [[ "${logs}" == *"Table does not exist"* || "${logs}" == *"Module ip_tables not found"* ]]; then
+    cat >&2 <<'TABLES'
+Its wg-quick up fails at the legacy iptables tables its hooks write to, which
+this host has not loaded and its container cannot load. host-prep.sh loads
+them and pins them for every boot. Then resume the install:
+
+  sudo ./scripts/host-prep.sh
+  ./scripts/setup.sh --from vpn
+
+If host-prep.sh warns that the kernel did not load them, this kernel has no
+legacy iptables, and wg-easy's hooks cannot run on it.
+TABLES
+  else
+    echo "Its log says why: sudo journalctl -o cat CONTAINER_NAME=gw-wg-easy | tail -n 40" >&2
+  fi
+}
+[[ ${up} -eq 1 ]] || { gone; exit 1; }
 
 # field prints a string as it is and anything else as JSON, so a port, a list
 # and a string each compare against the form written below.
@@ -523,6 +553,8 @@ if ! iface="$(api GET admin/interface 2>/dev/null)"; then
             "${API}/admin/interface" 2>/dev/null)" || true
   if [[ "${code}" == 401 ]]; then
     refused
+  elif [[ "${code}" == 000 ]]; then
+    gone
   else
     echo "wg-easy answered ${code} when asked for its interface settings." >&2
   fi

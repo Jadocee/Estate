@@ -503,7 +503,11 @@ wg-easy adds `NET_ADMIN` and `NET_RAW` alone to the engine's default set.
 **Why.** `SYS_MODULE` in the host network namespace is host root by another
 name, since it can load an arbitrary kernel module. `host-prep.sh` inserts the
 wireguard module and pins it in `/etc/modules-load.d`, so the capability bought
-nothing.
+nothing. It does the same for `ip_tables`, `iptable_filter` and `iptable_nat`,
+the legacy tables wg-easy's hooks write to. Nothing in the container can load
+them, as it has no `/lib/modules` either. On the Pi's first install, a kernel
+without them failed every `wg-quick up` at the `nat` table, and wg-easy exited
+at each start (docs/records.md, wg-easy's hooks on the Pi).
 
 wg-easy is the one service here that keeps `NET_RAW` (Every service drops
 `NET_RAW`, and three drop every capability). Its image links legacy iptables,
