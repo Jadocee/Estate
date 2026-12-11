@@ -1,6 +1,6 @@
 # FlareSolverr as the household runs it: upstream's image with Debian's
 # current packages over it, Chromium among them, and its browser checking
-# certificates (../docs/security-audit-2026-11-16.md, finding 2). Upstream
+# certificates (docs/decisions.md, FlareSolverr rebuilt here). Upstream
 # built v3.5.2 on 2026-09-12 with Chromium 152, and FlareSolverr loads
 # indexers' pages, untrusted content, inside gluetun's namespace. The
 # packages come from Debian's archive at build, which apt checks against

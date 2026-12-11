@@ -71,19 +71,25 @@ it).
 
 Not run: on Proxmox. Against GitHub with a real token.
 
-### Renovate at its pin, 45.25.0 (2026-12-09)
+### Renovate at its pin, 45.28.5 (2026-12-11)
 
-Its npm package beside 45.24.5's: eight files differ, for one new option,
-pnpm's, in the options, their types, schema and defaults, the manager
-fingerprints, pnpm's post-update step and the command runner it uses. The
-estate runs no pnpm. The files cited here, `lib/util/git/url.ts` among
-them, are 45.24.5's as built, and the sidecar image's default is still
+Its npm package beside 45.25.0's: 48 files differ, most of them source
+maps. Three managers and a datasource are new, unpkg, elm and rebar, none
+of them the estate's. The github-actions manager now takes its patterns
+for a commit from a shared helper, unchanged: 40 or 64 hex characters in
+full, 6 or 7 abbreviated. GitHub's platform logs a refused merge queue and reads
+SHA-256 repositories, and GitLab's and Composer's fixes touch nothing here.
+The files cited here, `lib/util/git/url.ts` among them, are 45.25.0's as
+built, and the sidecar image's default is still
 `ghcr.io/renovatebot/base-image` 14.9.5. It was taken before the three days
 the estate waits for a release. Under Podman 4.9.3 it validated
-`renovate.json5` strictly, as a global and as a repository configuration.
-The lookup of this tree on 45.25.0 itself, with the local platform, exited
-0 after 70 seconds. It read 121 dependencies and proposed Squid's rebuild,
-Tdarr 3.12.00 and the gateway's Postgres 19 major, each since taken.
+`renovate.json5` strictly, as a global and as a repository configuration,
+and refused a planted tool name. The lookup of this tree, with the local
+platform and on the host's network to reach its proxy, exited 0 after 65
+seconds. It read 125 dependencies and proposed Debian's cloud image
+20261209-2687 and its own 45.28.5, held by the wait, each since taken.
+Without a token it could not look up `actions/checkout` or NVIDIA's
+container toolkit, whose newest tags, v7.0.1 and v1.20.2, are the pins.
 
 Not run: on this VM. Against GitHub.
 

@@ -68,7 +68,7 @@ services:
     # from a commit-pinned recipe. _edge is the only risk this track publishes.
     # It runs as _daemon_ (584792) under Pebble, so a gw_squid_cache first
     # written by the 24.04 image belongs to proxy (13) and must be recreated.
-    image: docker.io/ubuntu/squid:7.2-26.04_edge@sha256:d8e75e1a8f5adec31a0a48876e7e00e73d5bc2da1d11b78b7ad12b4546498733
+    image: docker.io/ubuntu/squid:7.2-26.04_edge@sha256:27ff111b12b5d32c38b31355d0b45b4aefa575bb4fce6262b81db0ef44faa1ab
     container_name: gw-squid
     restart: unless-stopped
     depends_on:

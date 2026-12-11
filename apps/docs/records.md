@@ -186,35 +186,49 @@ cannot apply a PID limit, so neither was there.
 
 Not run: a search that reaches an engine. On this VM.
 
-### changedetection.io (2026-12-02)
+### changedetection.io (2026-12-11)
 
-At its pin, both images built from their Dockerfiles, the pin's and the one
-before, each started with the stack's flags as 2000:2000 on Docker 29.9.2.
+0.71.2's image built from its Dockerfile beside 0.71.1's, the archives
+copied in, as Podman 4.9.3 refuses `ADD --checksum`. Each started as the
+stack starts it, as 2000:2000 with `SALTED_PASS` set, against a stand-in
+site on Podman 4.9.3. Its tag was taken before the three days the estate
+waits for a release.
 
-- In the image built here: `verify=True` twice and `verify=False` nowhere in
-  the fetcher, a fresh datastore's own watches off, no jsDelivr in the app
-  and both scripts in its `static/js`.
-- The pin before, from empty: healthy after 1 second, no watch and `/` open
-  with no password. With a password set as **Settings > General** stores
-  one, `/` with no session went to `/login?redirect=/`, and a sign-in set
-  two cookies.
-- The pin over that datastore: healthy after 9 seconds. It kept a copy of
-  the datastore before each of updates 35 and 36, applied both, and made
-  `notifications/`, every file 2000's. The older cookies went to
-  `/login?redirect=/`. A new sign-in set both cookies `SameSite=Lax`. The
-  API refused a request with no key or a wrong one, 403. The diff page's two
-  scripts answered 200 with no session.
-- From empty: `/mcp/v1`, both `/.well-known/oauth-*` routes,
-  `/oauth/authorize` and `/oauth/token` each 404, with a password or
-  without. `flaskapi_guard` is not installed.
-- With `ALLOW_IANA_RESTRICTED_ADDRESSES` true for this start alone and a
-  test CA in `REQUESTS_CA_BUNDLE`: a watch on an HTTPS stand-in under a
-  self-signed certificate was refused, `CERTIFICATE_VERIFY_FAILED`, with
-  nothing recorded, and one under the test CA was fetched and recorded. No
-  HAR file was written.
+- Every check of the build held at 0.71.2: the diff page asks jsDelivr
+  for the two scripts alone, the fetcher passes `verify=False` twice, now
+  at lines 142 and 180, and `__init__.py` holds one `sys.exit()` and the
+  default watches on. In the image: `verify=True` twice and `verify=False`
+  nowhere in the fetcher, a fresh datastore's own watches off, no jsDelivr
+  in the app and both scripts in its `static/js`.
+- Over 0.71.1's datastore, holding a watch with one snapshot: healthy
+  after 1 second at schema 36, a copy of the datastore kept, every file
+  2000's. `/` with no session went to `/login?redirect=/`, and a sign-in
+  set both cookies `SameSite=Lax`. The API refused no key and a wrong one
+  with 403 and took the right one. The diff page named jsDelivr nowhere
+  and asked for the two scripts under `static/js`, each 200 with no
+  session.
+- `/mcp/v1`, both `/.well-known/oauth-*` routes, `/oauth/authorize` and
+  `/oauth/token` were sent to sign in without a session and answered 404
+  with one, 405 to a `POST`. `DISABLE_MCP` still leaves the blueprint
+  unregistered.
+- With `ALLOW_IANA_RESTRICTED_ADDRESSES` true and a test CA in
+  `REQUESTS_CA_BUNDLE` for these starts alone, a page under a self-signed
+  certificate was refused, `CERTIFICATE_VERIFY_FAILED`, with nothing
+  recorded, and one under the test CA was fetched and recorded. With it
+  false, as the stack sets it, the stand-in's private address was refused
+  before any fetch.
+- Stopped during a check of a page that answered after 90 seconds, it
+  ended in 5.3 seconds, exit 0, its warning logged.
+- New at 0.71.2: a private or reserved address is also refused in the
+  answer of the lookup each connection makes, and for every notification.
+  A sign-in throttle keyed by the client's address counts nothing for a
+  request that carries `X-Forwarded-For` while `USE_X_SETTINGS` is unset,
+  as through the gateway, and logs once that it does not
+  (`login_throttle.py`). Skins, which restyle the pages, are new and none
+  is installed.
 
-Not run: a notification sent or retried, and its live updates in a browser
-across a password change, which were read. On this VM.
+Not run: a notification sent or retried, the throttle through the gateway,
+or on this VM.
 
 ### changedetection.io's stop (2026-12-05)
 
@@ -391,6 +405,14 @@ set, its data and logs bound from an empty directory:
   shutdown.
 - Trivy 0.77.0 over that build: 11 CRITICAL and 50 HIGH findings with a
   fix, every one in the controller's Java libraries (section 7, item 33).
+- On 2026-12-11, the tag's rebuild (`sha256:22ec0c53363d` in
+  `sha256:09226ee2ed2c`'s place), taken before the three days the estate
+  waits, repeats the build with no change to its source: the same
+  packages, controller libraries, web archive and trusted certificates.
+  Its 10 differing files of 4,507 are logs, caches, an account's date and
+  the keystore made again from the same certificates. Run as above with no
+  network, `/api/info` answered 200 with 6.3.0.112 in 25 seconds,
+  `configured` false, and `CapEff` read 0 as the account 1000.
 
 Not run: on this VM or under its units, Podman 5.4.2's rootless relay, a
 device's adoption, the Backup Schedule writing `autobackup`, a restore, a

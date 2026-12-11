@@ -3,7 +3,7 @@
 ## WireGuard in and out: reachability
 
 **wg-easy runs in the host network namespace** (`network_mode: host`). On a
-bridge, wg-easy would masquerade peer traffic on its way out of the container.
+bridge, peer traffic would be masqueraded on its way out of the container.
 Requests reaching Traefik would then come from its `gw_edge` address
 (`172.28.0.x`) rather than `10.8.0.x`. The `lan-only` middleware and CrowdSec's
 `clientTrustedIPs` both list `${WG_SUBNET}`, so VPN clients would be **denied**
@@ -36,7 +36,7 @@ flowchart LR
     EDGE["published ports on ${PI_LAN_IP},<br/>and DNS on ${DNS_VIP} while this Pi holds it"]
     TFK["Traefik: each chain judges a peer<br/>by its own 10.8.0.x address"]
     AGD["AdGuard Home"]
-    SNAT["wg-easy PostUp masquerade,<br/>device set to ${LAN_IF} by wg-easy-config.sh"]
+    SNAT["gateway_nat masquerade<br/>out of ${LAN_IF}"]
   end
 
   WG0 --> TFK
@@ -86,7 +86,7 @@ reaches AdGuard, Traefik and the internet alone).
 | The recovery tools: Traefik's dashboard, AdGuard's UI, wg-easy's | **no**, 403 | `chain-recovery` is `home-only`: they ask for no second factor, so that they work while Authentik is down, and a key alone must not open them |
 | Squid | **no** | not a port a peer is offered: it sits on `gw_edge` beside wg-easy's login, and caches for the VMs |
 | The Pi's sshd and wg-easy's API on 51821 | **no** | `trusted_admin` is the LAN or `${ADMIN_SUBNET}`, never a peer |
-| Proxmox, the VMs, the router, the standby, any other LAN device | **no** | `forward` drops `wg0` to every private address. wg-easy masquerades a peer to `${PI_LAN_IP}`, the address the VMs and Proxmox admit, so what a peer reached there it would reach as the Pi |
+| Proxmox, the VMs, the router, the standby, any other LAN device | **no** | `forward` drops `wg0` to every private address. The firewall masquerades a peer to `${PI_LAN_IP}`, the address the VMs and Proxmox admit, so what a peer reached there it would reach as the Pi |
 | DMZ hosts | **no** | nothing admits `wg0` into `${DMZ_IF}` |
 | Another peer | **no** | nothing opens a connection into `wg0`. Replies are established |
 
@@ -380,7 +380,7 @@ curl -sI https://pve.${DOMAIN}                                   # 403:        c
 ```
 
 The first is a GET because `api@internal` registers its routes for GET alone
-(Traefik v3.8.1 `pkg/api/dashboard/dashboard.go`), so `-I`'s HEAD is answered
+(Traefik v3.8.2 `pkg/api/dashboard/dashboard.go`), so `-I`'s HEAD is answered
 405 even for an admitted client. The 403 comes from `admin-only`, before any
 service, whatever the method.
 
@@ -537,13 +537,26 @@ anything. After applying, it reverts unless the default route goes via
 `${ROUTER_IP}` and the router answers ARP there. Proving that usually takes a
 second. A gateway that never answers costs about 40 seconds before the revert.
 
+Two more are refused before anything changes (docs/decisions.md, `dmz-setup.sh`
+refuses a taken `PI_LAN_IP` and a terminal the switch would freeze):
+
+- **A `${PI_LAN_IP}` another host answers on.** The switch would put two hosts
+  on one address, and the router answers either way. The script asks by ARP,
+  with any stale neighbour entry flushed first, and names the holder's MAC.
+- **A terminal the switch would freeze.** The switch leaves `${LAN_IF}` holding
+  `${PI_LAN_IP}` and `${DNS_VIP}` alone, so a terminal that reached the Pi at
+  another address freezes with the prompts in it. Outside tmux or screen the
+  script refuses. Inside one, it says before `Proceed?` how to answer once the
+  terminal freezes: log in at `${PI_LAN_IP}`, then `tmux attach` or
+  `screen -r`.
+
 Another survives it that no check on the Pi can see: a `trusted_admin` that
 shuts out the next login, because the session applying it is established and
 outlives the reload. When the candidate's set differs from the loaded one (a
 first run, or a change to `TRUSTED_ADMIN_NARROW` or a range the set holds),
-the script says so before `Proceed?`, and within the same 120 seconds asks
-whether a fresh SSH login has succeeded: from `${LAN_SUBNET}`, or with the
-switch on from `${ADMIN_SUBNET}`. No WireGuard peer reaches sshd. Anything but
+the script says so before `Proceed?`. Within the same 120 seconds it prints
+the `ssh` command for a fresh login and asks whether that succeeded: from
+`${LAN_SUBNET}`, or with the switch on from `${ADMIN_SUBNET}`. No WireGuard peer reaches sshd. Anything but
 `y` reverts ([06-segments.md](06-segments.md) §2.1). A set it cannot compare, it
 says so and treats as changed.
 

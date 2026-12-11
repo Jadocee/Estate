@@ -7,17 +7,17 @@
 #
 # platform reference used-by
 linux/amd64 docker.io/actualbudget/actual-server:26.12.0@sha256:8d54b6672b0f006b24280899baa16feb84f68b4e79b14040aaaed4227ebe3316 personal/actual
-linux/amd64 docker.io/amir20/dozzle:v11.6.1@sha256:9acf3d1fbaa75807432d9c88a66f237b276e587cf02d6b0bcb7cfa8df569f56d media/dozzle-agent
+linux/amd64 docker.io/amir20/dozzle:v11.6.2@sha256:eb26b30adc2284e7b1a0ba2aeda78b1665c5271942c4b00c9d68e5a313ea4ac9 media/dozzle-agent
 linux/amd64 docker.io/aquasec/trivy:0.77.0@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36 renovate/trivy
-linux/amd64 docker.io/bellamy/wallos:6.0.1@sha256:af83c14e0c39f7c71b7ebdb409d387d817f901a1de76f69bc9df59aefe611f56 personal/wallos's build
+linux/amd64 docker.io/bellamy/wallos:6.1.0@sha256:f8094cd32183a16d0578e1312bc7af3226e47f253430bf048ce4d43976389617 personal/wallos's build
 linux/amd64 docker.io/bentopdfteam/bentopdf-simple:2.8.12@sha256:f96da8c4a347880b891d66aa2ebfa6b63f76277dafcfcdfa40c8e6b92c59ef44 apps/bentopdf's build
 linux/amd64 docker.io/c4illin/convertx:v0.20.0@sha256:6259e0c1e063120b1ddbc6937372a83be58182b2c9dc82264f58e100907b3e51 apps/convertx
-linux/amd64 docker.io/dgtlmoon/changedetection.io:0.71.1@sha256:abac7e59b7dd891e25b4f9aba264335fc382c4bfd0fea57c33b0aca336784351 apps/changedetection's build
-linux/amd64 docker.io/ghostfolio/ghostfolio:3.103.0@sha256:1c4609aa9f44d8fc7f0b41d5a7ecc462c257edc96c711e39060c60dc9ff16d89 personal/ghostfolio
+linux/amd64 docker.io/dgtlmoon/changedetection.io:0.71.2@sha256:23357234e071a2a436d5e52d2b38687d29bedb724cc2376e36ab3777e524db67 apps/changedetection's build
+linux/amd64 docker.io/ghostfolio/ghostfolio:3.104.0@sha256:07aeaa7845344c18bc322ea97c3a98875e81f58e096a4300373100eda33a3eaf personal/ghostfolio
 linux/amd64 docker.io/library/alpine:3.25.0@sha256:69447917796609cfd4bc55d0e4989e311549510ca3c5ee4eb768e25dce5f78bc media/config-render
-linux/amd64 docker.io/library/node:26.14.0-alpine@sha256:454d0b047f8c94058fee4e5c4c05c6ff84eb61989321c334cbb6f343f295a9eb personal/household's build, personal/up-fetch's build
-linux/amd64 docker.io/library/postgres:19.0-alpine@sha256:5486f5ec5895b1865a92723024e364ed90d09f3def5380251a0523df50608baa media/dispatcharr-db, media/jellystat-db, personal/ghostfolio-db, personal/inbox-zero-db, personal/nametag-db, personal/opennutrition-db
-linux/amd64 docker.io/mbentley/omada-controller:6.3.0.112@sha256:09226ee2ed2c4f066e21e69791729c4aca9563a378c7d9a71e479d0b9100ff2a apps/omada
+linux/amd64 docker.io/library/node:26.15.0-alpine@sha256:86e5f875d14818ce8131f24a3e8936c20694140045b8f03b645e60534852424e personal/household's build, personal/up-fetch's build
+linux/amd64 docker.io/library/postgres:19.0-alpine@sha256:5ff02674c0b20dbb699e58729e56619dec69c9f3f691f303b629c0326f552c89 media/dispatcharr-db, media/jellystat-db, personal/ghostfolio-db, personal/inbox-zero-db, personal/nametag-db, personal/opennutrition-db
+linux/amd64 docker.io/mbentley/omada-controller:6.3.0.112@sha256:22ec0c53363d77622c3ad59e28ca80affc065736f5e01aff03248fa4baa9c5da apps/omada
 linux/amd64 docker.io/mrusse08/soularr:v1.2.3@sha256:e448d49d0ca6091a35653ff9198ebb4a3acf42abfc2f2056490a9a0f0cffd210 media/soularr
 linux/amd64 docker.io/privatebin/nginx-fpm-alpine:2.1.1@sha256:432163f3560adcb2179a2d73a4f94c9665fa17d8e2f73ea98e895bd5a459c83d apps/privatebin
 linux/amd64 docker.io/santiagosayshey/profilarr:v1.1.5@sha256:8033e9c6d6995f37625afeb93d7020e99566f549ae83b65f1db7e11048952d0f media/profilarr
@@ -42,35 +42,35 @@ linux/amd64 ghcr.io/homarr-labs/homarr:v2.16.0@sha256:8f697d0d94c04170708d2ea0aa
 linux/amd64 ghcr.io/linuxserver/bazarr:1.6.2@sha256:0cefde35456b7091f6431186d125f70b979584f1761b88e06656384a8e53fada media/bazarr's build
 linux/amd64 ghcr.io/linuxserver/jellyfin:version-12.4ubu2604@sha256:649412fe26b130d0c1bb534d815f411f9cbf220f4fb4bb1d70b18d1c2a48f760 media/jellyfin
 linux/amd64 ghcr.io/linuxserver/lidarr:3.1.6@sha256:d5d36bde027db0f0a220998405133b91f2e0bb72126a581677457c05a251d6e4 media/lidarr
-linux/amd64 ghcr.io/linuxserver/prowlarr:3.1.0@sha256:5411875d60114c4cedeb0a681b531da790b22e1901d7b15563a742dccea6e628 media/prowlarr
+linux/amd64 ghcr.io/linuxserver/prowlarr:3.1.0@sha256:425932f2e287921add8ce5378730de5120e4375f697006d948f1cd6abc209f67 media/prowlarr
 linux/amd64 ghcr.io/linuxserver/qbittorrent:5.3.1@sha256:d8a89f6696f87d5c8490cdea6c18ce997841dd86444920c17989eb4faddd345a media/qbittorrent
 linux/amd64 ghcr.io/linuxserver/radarr:7.0.3@sha256:aadd795db4c32fd8a94afce373491d37e8030a1c876b845b5eb37f18e79b9bda media/radarr
-linux/amd64 ghcr.io/linuxserver/sabnzbd:5.1.3@sha256:a3f7aef32b8c534b85ebe4880423c2c9d783f0b23be8402c6c9593779bf44b52 media/sabnzbd
+linux/amd64 ghcr.io/linuxserver/sabnzbd:5.1.3@sha256:b41d0e9402e150fe9f913cb5a69888655df6722444a4dd9fbfe44f60c24db077 media/sabnzbd
 linux/amd64 ghcr.io/linuxserver/sonarr:4.0.20@sha256:8f4571cb63ab8f187723a0aa23c9346f5d12b85352e864267e1885ccbafca535 media/sonarr
 linux/amd64 ghcr.io/lklynet/aurral:3.3.0@sha256:8804166fbf0131594d357c0474794d2428100dc9e5055d026bbc7c90e2343c32 media/aurral's build
 linux/amd64 ghcr.io/manimatter/decluttarr:v2.2.0@sha256:fd3dc206c17df32190cda1bed2ef3ee1cb9726bd108aa7e97e83e47cb3e72d78 media/decluttarr
 linux/amd64 ghcr.io/mattogodoy/nametag:0.69.0@sha256:d54f529e0416a038a2fdd958f9301cdb21b2bcb4caf182e5e95d03389018addd personal/nametag
 linux/amd64 ghcr.io/pennydreadful/bookshelf:softcover-v0.4.21.182@sha256:23defe59522d0591ade31b2a59c674648f43be47fae769d93d32bb1e038c7170 media/bookshelf
 linux/amd64 ghcr.io/qdm12/gluetun:v3.41.3@sha256:fa19cc76b2af13d57a8d3dc3066f2ada061b1c761b8aecf989b3877c0486e027 media/gluetun
-linux/amd64 ghcr.io/renovatebot/renovate:45.25.0@sha256:649f85f5fccae41ccccd27fba1338d118c645478ac70a02c9bf9326682ea8da9 renovate/renovate
+linux/amd64 ghcr.io/renovatebot/renovate:45.28.5@sha256:17338ec30fbcd96e7f3bd49ce8160672a9dd1ddd7b3217dd5efdad3b718d53b4 renovate/renovate
 linux/amd64 ghcr.io/schaka/janitorr:v1.8.0@sha256:96d4d363150995ccf07f7515062ccdf1433eee2326ea5818f117844ac8a20906 media/janitorr
 linux/amd64 ghcr.io/seerr-team/seerr:v3.5.2@sha256:aadee014b40e28cf9aa4928bc9d1183a6eb08f8c44d543cddc9efdcb16549be2 media/seerr
 linux/amd64 ghcr.io/slskd/slskd:0.26.2@sha256:d0963a3e5b16facd295bf4f2156dad0182f246b1b21a032cae12f5494c694843 media/slskd
 linux/amd64 ghcr.io/tecnativa/docker-socket-proxy:v0.5.0@sha256:1f5038b54f06c3e18422902cf00ba21803d1c97805aae032e5e6673d532d3459 media/dozzle-socket-proxy
 linux/amd64 ghcr.io/unpackerr/unpackerr:1.1.0@sha256:36c5d4a0ecb691ad2ac61f2c40741c7b906fa0a26f83786ef79819c076d5472c media/unpackerr
 linux/arm64 docker.io/adguard/adguardhome:v1.0.2@sha256:bf07bd1fcdc47c4b5878897442d77ff8ed103de9cbe65c6b1d868829bf86d152 gateway/adguardhome, standby/adguardhome
-linux/arm64 docker.io/amir20/dozzle:v11.6.1@sha256:9acf3d1fbaa75807432d9c88a66f237b276e587cf02d6b0bcb7cfa8df569f56d gateway/dozzle
+linux/arm64 docker.io/amir20/dozzle:v11.6.2@sha256:eb26b30adc2284e7b1a0ba2aeda78b1665c5271942c4b00c9d68e5a313ea4ac9 gateway/dozzle
 linux/arm64 docker.io/crowdsecurity/crowdsec:v1.8.3@sha256:37c8e8120838a18e1e27e1cd175764018143121972f3934ae801129fcc3c3c42 gateway/crowdsec
 linux/arm64 docker.io/favonia/cloudflare-ddns:1.18.0@sha256:345b41895a8846d74c62d30bd27e61101a754f8ab8da10c68115823883803afb gateway/cloudflare-ddns
-linux/arm64 docker.io/gethomepage/homepage:v2.9.1@sha256:62d91aa40aaa6ce04facb0d378d683f0b1e1b55c5d529153ecf589d87e5fd35e gateway/homepage
-linux/arm64 docker.io/klutchell/unbound:1.26.2@sha256:8443262fa41fd22c18c6d98c25b350076fec05eb57bd1583f0f3bb7098419e47 gateway/unbound, standby/unbound
+linux/arm64 docker.io/gethomepage/homepage:v2.10.0@sha256:4bc3722255a9265326a963ec0897fd4281a3431f7506e0b4f72dd51187f2242f gateway/homepage
+linux/arm64 docker.io/klutchell/unbound:1.26.3@sha256:708f2bb58bf9e3939f01b2a56007fbf07a306b966188a651b783d9816135d1cc gateway/unbound, standby/unbound
 linux/arm64 docker.io/library/alpine:3.25@sha256:69447917796609cfd4bc55d0e4989e311549510ca3c5ee4eb768e25dce5f78bc gateway/config-render
 linux/arm64 docker.io/library/busybox:1.38.0-musl@sha256:80e38f9a1b39188b8bdb28879178edb322a4402b081a9aedda1924609decd6f6 gateway/adguard-theme, gateway/security-txt
-linux/arm64 docker.io/library/postgres:19.0-alpine@sha256:5486f5ec5895b1865a92723024e364ed90d09f3def5380251a0523df50608baa gateway/authentik-postgres
-linux/arm64 docker.io/library/traefik:v3.8.1@sha256:e7db1d52872c35deece0a5094549bd49ff8f63f940b88b92b9fc6a48a80c729a gateway/traefik's build
+linux/arm64 docker.io/library/postgres:19.0-alpine@sha256:5ff02674c0b20dbb699e58729e56619dec69c9f3f691f303b629c0326f552c89 gateway/authentik-postgres
+linux/arm64 docker.io/library/traefik:v3.8.2@sha256:72627d0bb6cf903d5bf83bc5c7ed623172b1d1abc3dd750cc00fb8f6890fe531 gateway/traefik's build
 linux/arm64 docker.io/louislam/uptime-kuma:2.5.13-slim-rootless@sha256:fcd08ebd043fbd3ab05a5d58d908d64fe72d05afab67aa0616aa7e623c4bd227 gateway/uptime-kuma's build
 linux/arm64 docker.io/timberio/vector:0.63.0-alpine@sha256:de96ff111a4a060b655d75d0d2a3ced2e6d8c83399803b726e4800fc2a1dd343 gateway/vector
-linux/arm64 docker.io/ubuntu/squid:7.2-26.04_edge@sha256:d8e75e1a8f5adec31a0a48876e7e00e73d5bc2da1d11b78b7ad12b4546498733 gateway/squid
+linux/arm64 docker.io/ubuntu/squid:7.2-26.04_edge@sha256:27ff111b12b5d32c38b31355d0b45b4aefa575bb4fce6262b81db0ef44faa1ab gateway/squid
 linux/arm64 ghcr.io/bakito/adguardhome-sync:v0.10.2@sha256:825786a2ff8fa70cbcb54dff7d4b7e1d40295c94175035e961ce0fc6a71441ed gateway/adguardhome-sync
 linux/arm64 ghcr.io/goauthentik/server:2026.11.0@sha256:2621c13c611ef730d1c8bbc807bd4d7e2e786738347352f1c9cc05dcbd005398 gateway/authentik-server, gateway/authentik-worker
 linux/arm64 ghcr.io/tecnativa/docker-socket-proxy:v0.5.0@sha256:1f5038b54f06c3e18422902cf00ba21803d1c97805aae032e5e6673d532d3459 gateway/dashboard-socket-proxy, gateway/docker-socket-proxy, gateway/dozzle-socket-proxy

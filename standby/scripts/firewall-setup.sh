@@ -33,6 +33,65 @@ ip link show dev "${LAN_IF}" >/dev/null 2>&1 ||
   { echo "There is no interface ${LAN_IF}: set LAN_IF in .env (ip -br link)." >&2; exit 1; }
 dns_clients || { echo "Correct IOT_SUBNET or WORK_SUBNET ('make validate' checks them) and retry." >&2; exit 1; }
 
+# Another host already answering at STANDBY_LAN_IP would share it with this one
+# once the switch is made. The neighbour entry is flushed first, so only an
+# answer given now counts.
+if ! ip -4 -o addr show dev "${LAN_IF}" to "${STANDBY_LAN_IP}/32" 2>/dev/null | grep -q .; then
+  ip neigh flush to "${STANDBY_LAN_IP}" dev "${LAN_IF}" >/dev/null 2>&1 || true
+  holder=""
+  for _ in 1 2 3; do
+    ping -c 1 -W 1 -I "${LAN_IF}" "${STANDBY_LAN_IP}" >/dev/null 2>&1 || true
+    holder="$(ip -4 neigh show "${STANDBY_LAN_IP}" dev "${LAN_IF}" 2>/dev/null |
+                awk '{for (i = 1; i < NF; i++) if ($i == "lladdr") print $(i + 1)}')"
+    [[ -z "${holder}" ]] || break
+  done
+  if [[ -n "${holder}" ]]; then
+    echo "Another host already answers at STANDBY_LAN_IP ${STANDBY_LAN_IP} on ${LAN_IF}, from MAC ${holder}," >&2
+    echo "so the switch would put two hosts on one address. Move that host, which the router's" >&2
+    echo "client list names by its MAC, or set STANDBY_LAN_IP to a free address and reserve it" >&2
+    echo "on the router, then retry. Nothing was changed." >&2
+    exit 1
+  fi
+fi
+
+# The switch leaves LAN_IF holding STANDBY_LAN_IP and keepalived's DNS_VIP
+# alone. A terminal that reached this host at any other address freezes with
+# the prompt in it, and the step reverts unanswered. Under tmux or screen the
+# run outlives that terminal and is answered from a login to STANDBY_LAN_IP.
+# sudo drops the login's SSH_CONNECTION and the multiplexer's TMUX or STY, so
+# they are read from this run's ancestry.
+SESSION_ADDR=""
+MULTIPLEXER=""
+pid=$$
+while [[ "${pid}" =~ ^[0-9]+$ ]] && ((pid > 1)); do
+  environ="$(tr '\0' '\n' 2>/dev/null <"/proc/${pid}/environ" || true)"
+  if [[ -z "${SESSION_ADDR}" ]]; then
+    SESSION_ADDR="$(sed -n 's/^SSH_CONNECTION=[^ ]* [^ ]* \([^ ]*\) .*/\1/p' <<<"${environ}")"
+  fi
+  if [[ -z "${MULTIPLEXER}" ]]; then
+    if grep -q '^TMUX=' <<<"${environ}"; then
+      MULTIPLEXER=tmux
+    elif grep -q '^STY=' <<<"${environ}"; then
+      MULTIPLEXER=screen
+    fi
+  fi
+  pid="$(awk '/^PPid:/ { print $2 }' "/proc/${pid}/status" 2>/dev/null || true)"
+done
+SESSION_GOES=0
+if [[ -n "${SESSION_ADDR}" && "${SESSION_ADDR}" != "${STANDBY_LAN_IP}" && "${SESSION_ADDR}" != "${DNS_VIP:-}" ]] &&
+   ip -4 -o addr show dev "${LAN_IF}" to "${SESSION_ADDR}/32" 2>/dev/null | grep -q .; then
+  SESSION_GOES=1
+fi
+ATTACH="tmux attach"
+[[ "${MULTIPLEXER}" == screen ]] && ATTACH="screen -r"
+if ((SESSION_GOES)) && [[ -z "${MULTIPLEXER}" ]]; then
+  echo "This terminal reached the standby at ${SESSION_ADDR}, which the switch to static" >&2
+  echo "${STANDBY_LAN_IP} removes. It would freeze with the prompt in it, and the step would" >&2
+  echo "revert unanswered. Run it inside tmux (sudo apt install tmux, then tmux new -s fw) or" >&2
+  echo "from the standby's own console. Nothing was changed." >&2
+  exit 1
+fi
+
 echo "Current addressing on ${LAN_IF}:"
 ip -4 addr show "${LAN_IF}" | sed 's/^/  /'
 cat <<WARN
@@ -42,11 +101,23 @@ systemd-networkd, take it away from NetworkManager and cloud-init, and load a
 default-drop input and forward policy as table inet standby. Podman's own
 table, inet netavark, is not touched.
 
-Run it from the console, or over SSH to ${STANDBY_LAN_IP} (the router's
-reservation for this host): a session on any other address ends when the
-address changes, and the change then reverts. Everything auto-reverts after
-120 seconds unless confirmed, so a mistake locks you out only temporarily.
+Everything auto-reverts after 120 seconds unless confirmed, so a mistake locks
+you out only temporarily.
 WARN
+if ((SESSION_GOES)); then
+  cat <<WARN
+
+This terminal reached the standby at ${SESSION_ADDR}, which the switch removes,
+so it freezes once you answer y and shows nothing more. The run carries on
+inside ${MULTIPLEXER}. Within two minutes of the freeze, in another terminal on
+a computer in ${ADMIN_SUBNET}:
+
+  ssh ${SUDO_USER:+${SUDO_USER}@}${STANDBY_LAN_IP}
+  ${ATTACH}
+
+then answer the prompt there.
+WARN
+fi
 read -r -p "Proceed? [y/N] " reply
 [[ "${reply}" == "y" || "${reply}" == "Y" ]] || { echo "Aborted."; exit 1; }
 
@@ -76,6 +147,14 @@ mkdir -p "${BACKUP}/network"
 cp -a /etc/systemd/network/. "${BACKUP}/network/" 2>/dev/null || true
 NETWORKD_WAS_ENABLED=0
 systemctl is-enabled --quiet systemd-networkd 2>/dev/null && NETWORKD_WAS_ENABLED=1
+# Starting networkd starts its sockets too, and a netlink event on one starts
+# networkd again. disable --now stops the service alone, so the revert stops
+# the sockets this run started with it.
+networkd_sockets() {
+  systemctl list-units --type=socket --state=active --plain --no-legend 'systemd-networkd*.socket' \
+    2>/dev/null | awk '{print $1}' || true
+}
+NETWORKD_SOCKETS="$(networkd_sockets)"
 
 # Raspberry Pi OS runs NetworkManager. Left managing ${LAN_IF} beside networkd,
 # the two fight over its addresses, and NetworkManager's reapply deletes any
@@ -153,7 +232,12 @@ revert() {
   if [[ "${NETWORKD_WAS_ENABLED}" -eq 1 ]]; then
     systemctl restart systemd-networkd
   else
-    systemctl disable --now systemd-networkd
+    started=()
+    while IFS= read -r socket; do
+      [[ -n "${socket}" ]] && ! grep -qxF "${socket}" <<<"${NETWORKD_SOCKETS}" && started+=("${socket}")
+    done <<<"$(networkd_sockets)"
+    systemctl stop "${started[@]}" systemd-networkd.service
+    systemctl disable systemd-networkd
   fi
 
   rm -rf "${BACKUP}"
@@ -216,8 +300,20 @@ nft -c -f "${CANDIDATE}"
 nft -f "${CANDIDATE}"
 
 echo
-echo "Ruleset and addressing applied. Verify from another terminal NOW:"
-echo "SSH to ${STANDBY_LAN_IP} from ADMIN_SUBNET, and that this host still reaches the internet."
+echo "Ruleset and addressing applied. The 120 seconds have started. In another"
+echo "terminal, on a computer in ${ADMIN_SUBNET}:"
+echo
+if ((SESSION_GOES)); then
+  echo "  ssh ${SUDO_USER:+${SUDO_USER}@}${STANDBY_LAN_IP}"
+  echo "  ${ATTACH}"
+  where="there, in this run"
+else
+  echo "  ssh ${SUDO_USER:+${SUDO_USER}@}${STANDBY_LAN_IP} true"
+  where="here"
+fi
+echo
+echo "If that logs in, and this host still reaches the internet, type keep ${where}."
+echo "Anything else, or no answer, reverts."
 if read -r -t 120 -p "Type 'keep' within 120s to make it permanent: " answer &&
    [[ "${answer}" == "keep" ]]; then
   trap - ERR INT TERM HUP

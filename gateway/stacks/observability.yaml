@@ -1,6 +1,6 @@
 services:
   dozzle:
-    image: docker.io/amir20/dozzle:v11.6.1@sha256:9acf3d1fbaa75807432d9c88a66f237b276e587cf02d6b0bcb7cfa8df569f56d
+    image: docker.io/amir20/dozzle:v11.6.2@sha256:eb26b30adc2284e7b1a0ba2aeda78b1665c5271942c4b00c9d68e5a313ea4ac9
     container_name: gw-dozzle
     restart: unless-stopped
     depends_on:
@@ -109,7 +109,7 @@ services:
       # routes and, from v11.6.0, at a fresh install's first start, to record
       # the setup window. A /data holding this file is never a fresh install,
       # so nothing Dozzle does fails for it (internal/web/setup.go and
-      # setup_agents.go at v11.6.1).
+      # setup_agents.go at v11.6.2).
       - ../config/static/dozzle/dozzle.yml:/data/dozzle.yml:ro
       - dozzle-socket:/run/dozzle:ro
       - type: bind
@@ -257,7 +257,7 @@ services:
   # container's environment. Podman's API reaches it through
   # dashboard-socket-proxy below instead (AGENTS.md §5).
   homepage:
-    image: docker.io/gethomepage/homepage:v2.9.1@sha256:62d91aa40aaa6ce04facb0d378d683f0b1e1b55c5d529153ecf589d87e5fd35e
+    image: docker.io/gethomepage/homepage:v2.10.0@sha256:4bc3722255a9265326a963ec0897fd4281a3431f7506e0b4f72dd51187f2242f
     container_name: gw-homepage
     restart: unless-stopped
     depends_on:

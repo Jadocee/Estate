@@ -1441,7 +1441,7 @@ mounted read-only at `/data/dozzle.yml`. Dozzle takes a `/data` holding any file
 but a dotfile for an earlier install's, and opens no window for it. Every write
 to `dozzle.yml` is the wizard's, so the read-only file costs nothing. Without
 the file the window opens at every start, and with it every setup route refuses
-a write with 403 (docs/records.md, under Dozzle v11.6.1).
+a write with 403 (docs/records.md, under Dozzle v11.6.2).
 
 The window is not the only way in. The auto-update and clean-up schedules stay
 writable after it closes, with no login, while actions are on. The clean-up
@@ -1990,7 +1990,7 @@ Traefik does, a foreign `Host` and the MCP endpoint.
 **The first view.** The page is rendered per request from the configuration,
 which a start reads into memory, so the health check asks only
 `/api/healthcheck`. The first request after a start, a restart or a kill reads
-"Gateway" (docs/records.md, under Homepage v2.9.1). After `make reload` changes
+"Gateway" (docs/records.md, under Homepage v2.10.0). After `make reload` changes
 a setting, a browser that has visited before finds the configuration's hash
 changed. It has Homepage drop what it read, and reloads once by itself. A
 changed tile shows at the next request.

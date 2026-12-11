@@ -126,10 +126,12 @@ peers reach the stack through Traefik and nothing else.
   account from getting there first.
 - **No access log for the budget or the portfolio.** Actual's sign-in
   returns through `/openid-cb?token=<session token>`, and its sessions never
-  expire. Ghostfolio's returns through `/<language>/auth/<token>`, valid 180
-  days. Neither router on the Pi writes an access log, so neither token
-  reaches the gateway's log, its archive or the copy off the Pi (the
-  gateway's docs/decisions.md).
+  expire. Ghostfolio's paths name the portfolio's holdings, and its sign-in
+  returned through `/<language>/auth/<token>`, valid 180 days, before
+  3.104.0, which returns a login code of five minutes in the fragment, one
+  no browser sends. Neither router on the Pi writes an access log, so
+  neither the token nor the holdings reach the gateway's log, its archive or
+  the copy off the Pi (the gateway's docs/decisions.md).
 
 ## Checking it from the LAN
 

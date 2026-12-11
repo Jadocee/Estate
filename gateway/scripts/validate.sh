@@ -1520,7 +1520,7 @@ for f, doc in sorted(docs.items()):
         problems.append("homepage/%s holds %s, named for a credential" % (f, ", ".join(named)))
     # Homepage turns an icon's name, mdi-, si-, sh- or a dashboard-icons file,
     # into a cdn.jsdelivr.net address the browser fetches (the resolved-icon
-    # bases in .next/static/chunks/pages/index-*.js at v2.9.1), and no browser
+    # bases in .next/static/chunks/pages/index-*.js at v2.10.0), and no browser
     # here reaches jsDelivr.
     icons = sorted(p for p, k in keys(doc) if str(k).lower() == "icon")
     if icons:
@@ -1987,7 +1987,7 @@ fi
 # whatever address it is given, and mints an agent certificate, which no
 # variable locks. So config/static/dozzle/dozzle.yml, comments alone, is
 # mounted read-only at /data/dozzle.yml: /data is then never empty, and the
-# window never opens (FreshDataDir in internal/config/file.go at v11.6.1). The
+# window never opens (FreshDataDir in internal/config/file.go at v11.6.2). The
 # six locks stay, for a start without the file. Each restates a default but
 # UPDATE_CONTAINERS, which is exactly why one gets deleted in a tidy-up. The
 # lock is the point.
@@ -2010,7 +2010,7 @@ if missing:
     problems.append("its setup wizard could write, unauthenticated, what these would lock were the mounted "
                     "dozzle.yml to go: %s" % " ".join(missing))
 # The none provider gives every caller every role (userRoles in
-# internal/web/cloud_chat.go at v11.6.1), so each switch is everyone's: with
+# internal/web/cloud_chat.go at v11.6.2), so each switch is everyone's: with
 # the shell on, inspect shows every variable's value (inspectContainer in
 # internal/web/inspect.go), the Pi's secrets and each agent VM's, to Uptime
 # Kuma on gw_logs and every administrator Traefik admits. With actions on,
@@ -2021,7 +2021,7 @@ for k, then in (("DOZZLE_ENABLE_SHELL", "inspect shows every variable's value, t
     if k in env and env[k] != "false":
         problems.append("%s is %r, not \"false\": with the none provider every caller holds every role, Uptime "
                         "Kuma and every administrator among them, and with it on %s" % (k, env[k], then))
-# Anything else stops it at start (internal/cli/config_file.go at v11.6.1).
+# Anything else stops it at start (internal/cli/config_file.go at v11.6.2).
 mode = env.get("DOZZLE_UPDATE_CONTAINERS")
 if mode is not None and mode not in ("off", "labelled", "all"):
     problems.append("DOZZLE_UPDATE_CONTAINERS is %r, and it exits at start for anything but off, labelled or all"
@@ -2101,7 +2101,7 @@ fi
 # since a pair outside its dates fails the handshake for that alone.
 # DOZZLE_REMOTE_AGENTS needs it, and each entry is an address and a port, then
 # a name and a group after each '|' (agent.ParseEndpoint,
-# internal/container/agent/client.go at v11.6.1). Dozzle reads the variable as
+# internal/container/agent/client.go at v11.6.2). Dozzle reads the variable as
 # one CSV record with Go's encoding/csv (go-arg v1.6.1), which refuses a quote
 # Python's csv takes and smoke.sh splits on bare commas, so a name or group is
 # held to characters all three read alike, and no quote at all. Dozzle's own
@@ -3135,7 +3135,7 @@ else
 fi
 
 # One dynamic file Traefik cannot decode fails collectFileConfigs for the whole
-# directory (v3.8.1): a running Traefik logs it and keeps its old routes, and
+# directory (v3.8.2): a running Traefik logs it and keeps its old routes, and
 # at its next start (a power cut, an image bump) every file router is gone
 # and every label router on a chain-*@file with it. yaml.v3, which it decodes
 # with, also refuses a key given twice in one mapping, where PyYAML keeps the
@@ -5143,7 +5143,7 @@ fi
 # container with none, and globbing *.yaml at the top of the dynamic directory
 # missed the .yml, .toml and subdirectory files Traefik loads as well. So:
 # labels from the stacks' own merged model, every profile on. Files walked as
-# collectFileConfigs walks them at v3.8.1, the first definition of a name
+# collectFileConfigs walks them at v3.8.2, the first definition of a name
 # winning as ResourceStrategySkipDuplicates has it. Field names folded as
 # paerser folds them. TCP and UDP routers included.
 # ---------------------------------------------------------------------------
@@ -5219,7 +5219,7 @@ def section(doc, *path):
 
 def files(directory):
     # os.ReadDir order, a directory read where it sorts: what
-    # collectFileConfigs walks at v3.8.1. Extensions as isFileSupported.
+    # collectFileConfigs walks at v3.8.2. Extensions as isFileSupported.
     try:
         entries = sorted(os.scandir(directory), key=lambda e: e.name)
     except OSError as exc:
@@ -5461,7 +5461,7 @@ fi
 
 # A failover service that falls back on a response's status holds each
 # request's body in memory to send it again, and by default with no limit
-# (pkg/server/service/loadbalancer/failover/failover.go at v3.8.1, which says
+# (pkg/server/service/loadbalancer/failover/failover.go at v3.8.2, which says
 # so in its log). Each such service names the most it holds.
 if [[ -s "${TRAEFIK_MODEL}" ]]; then
   failover_body="$(python3 - "${TRAEFIK_MODEL}" 2>&1 <<'FAILOVERPY'
@@ -6254,7 +6254,7 @@ def decided(node, path):
 
 
 # Whether a Host argument names a host, as host() in pkg/muxer/http/matcher.go
-# reads it at v3.8.1: without regard to case, `*` as every host, a leading *
+# reads it at v3.8.2: without regard to case, `*` as every host, a leading *
 # as the first label, empty or not, and a trailing dot on the argument ignored.
 # It refuses any other argument but word characters, dots, hyphens and colons
 # after an optional `*.`, and that router is not built.
@@ -6487,7 +6487,7 @@ if outpost.get("authentik_host") != "https://auth.%s" % domain:
 # endpoints under auth/, which the check above keeps from every router, and,
 # being on chain-identity, nothing else. This reads its rule for "must" where
 # can_match reads for "may": Host and PathPrefix alone, in the four spellings
-# Traefik's parser registers (pkg/rules/parser.go at v3.8.1) and with
+# Traefik's parser registers (pkg/rules/parser.go at v3.8.2) and with
 # arguments it accepts, each leaf True, False or None and combined as Kleene's
 # logic does.
 def spelt(name, matcher):
@@ -6601,7 +6601,7 @@ for b in sorted(b for b in homarr.get("bindings", []) if not b.startswith("group
 # them and consents on Homarr's page (apps/nextjs/src/app/api/mcp/oauth/ at
 # v2.8.2), and a key outlives the session and the groups it was made with. Each
 # request below must be taken on mediahub.${DOMAIN} by a router on
-# noop@internal, and Homarr's own pages by none, as Traefik v3.8.1 chooses:
+# noop@internal, and Homarr's own pages by none, as Traefik v3.8.2 chooses:
 # the highest priority, a rule's length unless set (pkg/server/router/router.go
 # L252-254), and of equals none for certain.
 # Matchers are read as in pkg/muxer/http/matcher.go: a header by any value,
@@ -6713,9 +6713,9 @@ for method, path, header, refused in (
                         % (what, winner[0]))
 
 # Ghostfolio's security-token sign-in, POST /api/v1/auth/anonymous, signs in
-# with any account's token around Authentik (auth.controller.ts at 3.103.0),
+# with any account's token around Authentik (auth.controller.ts at 3.104.0),
 # and the anonymous sign-up and the two routes that issue a new token make
-# one (user.controller.ts at 3.103.0). NestJS on Express takes each route in
+# one (user.controller.ts at 3.104.0). NestJS on Express takes each route in
 # any case and with a trailing slash. Each request below must be taken on
 # wealth.${DOMAIN} by a router on noop@internal, and Ghostfolio's own pages,
 # API and sign-in by none.
@@ -6726,8 +6726,9 @@ for method, path, refused in (
         ("POST", "/api/v1/user", True), ("POST", "/API/V1/User/", True),
         ("POST", "/api/v1/user/access-token", True), ("POST", "/api/v1/user/c0ffee/Access-Token/", True),
         ("GET", "/", False), ("GET", "/en/home", False), ("GET", "/api/v1/info", False),
-        ("GET", "/api/v1/health", False), ("GET", "/api/v1/auth/oidc", False),
-        ("GET", "/api/v1/auth/oidc/callback", False), ("POST", "/api/v1/auth/anonymous/x", False),
+        ("GET", "/api/v1/health", False), ("GET", "/api/auth/oidc", False),
+        ("GET", "/api/auth/oidc/callback", False), ("POST", "/api/v1/auth/oauth/exchange-code", False),
+        ("POST", "/api/v1/auth/anonymous/x", False),
         ("GET", "/api/v1/user", False), ("PUT", "/api/v1/user/setting", False),
         ("POST", "/api/v1/user/c0ffee", False)):
     if not os.environ.get("VM_PERSONAL_HOST") or folio_host in waiting:
@@ -6791,7 +6792,7 @@ if os.environ.get("VM_MEDIA_HOST") and aurral_host not in waiting and next(
 # Authentik's API for what runs code inside it, or names a script for its
 # pages, as its security hardening guide lists it: a write to any of it must
 # be taken on auth.${DOMAIN} by a router on noop@internal, in any case and
-# however a slash is written. Traefik v3.8.1 routes a path with every escape
+# however a slash is written. Traefik v3.8.2 routes a path with every escape
 # decoded but a reserved character's written in capitals, %2F among them
 # (pkg/muxer/http/mux.go), and Authentik hands the path on for Django to
 # decode the rest. Reads of the same, the rest of the API, the sign-in and
@@ -6954,14 +6955,15 @@ for method, path, kind in (
             "openNutrition's own pages and sign-in are refused with it" if winner[1] == "noop@internal" else
             "only the pairing redeem and the summary may skip forward auth"))
 
-# The routes whose URLs carry a sign-in's session token, Actual's
-# /openid-cb?token= and Ghostfolio's /<language>/auth/<token>, write no access
-# log, so no token of theirs reaches the log, its archive or the off-box copy.
-# Nor do Inbox Zero's, whose paths name the couple's correspondents,
+# Actual's route, whose /openid-cb?token= carries a sign-in's session token,
+# writes no access log, so no token of its reaches the log, its archive or the
+# off-box copy. Nor does Ghostfolio's, whose paths name the portfolio's
+# holdings, and whose sign-in returned through /<language>/auth/<token> before
+# 3.104.0. Nor do Inbox Zero's, whose paths name the couple's correspondents,
 # Nametag's, whose searches name the people the couple knows, and
 # openNutrition's, whose paths carry the days of the couple's diary and the
 # barcodes and searches of what they eat.
-for name, carried in (("actual", "its sign-in's session token"), ("ghostfolio", "its sign-in's session token"),
+for name, carried in (("actual", "its sign-in's session token"), ("ghostfolio", "the portfolio's holdings"),
                       ("inbox-zero", "the couple's correspondents"), ("nametag", "the people the couple knows"),
                       ("opennutrition", "the days of the couple's food diary and what they eat")):
     if not os.environ.get("VM_PERSONAL_HOST"):
@@ -8480,7 +8482,7 @@ out = []
 called = [("ALERT_URL", "Uptime Kuma's notifications", env.get("ALERT_URL", "")),
           ("LOG_REMOTE_URL", "Vector's remote sink", env.get("LOG_REMOTE_URL", ""))]
 # go-arg reads each variable as one CSV record (v1.6.1 parse.go), and Dozzle
-# v11.6.1 takes the URL, or an agent's host and port, before the first '|' of
+# v11.6.2 takes the URL, or an agent's host and port, before the first '|' of
 # each (container/host.go, container/agent/client.go).
 for entry in next(csv.reader([env.get("DOZZLE_REMOTE_HOSTS", "")]), []):
     if entry.strip():
@@ -8983,7 +8985,7 @@ fi
 # Any other domains do the same: a router naming its own host, or a second
 # wildcard, orders a certificate of its own. So each must ask for exactly the
 # one ${DOMAIN} with *.${DOMAIN}. Option names are matched without regard to
-# case, as paerser v0.2.2, Traefik v3.8.1's decoder, matches them
+# case, as paerser v0.2.2, Traefik v3.8.2's decoder, matches them
 # (parser/nodes_metadata.go:159, parser/labels_decode.go:72): tls.certResolver
 # on a label orders a certificate exactly as tls.certresolver does.
 # ---------------------------------------------------------------------------
@@ -10444,7 +10446,7 @@ else:
 # the other answers Unimplemented. Dozzle reads the variable as one CSV
 # record (go-arg v1.6.1), each entry an address, then a name and a group after
 # each '|' (agent.ParseEndpoint, internal/container/agent/client.go at
-# v11.6.1). Without PyYAML no service is read, so none of this is compared.
+# v11.6.2). Without PyYAML no service is read, so none of this is compared.
 dialled = {e.strip().split("|")[0] for e in next(csv.reader([os.environ.get("DOZZLE_REMOTE_AGENTS", "")]), [])
            if e.strip()}
 hub = re.search(r"(?m)^\s*image:\s*['\"]?(?:docker\.io/)?(amir20/dozzle:[^\s'\"]+)",

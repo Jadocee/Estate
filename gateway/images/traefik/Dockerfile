@@ -3,7 +3,7 @@
 # (docs/decisions.md, The CrowdSec plugin is built into Traefik's image).
 # Traefik loads a local plugin from ./plugins-local/src/<module> under its
 # working directory, / in upstream's image (localGoPath in
-# pkg/plugins/plugins.go at v3.8.1), and builds it from source with Yaegi as
+# pkg/plugins/plugins.go at v3.8.2), and builds it from source with Yaegi as
 # it would a fetched one. The plugin's archive is the one the catalogue serves
 # Traefik, checked against its sha256 before any step runs, so no step here
 # reaches the network. stacks/core.yaml builds this as gw-traefik, tagged with
@@ -17,7 +17,7 @@
 # that read is CrowdSec AppSec's, and it runs only for sources lan-only then
 # refuses. aliasHeadersStrategy arrived in 3.7.12. Older refuses the static
 # configuration outright ("field not found"), which is the failure wanted.
-FROM docker.io/library/traefik:v3.8.1@sha256:e7db1d52872c35deece0a5094549bd49ff8f63f940b88b92b9fc6a48a80c729a AS upstream
+FROM docker.io/library/traefik:v3.8.2@sha256:72627d0bb6cf903d5bf83bc5c7ed623172b1d1abc3dd750cc00fb8f6890fe531 AS upstream
 
 # The site stage unpacks. The image is upstream's with only the plugin's
 # directory copied over it.

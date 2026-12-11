@@ -182,7 +182,7 @@ Renovate's clone sits on a tmpfs of 256 MiB, mode 1777, at
 
 **Why.**
 
-- The clone's remote carries the token (`lib/util/git/url.ts` at 45.25.0).
+- The clone's remote carries the token (`lib/util/git/url.ts` at 45.28.5).
   Renovate deletes the clone as each run ends
   (`lib/workers/repository/index.ts`). So a run killed partway,
   by its unit's timeout, `systemctl stop` or a power cut, left it in the

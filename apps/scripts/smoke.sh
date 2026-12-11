@@ -662,7 +662,7 @@ fi
 
 # changedetection.io's API takes its key while the access-token check in its
 # Settings is ticked, as it is on a new datastore. Unticked, it takes any
-# request at all (api/auth.py at 0.71.1).
+# request at all (api/auth.py at 0.71.2).
 if [[ -n "${published[changedetection]:-}" ]]; then
   code="$(curl -s -o /dev/null -w '%{http_code}' -m 10 "http://${VM_APPS_HOST}:${published[changedetection]}/api/v1/watch")"
   case "${code}" in
@@ -672,7 +672,7 @@ if [[ -n "${published[changedetection]:-}" ]]; then
   esac
   # Its pages send a visitor without a session to /login once it has a
   # password, which SALTED_PASS gives it from the first start
-  # (check_authentication in flask_app.py at 0.71.1). Without one, any
+  # (check_authentication in flask_app.py at 0.71.2). Without one, any
   # household member the gateway lets in could change or delete every watch.
   read -r code where < <(curl -s -o /dev/null -m 10 -w '%{http_code} %{redirect_url}\n' "http://${VM_APPS_HOST}:${published[changedetection]}/")
   case "${code} ${where:-}" in
