@@ -244,14 +244,49 @@ OpenID provider.
 Not run: a disabled user's key and a switched login method, which were read.
 On this VM.
 
-### Ghostfolio 3.103.0 (2026-12-06)
+### Ghostfolio 3.104.0 (2026-12-11)
 
-In the sandbox's personal box, on Podman 5.4.2 under the account's systemd:
-Ghostfolio, its Postgres 18.7 and its Valkey 9.2.1, the pin's build of
-2026-12-04, under their units with the stack's flags, each image loaded by
-name, as the box has no registry, and `scripts/wealth.sh` and `smoke.sh`'s
-Ghostfolio checks as the tree has them, with `CURRENCY` AUD. The box had no
-network.
+On this test host's Podman 4.9.3, as root rather than under the account's
+systemd: Ghostfolio, its Postgres 19.0 and its Valkey 9.2.2 with the
+stack's flags, addresses and settings, from the fixture's `.env`, and
+`scripts/wealth.sh` and `smoke.sh`'s Ghostfolio checks from this tree,
+their helpers pointed at root's Podman and the script's restart at
+`podman restart`. A stand-in for Authentik answered its three endpoints at
+`auth.${DOMAIN}` over TLS under a test CA, given to Ghostfolio alone
+through `NODE_EXTRA_CA_CERTS`, and a client in Python played the browser,
+asking port 3333 where the gateway would. Ghostfolio reached nothing else.
+
+- 3.103.0 from empty, with 134 migrations: `wealth.sh` added AUD and
+  restarted Ghostfolio, and a second run changed nothing. A sign-in through
+  the stand-in returned to `/en/auth/<JWT>`, whose JWT signed in the
+  OpenID account it made, an administrator as the first. The next run gave
+  it AUD and moved its first account to AUD, a further run changed nothing
+  and `smoke.sh`'s three checks passed.
+- 3.104.0 over that database: healthy after 5 seconds, on Node 22.24.0, with
+  no migration to apply. The same sign-in began by setting `oauth_state`,
+  HttpOnly, Secure and SameSite Lax under `/api` for ten minutes, and the
+  callback returned to `/en/auth#code=<login code>`, relative and with
+  nothing in the path. `POST /api/v1/auth/oauth/exchange-code` with that
+  cookie answered 201 with a session that signed in the account 3.103.0 had
+  made. Without the cookie, with another browser's or with the code altered,
+  it answered 403. The same code from the same browser was taken again
+  within its five minutes. A callback without the cookie returned to
+  `/en/auth` alone and asked the stand-in for no token. `wealth.sh` changed
+  nothing and the checks passed.
+- With MCP off, `/mcp` and both OAuth discovery documents answered 404, and
+  so did the new consent and preview routes, to the signed-in session with
+  well-formed bodies, and no access was made. Their page,
+  `/en/oauth/authorize`, carried `X-Frame-Options: DENY` and
+  `frame-ancestors 'none'`.
+- The sign-in begins and returns at `/api/auth/oidc` and
+  `/api/auth/oidc/callback`, with no version, and `/api/v1/auth/oidc`
+  answered 404, so the gateway's `validate.sh` now asks its routers for
+  those paths and for the exchange.
+- Each stop took two seconds and ended 0.
+
+The runs below were made on 3.103.0 and earlier, on 2026-12-06 in the
+sandbox's personal box on Podman 5.4.2 under the account's systemd, with
+Postgres 18.7 and Valkey 9.2.1, unless they say otherwise.
 
 - 3.102.0 from empty, with 133 migrations: `wealth.sh` added AUD and
   restarted Ghostfolio, and a second run changed and printed nothing. Two
@@ -269,8 +304,6 @@ network.
   nothing.
 - With MCP off, `/mcp`, both OAuth discovery documents and the token route
   answered 404, and a made-up security token was refused, 403.
-- 3.103.0 from an empty database: as 3.102.0 from empty, with 134
-  migrations.
 - On 2026-12-04, against 3.102.0 under Podman 4.9.3, as 2000:2000 with a
   read-only root and no capability: Ghostfolio from empty gathered rates for
   USD and USX alone. Each account the sign-up made had no base currency, so
@@ -297,27 +330,59 @@ wrote the sign-up setting where none was, which Ghostfolio already reads as
 on, it did not say that Ghostfolio takes up to a minute to read the change,
 and with `CURRENCY` unset it blamed the database.
 
-Not run: a sign-in through Authentik (docs/gaps.md, item 3). The timer that
-runs the script. On this VM.
+Not run: a sign-in through Authentik (docs/gaps.md, item 3), for which the
+stand-in stood. The sign-in through the gateway in a browser, which carries
+the cookie and the fragment. 3.104.0 from an empty database, whose 134
+migrations are 3.103.0's. The timer that runs the script. On this VM.
 
-### Wallos 6.0.1 (2026-12-09)
+### Wallos 6.1.0 (2026-12-11)
 
-In the sandbox's personal box, on Podman 5.4.2 under the account's systemd:
-Wallos under its unit with the stack's flags, and `scripts/wallos.sh` and
-`smoke.sh`'s Wallos checks as each tree has them. Each image was built here
-from its tree's `tools/wallos`. The box had no network and no IPv6.
+On this test host's Podman 4.9.3, as root rather than under the account's
+systemd: Wallos with the stack's capabilities and flags, its settings from
+the fixture's `.env`, and `ip_unprivileged_port_start` at 0 as the estate's
+Podman settings set it, with `scripts/wallos.sh` and `smoke.sh`'s Wallos
+checks from this tree, their `lib.sh` pointed at root's Podman. Both images
+were built here from `tools/wallos`, 6.0.1's from the tree before this
+move. The containers had no proxy and no IPv6.
 
-- Both images passed their own build's checks: the logo search asks GitHub,
-  and no file of Wallos's but its tests names jsDelivr.
-- 5.13.1 from empty: `smoke.sh`'s checks failed with no account yet.
-  `wallos.sh` registered `household` in AUD and keyed it to the claim. A
-  second run changed nothing and printed its closing line alone, and the
-  checks then passed. 73 migrations, and `crond` running with the 11 jobs
-  in its crontab and the same file in `/etc/cron.d`, the double reading
-  that 6.0.1 ends.
-- Two subscriptions and three weekly cost records were then written to its
-  database: one monthly from 31 January and next due on 28 February, filed
-  under No category and Entertainment, and two of the records on one day.
+- Both images passed their own build's checks.
+- 6.0.1 from empty: 77 migrations. `wallos.sh` registered `household` in
+  AUD and keyed it to the claim, and a second run printed its closing line
+  alone. The sign-in page had no password field, a password posted to
+  `login.php` signed nobody in, `api/users/login.php` answered
+  `password_login_disabled` to JSON and to a form, and the throttle counted
+  none of them.
+- 6.1.0 over that database: healthy after a second, with no migration to
+  run. The account kept its claim and its mark, `wallos.sh` changed nothing,
+  the refusals were as on 6.0.1 and `smoke.sh`'s five Wallos checks passed.
+- 6.1.0 from empty: before any account existed, `login.php` sent a
+  stranger on to `registration.php`, which answered 200, and the API's
+  sign-in options, which from 6.1.0 offer registration on a server with no
+  account, offered none while password sign-in is off
+  (`includes/registration_offer.php`). `wallos.sh` made the account as on
+  6.0.1, and `registration.php` then sent a stranger to `login.php`. The
+  account took the settings row the migrations make, so the logo
+  backgrounds that 6.1.0 removes for a new account are kept for it.
+- With `OIDC_DISABLE_PASSWORD_LOGIN` false, `smoke.sh` failed the page for
+  its password field and the API for answering `invalid_login`.
+- `startup.sh`, `login.php`, `api/users/login.php`,
+  `includes/local_password.php`, `health.php` and nginx's site are the same
+  in both images, so the citations hold at 6.1.0. Each start moved nginx to
+  IPv4 alone, and each stop took half a second.
+- The release check now asks api.github.com through `wallos_http_get`,
+  which, like every request Wallos makes from 6.1.0, takes a proxy only
+  when one is configured. The stack configures none.
+
+The runs below were made on 6.0.1 and earlier, on 2026-12-09 in the
+sandbox's personal box on Podman 5.4.2 under the account's systemd, unless
+they say otherwise.
+
+- On 5.13.1, from empty with `household` made by `wallos.sh`, two
+  subscriptions and three weekly cost records were written to its
+  database. One subscription was monthly from 31 January and next due on
+  28 February, filed under No category and Entertainment, and two of the
+  records fell on one day. Its `crond` read the 11 jobs twice, from its
+  crontab and from the same file in `/etc/cron.d`.
 - 6.0.1 over that data: healthy after its unit's restart, with 77
   migrations. 0075 anchored the first subscription to 31 January and the
   other to its next payment, 0076 added the table for the phone app's
@@ -326,18 +391,6 @@ from its tree's `tools/wallos`. The box had no network and no IPv6.
   `/etc/cron.d` was empty and the crontab held each job once. The account
   kept its id, its key and its mark. `wallos.sh` changed nothing, and the
   checks passed, the API's refusal among them.
-- 6.0.1 from an empty database: as 5.13.1 from empty, with 77 migrations,
-  and the API refused a password before any account existed.
-- On 6.0.1, with password sign-in off, five passwords posted to `login.php`
-  and six to `api/users/login.php` were each refused and none signed in. The
-  API answered `password_login_disabled` each time, and the throttle counted
-  none of them.
-- Faults on 6.0.1: with `OIDC_DISABLE_PASSWORD_LOGIN` false, `smoke.sh`
-  failed the page for its password field and the API for answering
-  `invalid_login`. On the 5.13.1 image it failed the API as missing, naming
-  an image older than 6.0.0. Put back, every check passed.
-- Each start moved nginx to IPv4 alone, which `startup.sh` does where the
-  kernel has no IPv6.
 - At 5.13.0 on 2026-12-04, under Podman 4.9.3: the profile page, as the
   couple's session saw it, said the password is managed by the identity
   provider and offered no password field. Without the script's mark it asked
@@ -362,7 +415,8 @@ from its tree's `tools/wallos`. The box had no network and no IPv6.
 Not run: a sign-in through Authentik (docs/gaps.md, item 3), whose claim the
 stand-in of 2026-10-09 covers. The phone app's sign-in through the browser.
 With IPv6 (docs/gaps.md, item 6). A logo search from a browser behind the
-gateway. On this VM.
+gateway. On this VM. 6.1.0 under Podman 5.4.2 and the account's systemd, or
+over a database holding subscriptions.
 
 ### Valkey (2026-12-09)
 
@@ -396,7 +450,9 @@ image against it under Podman 4.9.3.
   table of 20,000 rows, each name with a non-ASCII letter, and its index
   read back whole, the index's check with `amcheck` clean and no
   collation warning. openNutrition 0.3.1 applied its 19 migrations on it
-  (openNutrition, below).
+  (openNutrition, below). On 2026-12-11 the tag's index moved to
+  `sha256:5ff02674c0b2` for a riscv64 rebuild alone, and its amd64 image is
+  the same files, layers and creation time.
 
 Not run: on the VM, or a dump from 18 restored into 19.
 
@@ -657,18 +713,22 @@ item 50).
 
 ## The household ledger
 
-### The harness against Actual 26.12.0 (2026-12-06)
+### The harness on Node 26.15.0 (2026-12-11)
 
 Under root's Podman 4.9.3, the engine the harness runs unless told another.
 
-- The image on node:26.14.0-alpine's new build, from a copy of the
-  Dockerfile differing only in its `npm ci` line, which read a cache filled
-  that day from npm's registry, `--offline`, with no network: Node v26.14.0
-  on Alpine 3.25.0, `better-sqlite3` loading its prebuilt binary, SQLite
-  3.54.1, no compiler and no npm cache, `/app` the tree's 18 files. As 2000,
-  read-only, with no capability, the job answered with its usage and
-  `up-fetch` refused for want of tokens.
+- The image on node:26.15.0-alpine, a security release with fixes in TLS,
+  HTTP/2 and undici, from a copy of the Dockerfile differing only in its
+  `npm ci` line, which read a cache filled that day from npm's registry,
+  `--offline`, with no network: Node v26.15.0 on Alpine 3.25.0, with
+  OpenSSL 3.5.10 and undici 8.14.1, `better-sqlite3` loading its prebuilt
+  binary, SQLite 3.54.1, no compiler and no npm cache, `/app` the tree's 18
+  files. As 2000, read-only, with no capability, the job answered with its
+  usage and `up-fetch` refused for want of tokens.
 - The tree as committed: 64 of 64 in 153 s through that image.
+
+The runs below were made on Node 26.14.0.
+
 - On 2026-12-02, under Docker 29.9.2, the lock, moved as
   docs/06-household.md, section 9, says, on Node 26.14.0: `@actual-app/api`
   and `@actual-app/core` to 26.12.0, and `@sqlite.org/sqlite-wasm` added,
@@ -688,7 +748,8 @@ Under root's Podman 4.9.3, the engine the harness runs unless told another.
 
 Not run: the job through Podman against a running stack. The image built on
 the VM from npm's registry (docs/gaps.md, item 5). The P4 step against an
-older release.
+older release. The tree from source on Node 26.15.0, as this host's Node is
+22.
 
 ### `make household` and 2Up (2026-12-01)
 

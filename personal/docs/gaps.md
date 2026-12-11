@@ -207,8 +207,8 @@ a `use cache` function returning typed arrays and, in Inbox Zero,
 apply, as both images are Alpine's. Each app is reached through the
 gateway's `chain-personal` alone, so by a member of `personal` signed in to
 Authentik from the LAN or a WireGuard peer, and the VM's firewall takes
-their ports from the Pi alone (the estate's docs/estate-audit-2026-12-06.md,
-finding 6). Each closes with a release of its app on a fixed Next.js, which
+their ports from the Pi alone. Trivy 0.76.2 read them on 2026-12-06 (the
+gateway's docs/records.md, the estate audited). Each closes with a release of its app on a fixed Next.js, which
 Renovate moves in. Inbox Zero's waits on a numbered release (item 44).
 
 ### 50. openNutrition has not run with openGym through Authentik

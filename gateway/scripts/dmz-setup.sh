@@ -90,6 +90,65 @@ if [[ -n "${IOT_SUBNET:-}" ]]; then
   fi
 fi
 
+# Another host already answering at PI_LAN_IP would share it with this Pi once
+# the switch is made, and the check of the gateway below cannot see that. The
+# neighbour entry is flushed first, so only an answer given now counts.
+if ! ip -4 -o addr show dev "${LAN_IF}" to "${PI_LAN_IP}/32" 2>/dev/null | grep -q .; then
+  ip neigh flush to "${PI_LAN_IP}" dev "${LAN_IF}" >/dev/null 2>&1 || true
+  holder=""
+  for _ in 1 2 3; do
+    ping -c 1 -W 1 -I "${LAN_IF}" "${PI_LAN_IP}" >/dev/null 2>&1 || true
+    holder="$(ip -4 neigh show "${PI_LAN_IP}" dev "${LAN_IF}" 2>/dev/null |
+                awk '{for (i = 1; i < NF; i++) if ($i == "lladdr") print $(i + 1)}')"
+    [[ -z "${holder}" ]] || break
+  done
+  if [[ -n "${holder}" ]]; then
+    echo "Another host already answers at PI_LAN_IP ${PI_LAN_IP} on ${LAN_IF}, from MAC ${holder}," >&2
+    echo "so the switch would put two hosts on one address. Move that host, which the router's" >&2
+    echo "client list names by its MAC, or set PI_LAN_IP to a free address and reserve it on the" >&2
+    echo "router, then retry. Nothing was changed." >&2
+    exit 1
+  fi
+fi
+
+# The switch leaves LAN_IF holding PI_LAN_IP and keepalived's DNS_VIP alone. A
+# terminal that reached this Pi at any other address freezes with the prompts
+# in it, and the step reverts unanswered. Under tmux or screen the run outlives
+# that terminal and is answered from a login to PI_LAN_IP. sudo drops the
+# login's SSH_CONNECTION and the multiplexer's TMUX or STY, so they are read
+# from this run's ancestry.
+SESSION_ADDR=""
+MULTIPLEXER=""
+pid=$$
+while [[ "${pid}" =~ ^[0-9]+$ ]] && ((pid > 1)); do
+  environ="$(tr '\0' '\n' 2>/dev/null <"/proc/${pid}/environ" || true)"
+  if [[ -z "${SESSION_ADDR}" ]]; then
+    SESSION_ADDR="$(sed -n 's/^SSH_CONNECTION=[^ ]* [^ ]* \([^ ]*\) .*/\1/p' <<<"${environ}")"
+  fi
+  if [[ -z "${MULTIPLEXER}" ]]; then
+    if grep -q '^TMUX=' <<<"${environ}"; then
+      MULTIPLEXER=tmux
+    elif grep -q '^STY=' <<<"${environ}"; then
+      MULTIPLEXER=screen
+    fi
+  fi
+  pid="$(awk '/^PPid:/ { print $2 }' "/proc/${pid}/status" 2>/dev/null || true)"
+done
+SESSION_GOES=0
+if [[ -n "${SESSION_ADDR}" && "${SESSION_ADDR}" != "${PI_LAN_IP}" && "${SESSION_ADDR}" != "${DNS_VIP:-}" ]] &&
+   ip -4 -o addr show dev "${LAN_IF}" to "${SESSION_ADDR}/32" 2>/dev/null | grep -q .; then
+  SESSION_GOES=1
+fi
+ATTACH="tmux attach"
+[[ "${MULTIPLEXER}" == screen ]] && ATTACH="screen -r"
+if ((SESSION_GOES)) && [[ -z "${MULTIPLEXER}" ]]; then
+  echo "This terminal reached the Pi at ${SESSION_ADDR}, which the switch to static ${PI_LAN_IP}" >&2
+  echo "removes. It would freeze with the prompts in it, and the step would revert unanswered." >&2
+  echo "Run it inside tmux (sudo apt install tmux, then tmux new -s fw) or from the Pi's own" >&2
+  echo "console. Nothing was changed." >&2
+  exit 1
+fi
+
 STAGE="$(mktemp -d)"
 trap 'rm -rf "${STAGE}"' EXIT
 render_trees "${ROOT}" "${STAGE}" nftables network >/dev/null
@@ -125,9 +184,9 @@ elif [[ "${ADMIN_AFTER}" != "${ADMIN_BEFORE}" ]]; then
   ADMIN_CHANGED=1
 fi
 if [[ "${TRUSTED_ADMIN_NARROW:-}" == 1 ]]; then
-  FRESH="from ${ADMIN_SUBNET}"
+  FRESH_RANGE="${ADMIN_SUBNET}"
 else
-  FRESH="from ${LAN_SUBNET}"
+  FRESH_RANGE="${LAN_SUBNET}"
 fi
 
 echo "Current addressing on ${LAN_IF}:"
@@ -149,8 +208,22 @@ if [[ ${ADMIN_CHANGED} -eq 1 ]]; then
   51821 admit, to ${TRUSTED_ADMIN_LAN} alone: no WireGuard peer reaches either.
   This session survives the reload whatever the set says, so the auto-revert
   CANNOT catch a lockout that appears only at the next login. Before typing
-  'keep', log in afresh over SSH ${FRESH}, and answer the prompt for it.
+  'keep', log in afresh over SSH from ${FRESH_RANGE}, and answer the prompt for it.
 ******************************************************************************
+WARN
+fi
+if ((SESSION_GOES)); then
+  cat <<WARN
+
+This terminal reached the Pi at ${SESSION_ADDR}, which the switch removes, so it
+freezes once you answer y and shows nothing more. The run carries on inside
+${MULTIPLEXER}. Within two minutes of the freeze, in another terminal on a
+computer in ${FRESH_RANGE}:
+
+  ssh ${SUDO_USER:+${SUDO_USER}@}${PI_LAN_IP}
+  ${ATTACH}
+
+then answer the prompts there.
 WARN
 fi
 read -r -p "Proceed? [y/N] " reply
@@ -219,6 +292,14 @@ mkdir -p "${BACKUP}/network"
 cp -a /etc/systemd/network/. "${BACKUP}/network/" 2>/dev/null || true
 NETWORKD_WAS_ENABLED=0
 systemctl is-enabled --quiet systemd-networkd 2>/dev/null && NETWORKD_WAS_ENABLED=1
+# Starting networkd starts its sockets too, and a netlink event on one starts
+# networkd again. disable --now stops the service alone, so the revert stops
+# the sockets this run started with it.
+networkd_sockets() {
+  systemctl list-units --type=socket --state=active --plain --no-legend 'systemd-networkd*.socket' \
+    2>/dev/null | awk '{print $1}' || true
+}
+NETWORKD_SOCKETS="$(networkd_sockets)"
 
 # Raspberry Pi OS runs NetworkManager. Left managing ${LAN_IF} beside networkd,
 # the two fight over its addresses, and NetworkManager's reapply deletes any
@@ -275,7 +356,12 @@ revert() {
   if [[ "${NETWORKD_WAS_ENABLED}" -eq 1 ]]; then
     systemctl restart systemd-networkd || failed+=("restarting systemd-networkd")
   else
-    systemctl disable --now systemd-networkd || failed+=("stopping systemd-networkd")
+    started=()
+    while IFS= read -r socket; do
+      [[ -n "${socket}" ]] && ! grep -qxF "${socket}" <<<"${NETWORKD_SOCKETS}" && started+=("${socket}")
+    done <<<"$(networkd_sockets)"
+    systemctl stop "${started[@]}" systemd-networkd.service || failed+=("stopping systemd-networkd")
+    systemctl disable systemd-networkd || failed+=("disabling systemd-networkd")
   fi
 
   if [[ "${DMZ_EXISTED}" -eq 1 ]]; then
@@ -358,21 +444,34 @@ if ! gateway_answers; then
   exit 1
 fi
 
-echo
-echo "Ruleset and addressing applied, and ${ROUTER_IP} answers as the gateway."
-echo "Verify from another terminal NOW:"
-echo "check both connectivity and that ${PI_LAN_IP} still answers."
 # One 120-second window for both prompts: the candidate is never left loaded
 # longer waiting for an answer.
 deadline=$((SECONDS + 120))
+echo
+echo "Ruleset and addressing applied, and ${ROUTER_IP} answers as the gateway."
+echo "The 120 seconds have started. In another terminal, on a computer in ${FRESH_RANGE}:"
+echo
+if ((SESSION_GOES)); then
+  echo "  ssh ${SUDO_USER:+${SUDO_USER}@}${PI_LAN_IP}"
+  echo "  ${ATTACH}"
+  where="there, in this run"
+else
+  echo "  ssh ${SUDO_USER:+${SUDO_USER}@}${PI_LAN_IP} true"
+  where="here"
+fi
+echo
 if [[ ${ADMIN_CHANGED} -eq 1 ]]; then
-  echo "The ruleset ${ADMIN_CHANGES} trusted_admin: this session proves nothing about the next login."
-  if ! read -r -t 120 -p "Logged in afresh over SSH ${FRESH}? [y/N] " fresh ||
+  echo "The ruleset ${ADMIN_CHANGES} trusted_admin, so this session proves nothing about the next"
+  echo "login. If that one logs in, answer y ${where}, then type keep. Anything else, or no"
+  echo "answer, reverts."
+  if ! read -r -t 120 -p "Logged in afresh over SSH from ${FRESH_RANGE}? [y/N] " fresh ||
      [[ "${fresh}" != "y" && "${fresh}" != "Y" ]]; then
     trap - ERR INT TERM HUP
     revert
     exit 1
   fi
+else
+  echo "If that logs in, type keep ${where}. Anything else, or no answer, reverts."
 fi
 left=$((deadline - SECONDS))
 if ((left > 0)) && read -r -t "${left}" -p "Type 'keep' within ${left}s to make it permanent: " answer &&

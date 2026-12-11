@@ -512,6 +512,28 @@ Every package upgrade that restarts networkd, and every `nmcli` touch on the
 interface, becomes a flap while this host serves. Two managers on one
 interface also fight over the static address.
 
+### `firewall-setup.sh` refuses a taken `STANDBY_LAN_IP` and a terminal the switch would freeze (2026-12-11)
+
+Before it changes anything, it refuses a `STANDBY_LAN_IP` that another host
+answers ARP for. It also refuses a run whose SSH login reached this host at
+another address on `LAN_IF`, unless the run is inside tmux or screen.
+
+**Why.** The gateway's firewall step reverted twice on the Pi for these
+reasons, and refuses both now (the gateway's docs/decisions.md, `dmz-setup.sh`
+refuses a taken `PI_LAN_IP` and a terminal the switch would freeze). The
+switch here is the same: it leaves `LAN_IF` holding `STANDBY_LAN_IP` and
+keepalived's `DNS_VIP` alone. A second holder of the address answers the fresh
+login in this host's place. A terminal on any other address freezes with the
+prompt in it, and the step reverts unanswered. Under a multiplexer the run
+outlives that terminal, and the step says before `Proceed?` how to reach it
+again. sudo drops `SSH_CONNECTION`, `TMUX` and `STY`, so the step reads them
+from its own ancestry, as root may.
+
+**Do not** probe without flushing the neighbour entry first, which counts a
+host that has since left, or read `SSH_CONNECTION` from the step's own
+environment, which finds nothing under sudo. A warning in place of either
+refusal leaves a run nobody can answer.
+
 ### Wi-Fi and Bluetooth off (2026-09-26)
 
 `config.txt` gets `dtoverlay=disable-wifi` and `disable-bt`, under an

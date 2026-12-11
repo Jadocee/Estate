@@ -203,9 +203,9 @@ that builds itself in JavaScript shows nothing. A Playwright browser beside
 it would be a Chromium on the network with a way out, and is not run. It
 reaches only TCP 80 and 443 and UDP 443 on public addresses, so a watch on
 another port, or on anything at home, fails. It refuses a `file://` URL, and
-a private or reserved address, itself as well, at the address a watch names
-and at each redirect, but it looks the name up again to connect, so the
-firewall is what holds whatever a DNS answer says. It checks each HTTPS
+a private or reserved address, itself as well, at the address a watch names,
+at each redirect and in the answer each connection's own lookup gives. The
+firewall holds even so, should a release check less. It checks each HTTPS
 page's certificate against the CA bundle its image carries, which upstream's
 image does not, so a page served under a certificate the bundle does not
 trust for the site's name is refused, and the watch says why

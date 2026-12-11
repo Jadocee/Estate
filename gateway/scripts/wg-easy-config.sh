@@ -6,9 +6,12 @@
 # applies, on every run, what can change in place: the host and port peers are
 # told to dial, the port wg0 listens on, and the DNS server peers are given. It
 # also sets two values that have no INIT_* variable, whose database defaults
-# would otherwise stand: masquerade device eth0, with which, on a Pi whose LAN
-# interface is not eth0, peer traffic is never source-NATed and reaches
-# nothing, and peer keepalive 0.
+# would otherwise stand: the interface's device eth0, and peer keepalive 0.
+#
+# It empties wg-easy's hooks first. They are seeded to masquerade peers with
+# legacy iptables, which the Pi's kernel does not have: wg-quick up then fails
+# and wg-easy exits at every start. The firewall masquerades peers instead
+# (config/templates/nftables/gateway.nft.tmpl, gateway_nat).
 #
 # The tunnel's CIDR is compared, and changed only with --renumber: wg-easy then
 # gives every peer a new address, which breaks every configuration imported
@@ -101,7 +104,7 @@ try:
     dev, cidr, iport = con.execute("select device, ipv4_cidr, port from interfaces_table where name = 'wg0'").fetchone()
     uhost, uport, udns, ka = con.execute(
         "select host, port, default_dns, default_persistent_keepalive from user_configs_table where id = 'wg0'").fetchone()
-    post_up = con.execute("select post_up from hooks_table where id = 'wg0'").fetchone()[0]
+    hooks = con.execute("select pre_up, post_up, pre_down, post_down from hooks_table where id = 'wg0'").fetchone()
     # Role 1 is roles.ADMIN (shared/utils/permissions.ts). TOTP is on only once
     # a code has confirmed the key: setup stores the key with totp_verified 0.
     bare = con.execute("select username, totp_key is not null from users_table"
@@ -122,7 +125,7 @@ out = []
 if step != 0 or users == 0:
     out.append(f"setup is not finished (setup_step {step}, {users} users): the wizard is open, and an anonymous request to it creates the administrator")
 if dev != lan_if:
-    out.append(f"the masquerade device is {dev}, not {lan_if}, so peers reach nothing on the LAN: {fix('Device in Admin > Interface, then Restart Interface there')}")
+    out.append(f"the interface's device is {dev}, not {lan_if}: {fix('Device in Admin > Interface, then Restart Interface there')}")
 if cidr != subnet:
     move = (f"put WG_SUBNET back to {cidr} in .env, or Change CIDR in Admin > Interface and Restart Interface there,"
             " which breaks every configuration imported so far") if totp else "make reload RENUMBER=1 moves every peer"
@@ -136,12 +139,9 @@ if json.loads(udns or "[]") != [dns]:
     out.append(f"peers resolve through {udns}, not [{dns}], and the split-horizon rewrite goes with it: {fix('DNS in Admin > Config')}")
 if str(ka) != keepalive:
     out.append(f"new peers get keepalive {ka}, not {keepalive}: {fix('Persistent Keepalive in Admin > Config')}")
-# Every start with DISABLE_IPV6 strips the ip6tables commands a new database is
-# seeded with, while they read as seeded (disableIpv6, server/database/sqlite.ts).
-if "ip6tables" in (post_up or ""):
-    out.append("PostUp still carries an ip6tables masquerade: DISABLE_IPV6 was unset at some start. Wg-easy strips it as it"
-               " starts with DISABLE_IPV6 \"true\": sudo ../tools/stack.sh . restart wg-easy. If it survives that, it was"
-               " edited: delete it from PostUp and PostDown in Admin > Hooks")
+if any((h or "").strip() for h in hooks):
+    out.append("wg-easy's hooks are not empty. Its seeded ones run legacy iptables, which the Pi's kernel lacks, so wg-quick up"
+               " fails and wg-easy exits at each start. The firewall masquerades peers instead: make reload empties them")
 if mode == "check":
     for name, begun in bare:
         state = "began TOTP and never confirmed a code, so it is off" if begun else "has no TOTP"
@@ -379,6 +379,34 @@ if [[ "${MODE}" == password ]]; then
   exit $?
 fi
 
+# The hooks are emptied in the database with wg-easy stopped: while they fail,
+# wg-easy exits before its API can change them. Stopping it runs the old
+# PostDown first, and wg-quick runs an empty hook as nothing.
+empty_hooks() {
+  local db hooks
+  db="$(volume_path gw_wg_easy 2>/dev/null)/wg-easy.db"
+  [[ -f "${db}" ]] || return 0
+  hooks="$(python3 -c '
+import sqlite3, sys
+con = sqlite3.connect(f"file:{sys.argv[1]}?mode=ro", uri=True)
+row = con.execute("select pre_up || post_up || pre_down || post_down from hooks_table where id = ?", ("wg0",)).fetchone()
+print((row[0] if row else "").strip())' "${db}")" || { echo "could not read wg-easy's hooks in ${db}" >&2; return 1; }
+  [[ -z "${hooks}" ]] && return 0
+  systemctl stop gw-wg-easy.service || { echo "could not stop gw-wg-easy to empty its hooks" >&2; return 1; }
+  if ! python3 -c '
+import sqlite3, sys
+con = sqlite3.connect(sys.argv[1])
+with con:
+    con.execute("update hooks_table set pre_up = ?, post_up = ?, pre_down = ?, post_down = ? where id = ?", ("", "", "", "", "wg0"))' "${db}"; then
+    echo "could not empty wg-easy's hooks in ${db}" >&2
+    systemctl start gw-wg-easy.service
+    return 1
+  fi
+  systemctl start gw-wg-easy.service || { echo "could not start gw-wg-easy" >&2; return 1; }
+  echo "hooks emptied, so wg-quick runs no iptables: the firewall masquerades peers"
+}
+empty_hooks || exit 1
+
 db_rc=0
 db_said="$(db_check)" || db_rc=$?
 if [[ ${db_rc} -eq 0 ]]; then
@@ -429,7 +457,28 @@ for _ in $(seq 1 60); do
   if curl -fsS -o /dev/null "${API}/information" 2>/dev/null; then up=1; break; fi
   sleep 2
 done
-[[ ${up} -eq 1 ]] || { echo "wg-easy is not answering on ${API}: is gw-wg-easy running?" >&2; exit 1; }
+
+# Why wg-easy is not answering, from systemd and its log. A start whose
+# wg-quick up fails exits, and systemd starts it again, so its API answers for
+# a second at a time and the next request finds nothing there.
+gone() {
+  local restarts logs
+  restarts="$(systemctl show -p NRestarts --value gw-wg-easy.service 2>/dev/null)"
+  case "${restarts}" in
+    "" | 0 | *[!0-9]*) restarts="" ;;
+    1) restarts="once" ;;
+    *) restarts+=" times" ;;
+  esac
+  logs="$(journalctl -q -o cat -n 200 CONTAINER_NAME=gw-wg-easy 2>/dev/null)"
+  echo "wg-easy is not answering on ${API}${restarts:+, and systemd has started it again ${restarts}}." >&2
+  if [[ "${logs}" == *"wg-quick up"* && "${logs}" == *"Command failed"* ]]; then
+    echo "Its wg-quick up fails, which a hook added in Admin > Hooks can cause. Its log says why:" >&2
+  else
+    echo "Its log says why:" >&2
+  fi
+  echo "  sudo journalctl -o cat CONTAINER_NAME=gw-wg-easy | tail -n 40" >&2
+}
+[[ ${up} -eq 1 ]] || { gone; exit 1; }
 
 # field prints a string as it is and anything else as JSON, so a port, a list
 # and a string each compare against the form written below.
@@ -523,6 +572,8 @@ if ! iface="$(api GET admin/interface 2>/dev/null)"; then
             "${API}/admin/interface" 2>/dev/null)" || true
   if [[ "${code}" == 401 ]]; then
     refused
+  elif [[ "${code}" == 000 ]]; then
+    gone
   else
     echo "wg-easy answered ${code} when asked for its interface settings." >&2
   fi
@@ -530,7 +581,7 @@ if ! iface="$(api GET admin/interface 2>/dev/null)"; then
 fi
 uc="$(api GET admin/userconfig)" || { echo "could not read wg-easy's peer defaults" >&2; exit 1; }
 
-# --- the interface: what wg0 is, and what PostUp masquerades through ---------
+# --- the interface: what wg0 is, and the device it names --------------------
 restart=0
 new="${iface}"
 was_device="$(field device <<<"${iface}")"
@@ -543,9 +594,9 @@ if [[ "${new}" != "${iface}" ]]; then
   restart=1
 fi
 if [[ "${was_device}" != "${LAN_IF}" ]]; then
-  echo "masquerade device set to ${LAN_IF}, was ${was_device}"
+  echo "device set to ${LAN_IF}, was ${was_device}"
 else
-  echo "masquerade device already ${LAN_IF}"
+  echo "device already ${LAN_IF}"
 fi
 if [[ "${was_listen}" != "${WG_PORT}" ]]; then
   echo "wg0 listens on ${WG_PORT} now, was ${was_listen}"
@@ -567,8 +618,8 @@ else
   cidr_off=1
 fi
 
-# Saving syncs the peers and the listen port, but PostUp, which holds the
-# masquerade, and the interface's own address change only when wg0 restarts.
+# Saving syncs the peers and the listen port, but the interface's own address
+# changes only when wg0 restarts.
 if [[ ${restart} -eq 1 ]]; then
   api POST admin/interface/restart >/dev/null || { echo "could not restart wg0" >&2; exit 1; }
   echo "wg0 restarted"

@@ -50,7 +50,7 @@ re-adoption.
   *Require branches to be up to date*, already on, then holds each release
   after the first until `dev` has `main`'s last merge, which the pull request's
   *Update branch* adds. An administrator's token still passes the rules
-  ([estate audit](estate-audit-2026-12-06.md), finding 5).
+  ([the gateway's gaps](../gateway/docs/gaps.md), item 52).
 - Archive the four repositories the estate came from.
 - File the upstream requests in [upstream.md](upstream.md). Each one, once
   accepted, retires a patch.

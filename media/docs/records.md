@@ -779,13 +779,18 @@ Not run: against the real Starr apps.
 Each from an empty `/config`, with the stack's capabilities, account and Forms
 authentication, on a test host's Docker unless a line names Podman.
 
-- On 2026-12-04, Prowlarr 3.1.0's and SABnzbd 5.1.3's new builds, which
-  change Alpine's packages alone, OpenSSL 3.5.10 and zstd 1.6.0 among them:
-  Prowlarr answered `/ping` in 4 seconds. Without the key or with a wrong one
-  it answered 401, and with it 200. A browser's `/` was sent to `/login`, and
-  an XHR without a session was answered 401. SABnzbd gave its version in a
-  second and refused its queue without a key and with a wrong one. Each ran
-  as `PUID`, which owned all of `/config`.
+- On 2026-12-11, Prowlarr 3.1.0's build ls172 and SABnzbd 5.1.3's ls285,
+  under Podman 4.9.3 with no network and the stack's capabilities, taken
+  before the three days the estate waits. Each changes Alpine's packages:
+  apk-tools 3.0.11, BusyBox 1.37.0-r32, SQLite's library 3.54.1 and xz
+  5.8.5, and SABnzbd's Python 3.14.11 with cryptography 51.0.1. Prowlarr's
+  `/app` is ls171's byte for byte but `package_info`, which names the build,
+  and SABnzbd's is ls284's. Prowlarr answered `/ping` in 2 seconds. Without
+  the key or with a wrong one it answered 401, and with it 200. Its one
+  error was the update of its definitions, which needs the network. SABnzbd
+  gave its version in 2 seconds, refused its queue without a key and with a
+  wrong one, and logged no error. Each ran as `PUID`, which owned all of
+  `/config` but Prowlarr's read-only custom definitions.
 - On 2026-12-09, Lidarr 3.1.6's build ls52, under Podman 4.9.3 with no
   network and the stack's capabilities, which changes Alpine's packages
   alone: apk-tools 3.0.11, BusyBox 1.37.0-r32, libffi 3.8.3, SQLite's
@@ -861,7 +866,9 @@ the fixture's renders.
   `sha256:cac45fb483ca`'s place) opened data the build before it made, as
   `PUID` with no capability: a table of 20,000 rows, each name with a
   non-ASCII letter, and its index read back whole, the index's check with
-  `amcheck` clean and no collation warning.
+  `amcheck` clean and no collation warning. On 2026-12-11 the tag's index
+  moved to `sha256:5ff02674c0b2` for a riscv64 rebuild alone, and its amd64
+  image is the same files, layers and creation time.
 - On 2026-12-09, Jellystat's Postgres through `start.sh`, as `PUID` with no
   capability and `PG_MEMORY_PERCENT` 8, under Podman 4.9.3 on a 16 GB
   machine: it logged `16087 MiB, 8% planned for: shared_buffers 321MB,

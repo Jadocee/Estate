@@ -256,7 +256,7 @@ send from outside `${WG_SUBNET}`.
 
 **Why.** No peer reaches the LAN, and the tunnel stays full. A peer is a device
 away from home, and its key is a credential with no second factor, carried by a
-phone lost unlocked or a laptop copied. wg-easy masquerades it to
+phone lost unlocked or a laptop copied. The firewall masquerades it to
 `${PI_LAN_IP}`, the address the VMs, Proxmox and the standby admit, so whatever
 it reached at home it would reach as the Pi.
 
@@ -375,9 +375,11 @@ and closes setup at the first start, and reaches wg-easy no further: a restart
 with changed values logs "Setup already done" and keeps the old ones. So
 `wg-easy-config.sh`, which `make reload` runs, sets through the API the host,
 the port, the DNS peers are given and wg0's listen port. It sets the CIDR only
-with `RENUMBER=1`, because that re-addresses every peer. The masquerade device
+with `RENUMBER=1`, because that re-addresses every peer. The interface's device
 and the peer keepalive have no `INIT_*` variable, and it sets those too, before
-the first peer, because each peer copies the keepalive when made.
+the first peer, because each peer copies the keepalive when made. It empties
+wg-easy's hooks first (wg-easy's hooks are empty, and the firewall masquerades
+peers).
 
 It reads the database first and logs in only when something differs and `admin`
 has no TOTP, because wg-easy answers a TOTP account's Basic login with the same
@@ -507,18 +509,38 @@ nothing.
 
 wg-easy is the one service here that keeps `NET_RAW` (Every service drops
 `NET_RAW`, and three drop every capability). Its image links legacy iptables,
-which opens a raw socket for the masquerade hooks it runs, and in the host's
-namespace `NET_ADMIN` already reaches further than `NET_RAW` would. Podman's
-default set lacks it, so the stack adds it. `validate.sh` fails wg-easy without
-both: the hooks would fail, and WireGuard would come up masquerading nothing.
-That failure was read in the image's source and Podman's defaults, and has not
-run on the Pi. Dropping the rest of the set waits for a run on the Pi, since
-nothing here can bring WireGuard up in a scratch namespace (docs/gaps.md, item
-44).
+which opens a raw socket, and in the host's namespace `NET_ADMIN` already
+reaches further than `NET_RAW` would. Podman's default set lacks it, so the
+stack adds it, and `validate.sh` fails wg-easy without both. Its hooks no
+longer run iptables (wg-easy's hooks are empty, and the firewall masquerades
+peers), so `NET_RAW` may be needless now. Dropping it, and the rest of the set,
+waits for a run on the Pi, since nothing here can bring WireGuard up in a
+scratch namespace (docs/gaps.md, item 44).
 
 **What a naive change would break.** Adding `SYS_MODULE` back to "fix" a
 module-loading error hands a container the kernel. Load the module on the host
 instead. Dropping `NET_RAW` breaks every peer's way out.
+
+### wg-easy's hooks are empty, and the firewall masquerades peers (2026-12-11)
+
+`wg-easy-config.sh` empties wg-easy's four hooks, and `gateway_nat` in
+`gateway.nft` masquerades `${WG_SUBNET}` out of `${LAN_IF}`, as the seeded
+PostUp did.
+
+**Why.** wg-easy 15.5.0 seeds hooks that run legacy iptables, and the Pi's
+kernel, 6.18.65+rpt-rpi-v8, has no legacy tables: `modprobe` found none of
+`ip_tables`, `iptable_filter` and `iptable_nat`. So `wg-quick up` failed at the
+`nat` table and wg-easy exited at every start (docs/records.md, the Pi's install
+under Podman). The hooks' other rules were already the firewall's: it admits
+`${WG_PORT}` and judges what `wg0` forwards. With the firewall off, wg-easy
+calls iptables only to remove its per-client firewall's rules, and tolerates
+each failure. The hooks are emptied in the database with wg-easy stopped,
+because while they fail wg-easy exits before its API can change them.
+
+**What a naive change would break.** Putting the seeded hooks back, or adding
+one in Admin > Hooks that runs iptables, stops wg-easy at its next start on the
+Pi, and `make smoke` fails hooks that are not empty. Turning on wg-easy's
+per-client firewall does the same, since it is built on iptables.
 
 ## The firewall and the DMZ
 
@@ -742,7 +764,7 @@ On the LAN, `${PI_LAN_IP}` as a source stands for the Pi and everything it
 masquerades, so the Pi drops what it would forward to the standby's 22, 3000 and
 3443.
 
-**Why.** wg-easy's PostUp masquerades peers with no protocol match, and netavark
+**Why.** `gateway_nat` masquerades peers with no protocol match, and netavark
 masquerades every container on a bridge that is not internal. Both leave as
 `${PI_LAN_IP}`. The standby accepts SSH from `${ADMIN_SUBNET}`, and from
 `${PI_LAN_IP}` to `${STANDBY_LAN_IP}` only. It accepts AdGuard's HTTPS on 3443
@@ -953,6 +975,28 @@ to someone looking at a terminal that still works. Replacing the ARP test with a
 ping reply reverts on every router that drops echo requests. Dropping the
 preflight comparison lets an `.env` copied from another network through every
 check that reads only the file.
+
+### `dmz-setup.sh` refuses a taken `PI_LAN_IP` and a terminal the switch would freeze (2026-12-11)
+
+Before it changes anything, it refuses a `PI_LAN_IP` that another host answers
+ARP for. It also refuses a run whose SSH login reached the Pi at another address
+on `${LAN_IF}`, unless the run is inside tmux or screen.
+
+**Why.** On the Pi's install under Podman, the step reverted twice for these
+reasons (docs/records.md, The Pi's install under Podman). Another host held
+192.168.0.2, so the fresh login the step asks for reached that host instead.
+Then the switch removed 192.168.0.10, which NetworkManager held with no expiry
+and the operator's terminal used, and the prompts froze with it. The switch
+leaves `${LAN_IF}` holding `${PI_LAN_IP}` and keepalived's `${DNS_VIP}` alone.
+The check of the gateway cannot see a second holder, since the router answers
+either way. Under a multiplexer the run outlives the frozen terminal, and the
+step says before `Proceed?` how to reach it again. sudo drops `SSH_CONNECTION`,
+`TMUX` and `STY`, so the step reads them from its own ancestry, as root may.
+
+**What a naive change would break.** Probing without flushing the neighbour
+entry first counts a host that has since left. Reading `SSH_CONNECTION` from
+the step's own environment finds nothing under sudo, so every run passes. A
+warning in place of the refusal leaves a run nobody can answer.
 
 ### `trusted_admin` narrows only behind `TRUSTED_ADMIN_NARROW=1` (2026-10-03)
 
@@ -3588,7 +3632,7 @@ partner could sign in as the other, around the account's own sign-in through
 Authentik, wherever a token was made. The other three routes make one. The
 anonymous sign-up, `POST /api/v1/user`, makes an account and hands back its
 token, and the two `access-token` routes issue an account a new one, its own
-and, for an administrator, any account's (`user.controller.ts` at 3.103.0).
+and, for an administrator, any account's (`user.controller.ts` at 3.104.0).
 Sign-up stays on in Ghostfolio, since its OpenID sign-in makes a partner's
 account only while it is (personal/docs/decisions.md), so with the anonymous
 sign-up refused here, a first sign-in through Authentik is the one way an
@@ -3996,12 +4040,16 @@ The routers `actual`, `ghostfolio` and `inbox-zero` set
 `observability.accessLogs: false`, as `nametag` (2026-12-02), `opennutrition`
 (2026-12-08) and `aurral-subsonic` (2026-12-08) do.
 
-**Why.** Each sign-in to Actual or Ghostfolio ends at a URL carrying a session:
-Actual's at `/openid-cb?token=<session token>`, a token that by default never
-expires, and Ghostfolio's at `/<language>/auth/<JWT>`, valid 180 days. Vector's
-`remote_redacted` blanks both on the way off-box, but the local log and its
-archive would keep them, and anyone who could read `gw_logs_archive` would hold
-a session for each sign-in kept there. Inbox Zero's paths name the couple's
+**Why.** Each sign-in to Actual ends at `/openid-cb?token=<session token>`, a
+token that by default never expires, and each to Ghostfolio before 3.104.0
+ended at `/<language>/auth/<JWT>`, valid 180 days. Vector's `remote_redacted`
+blanks both on the way off-box, but the local log and its archive would keep
+them, and anyone who could read `gw_logs_archive` would hold a session for each
+sign-in kept there. From 3.104.0 Ghostfolio's ends at `/en/auth` with a login
+code valid five minutes in the fragment, which no browser sends, but a release
+taken back would put the session in the path again, and its API's paths name
+the portfolio's holdings (`/api/v1/portfolio/holding/<source>/<symbol>`).
+Inbox Zero's paths name the couple's
 senders and threads, and Google's sign-in returns its code through them, so its
 log would be a record of their mail. Nametag's searches name the people the
 couple knows, and openNutrition's paths carry the days of the diary and the
@@ -4143,6 +4191,12 @@ Traefik takes Go's default, which since Go 1.24 leads with the hybrid.
 `make validate` fails a list that does not lead with it or a cap below TLS 1.3,
 and `make smoke` asks the live Traefik for the hybrid alone.
 
+From v3.8.2 Traefik warns at each load of any TLS options or servers transport
+that can still agree a classical exchange. Here those are the `default` options,
+Traefik's own `default@internal` transport and the `insecure` one through which
+Proxmox and Omada are reached. The three warnings are expected, and are the cost
+of this decision.
+
 **Why.** A session recorded today, a WireGuard configuration with its preshared
 key among what it carries, could be read once X25519 falls. An explicit list is
 easily written without the hybrid first, or without SecP256r1MLKEM768. Go's
@@ -4153,6 +4207,9 @@ docs/records.md, under Post-quantum WireGuard and TLS.
 
 **What a naive change would break.** A `curvePreferences` list added for another
 reason, without the hybrid first, rests every session's keys on X25519 alone.
+Silencing the warnings as Traefik advises, TLS 1.3 at least with the hybrids
+alone, refuses every client that offers no hybrid, the old television among
+them. On a servers transport it refuses any backend whose TLS has no hybrid.
 
 ### Traefik compresses with zstd first (2026-12-09)
 
@@ -5166,11 +5223,13 @@ Traefik keeps every query parameter in `RequestPath` by default
 websocket with `?api_key=` and its access token. Traefik's JSON writes `&` as
 `\u0026`, because logrus escapes HTML by default, so that is a separator too.
 Actual's sign-in ends at `/openid-cb?token=`, which the `token` names cover.
-Ghostfolio's ends at `/<language>/auth/<JWT>`, a token it honours for 180 days,
-in the path, so `remote_redacted` also blanks `/auth/eyJ…`, a JWT opening with
-the encoding of `{"`, and leaves `/api/v1/auth/anonymous` and
-`/en/authors/eyJunk` whole. Both routers write no access log at all (Actual's,
-Ghostfolio's and Inbox Zero's routers write no access log), nor does
+Ghostfolio's ended at `/<language>/auth/<JWT>` before 3.104.0, a token it
+honours for 180 days, in the path, so `remote_redacted` also blanks
+`/auth/eyJ…`, a JWT opening with the encoding of `{"`, and leaves
+`/api/v1/auth/anonymous` and `/en/authors/eyJunk` whole. From 3.104.0 a login
+code in the fragment, which no browser sends, takes its place, and the blanking
+stays for a release taken back. Both routers write no access log at all
+(Actual's, Ghostfolio's and Inbox Zero's routers write no access log), nor does
 `aurral-subsonic` (Aurral is at `music.${DOMAIN}` on `chain-internal`, with its
 onboarding refused). Wallos signs out with `?id_token_hint=` and its ID token, a
 JWT carrying the user's name, address and groups, which is why any name holding

@@ -202,15 +202,16 @@ it fetched from its own loopback when tried. changedetection.io fetches
 whatever a member asks it to watch. It refuses a private or reserved address
 before it connects, at the address the watch names and at each redirect
 (`is_fetch_url_allowed` in `validate_url.py`), unless
-`ALLOW_IANA_RESTRICTED_ADDRESSES` is true. It looks the name up again to
-connect, though, and a later release may check less. Of its notifications,
-only those through its own `get://`, `post://` and like handlers are checked
-so: apprise's own services, `json://` among them, delivered to the
-container's loopback.
+`ALLOW_IANA_RESTRICTED_ADDRESSES` is true. From 0.71.2 it also refuses one
+in the answer of the lookup each connection makes, for a watch and for every
+notification (`restricted_address_guard.py`). Until then it looked the name
+up again to connect, and of its notifications it checked only those through
+its own `get://`, `post://` and like handlers: apprise's own services,
+`json://` among them, were delivered to the container's loopback.
 
-So the firewall's private set is what holds after SearXNG's redirects, for a
-notification through one of apprise's services and against a DNS answer that
-changes between check and connection, a parser difference or a release.
+So the firewall's private set is what holds after SearXNG's redirects and,
+for changedetection.io, against a parser difference or a release that
+checks less.
 Nothing here speaks anything but HTTP, HTTPS and HTTP/3, so a compromised
 container cannot send mail, open SSH or tunnel out on another port.
 SearXNG's engines that use HTTP/3 fall back to TCP.

@@ -424,7 +424,7 @@ it could not stop the attack that matters. Any LAN host can already claim
 risk is a LAN host that forges TTL-255 adverts from a spoofed source, which sits
 at exactly the trust level every LAN host already has.
 
-**`${PI_LAN_IP}` as a source is more than the Pi.** wg-easy masquerades every
+**`${PI_LAN_IP}` as a source is more than the Pi.** The firewall masquerades every
 VPN peer to it, and netavark masquerades every container on a non-internal
 bridge to it. The standby accepts SSH from `${PI_LAN_IP}` addressed to
 `${STANDBY_LAN_IP}` only, and AdGuard's HTTPS on :3443 from `${PI_LAN_IP}`
@@ -590,9 +590,11 @@ through it. What surrounds it:
      smoke test, or `make schedule` for a URL, which installs
      `standby-heartbeat.timer`.
 
-   The firewall step asks for `keep` within 120 s. `host-prep.sh` stops the run
-   once for a reboot, because the memory controller that enforces AdGuard's
-   limit and the radios switched off both take effect only at boot. Resume with
+   The firewall step asks for `keep` within 120 s. Over SSH to any address but
+   `${STANDBY_LAN_IP}`, run setup inside tmux, or the step refuses, since the
+   switch cuts that login off. `host-prep.sh` stops the run once for a reboot,
+   because the memory controller that enforces AdGuard's limit and the radios
+   switched off both take effect only at boot. Resume with
    `./scripts/setup.sh --from firewall`.
 4. **Back on this Pi.** Copy the standby's `ADGUARD_USER` and
    `ADGUARD_PASSWORD` into this `.env` as `STANDBY_ADGUARD_USER` and

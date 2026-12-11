@@ -13,7 +13,7 @@ built from this directory. The same image's second entrypoint,
 `personal_direct` and never loads the budget engine.
 
 ```
-Dockerfile          node:26.14.0-alpine, npm ci from the lock file, src/
+Dockerfile          node:26.15.0-alpine, npm ci from the lock file, src/
 package.json        @actual-app/api, pinned to the server's exact version
 package-lock.json   every package beneath it, pinned
 .npmrc              no package's install script runs, here or in the image

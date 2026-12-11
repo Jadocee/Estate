@@ -207,7 +207,7 @@ services:
 
   sabnzbd:
     <<: [*hardening, *lsio-caps, *namespace]
-    image: ghcr.io/linuxserver/sabnzbd:5.1.3@sha256:a3f7aef32b8c534b85ebe4880423c2c9d783f0b23be8402c6c9593779bf44b52
+    image: ghcr.io/linuxserver/sabnzbd:5.1.3@sha256:b41d0e9402e150fe9f913cb5a69888655df6722444a4dd9fbfe44f60c24db077
     container_name: media-sabnzbd
     profiles: [usenet]
     # The image gives SABnzbd a host and no port, so it listens where
@@ -274,7 +274,7 @@ services:
 
   prowlarr:
     <<: [*hardening, *lsio-caps, *namespace]
-    image: ghcr.io/linuxserver/prowlarr:3.1.0@sha256:5411875d60114c4cedeb0a681b531da790b22e1901d7b15563a742dccea6e628
+    image: ghcr.io/linuxserver/prowlarr:3.1.0@sha256:425932f2e287921add8ce5378730de5120e4375f697006d948f1cd6abc209f67
     container_name: media-prowlarr
     environment:
       <<: *lsio-env
@@ -544,7 +544,7 @@ services:
 
   dispatcharr-db:
     <<: *hardening
-    image: docker.io/library/postgres:19.0-alpine@sha256:5486f5ec5895b1865a92723024e364ed90d09f3def5380251a0523df50608baa
+    image: docker.io/library/postgres:19.0-alpine@sha256:5ff02674c0b20dbb699e58729e56619dec69c9f3f691f303b629c0326f552c89
     container_name: media-dispatcharr-db
     profiles: [iptv]
     network_mode: service:gluetun
