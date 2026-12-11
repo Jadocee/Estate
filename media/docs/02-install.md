@@ -60,12 +60,12 @@ WireGuard peer reaches through Authentik.
 The `logs` profile runs Dozzle's agent, through which the gateway's Dozzle
 reads this VM's logs. The gateway's setup made the pair the two authenticate
 each other with, as `DOZZLE_AGENT_CERT` and `DOZZLE_AGENT_KEY`, and its
-`make dozzle-pair` makes one for a `.env` that holds none. Copy both lines
-into this `.env`. On the gateway, set `DOZZLE_REMOTE_AGENTS` to this VM's
-address and port 7007, for example `192.168.0.22:7007|media`, and add `logs`
-to its `MEDIA_PROFILES`. Its `make validate` then compares the pair, the
-agent's release and its monitor, and its `make smoke` asks the agent whether
-it accepts the pair.
+`make dozzle-pair` makes one for a `.env` that holds none. `make env-import`
+(section 3) brings both lines here. On the gateway, set
+`DOZZLE_REMOTE_AGENTS` to this VM's address and port 7007, for example
+`192.168.0.22:7007|media`, and add `logs` to its `MEDIA_PROFILES`. Its
+`make validate` then compares the pair, the agent's release and its monitor,
+and its `make smoke` asks the agent whether it accepts the pair.
 
 Authentik holds qui's side as well, for the `qui` profile. Its OpenID client,
 `qui`, admits `gateway-admins` alone, as every admin route's application does,
@@ -80,12 +80,13 @@ its secret, `AURRAL_OIDC_CLIENT_SECRET`, comes from the same seed. Aurral's
 route, `music.${DOMAIN}` on `chain-internal`, has no forward auth, as Jellyfin's
 has none, and refuses Aurral's onboarding to everyone.
 
-**The seed is the one value copied for the four.** The gateway's setup made
-`MEDIA_SSO_SEED` and derived each client's secret from it. Copy it once into
-this `.env` as `SSO_SEED`: the `env` step derives `JELLYFIN_SSO_CLIENT_SECRET`,
+**The seed is the one value the four share.** The gateway's setup made
+`MEDIA_SSO_SEED` and derived each client's secret from it. `make env-import`
+(section 3) brings it here as `SSO_SEED`, with `JELLYFIN_SSO_CLIENT_SECRET`,
 `HOMARR_SSO_CLIENT_SECRET`, `QUI_SSO_CLIENT_SECRET` and
-`AURRAL_SSO_CLIENT_SECRET` from it, the same values the gateway holds, and asks
-for the seed on a terminal while `.env` lacks it (`../tools/sso-secret.py`). A
+`AURRAL_SSO_CLIENT_SECRET` as the gateway holds them. Without it, the `env`
+step derives each from the seed, the same values, and asks for the seed on a
+terminal while `.env` lacks it (`../tools/sso-secret.py`). A
 secret already set is kept, so an install from before the seed keeps the ones
 copied by hand. With the seed empty, Jellyfin, qui and Aurral keep their own
 logins, and Homarr has none.
@@ -96,13 +97,32 @@ logins, and Homarr has none.
 sudo mkdir -p /opt/selfhost && sudo chown "$USER": /opt/selfhost
 git clone --filter=blob:none --sparse https://github.com/Jadocee/Estate.git /opt/selfhost
 git -C /opt/selfhost sparse-checkout set media tools   # this VM's directory, and the scripts hosts share
+```
+
+Then, from the admin machine, which reaches both over SSH, bring the Pi's
+values into this VM's `.env`:
+
+```bash
+ssh <you>@<the Pi> 'cd /opt/selfhost/gateway && make vm-env VM=media' |
+  ssh <you>@<this VM> 'cd /opt/selfhost/media && make env-import'
+```
+
+`make env-import` makes `.env` from `.env.example` at mode 600, fills each
+value this VM shares with the Pi and names each key it set, never a value
+(`../tools/vm-env.py`). Run it again whenever one changes on the Pi, then
+`make reload` here. A value empty on the Pi, such as `VM_MEDIA_HOST`
+until it is set there, stays as `.env.example` gives it. Before the Pi is
+installed, `cp .env.example .env && chmod 600 .env` stands in for it, and
+those values are filled by hand.
+
+```bash
 cd /opt/selfhost/media
-cp .env.example .env && chmod 600 .env
 $EDITOR .env
 ```
 
-Fill in the addresses, the paths, `COMPOSE_PROFILES` and the VPN section.
-Put your public key in `ADMIN_SSH_KEYS` as your `.pub` file holds it, ML-
+Fill in the paths and the VPN section, and anything the Pi left as the
+example gives it. Where `ADMIN_SSH_KEYS` is still empty, put your public key
+in it as your `.pub` file holds it, ML-
 DSA-44 with Ed25519, Ed25519, ECDSA or RSA of 3072 bits or more. The `host`
 step adds it to your `authorized_keys`, then holds SSH to the estate's
 policy, which admits keys alone (the gateway's docs/03-security.md, SSH on
@@ -124,7 +144,7 @@ make setup
 | `validate` | you | `scripts/validate.sh`, the same gate as `make validate` |
 | `storage` | root | the library disk, `MEDIA_DISK`, by default the one `proxmox-vm.sh --data-disk` attached: a blank disk partitioned and formatted, one already holding a filesystem labelled `media` taken as it is, and anything else refused untouched. Both are mounted by label from `/etc/fstab`, media at `DATA_ROOT` and backup at `BACKUP_DEST`'s parent. With no such disk it says so, and both stay on the VM's own disk (docs/01-proxmox.md, section 2) |
 | `gpu` | root | the card passed through, `GPU`, found and written to `.env` when empty: for NVIDIA's, Debian's 550 driver built by DKMS, nouveau kept off it, NVIDIA's container toolkit at `../tools/host-packages.txt`'s pin and its `nvidia-cdi-refresh`, which writes the card's spec for Podman at each boot. For Intel's or AMD's, the firmware and the render node. Then the card's file in `COMPOSE_FILE`, or none with no card (docs/01-proxmox.md, section 3) |
-| `host` | root | the account, the trees, Podman's settings and API socket, the five networks and the secret files containers read: gluetun's key, qui's session secret with `qui` on and the Dozzle agent's pair with `logs` on. Then the OS baseline, `../tools/host-baseline.sh`: unattended-upgrades for Debian's security suite and point updates, rebooting at `HOST_REBOOT_TIME` when they need it, sudo-rs as sudo once it reads the policy cleanly (`../tools/sudo-rs.sh`) and SSH, installed if missing and held to the estate's keys-only policy once an account that can sudo holds a key, which it asks for on a terminal |
+| `host` | root | the account, the trees, Podman's settings and API socket, the five networks and the secret files containers read: gluetun's key, qui's session secret with `qui` on and the Dozzle agent's pair with `logs` on. Then the OS baseline, `../tools/host-baseline.sh`: unattended-upgrades for Debian's security suite and point updates, rebooting at `HOST_REBOOT_TIME` when they need it, sudo-rs as sudo once it reads the policy cleanly (`../tools/sudo-rs.sh`), the kernel's settings in `../tools/kernel-hardening.conf` and SSH, installed if missing and held to the estate's keys-only policy once an account that can sudo holds a key, which it asks for on a terminal |
 | `firewall` | root | applies `table inet media`, then waits for you to type `keep` |
 | `seed` | root | qBittorrent's account, key, binding and static forwarded port. Jellyfin's known proxy. With `usenet` on, SABnzbd's port and keys |
 | `stack` | root | pulls the pinned images, and pulls or builds those made here. Before autobrr, Homarr or qui first serves anyone, it makes their accounts and Homarr's key, and it completes Aurral's onboarding before Aurral serves (steps 7, 10, 11 and 13 below). Then it brings the units up, Janitorr's only once every key it reads is in `.env` (step 12 below), waits for every container and makes `AUTOBRR_API_KEY` as autobrr's account (step 11 below) |

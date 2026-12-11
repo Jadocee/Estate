@@ -26,6 +26,10 @@
 #     (tools/sudo-rs.sh, 2026-11-23). It is switched only once sudo-rs reads
 #     the host's policy cleanly and lets every account that can sudo do so.
 #     Until then the original stays, the step goes on, and --check fails.
+#   - the kernel's settings in tools/kernel-hardening.conf, written to
+#     /etc/sysctl.d/60-selfhost-hardening.conf and applied at once by
+#     systemd-sysctl, which applies the file at every boot (2026-12-11).
+#     --check reads each one back, and notes a setting the kernel lacks.
 #   - the SSH server, installed if it is not, with the policy below in place
 #     before its first start, and started.
 #   - the keys ADMIN_SSH_KEYS in <dir>/.env gives, public keys as a .pub file
@@ -63,6 +67,8 @@ DROPIN=/etc/ssh/sshd_config.d/00-selfhost.conf
 UUCONF=/etc/apt/apt.conf.d/52selfhost-unattended-upgrades
 STAMP=/var/lib/apt/periodic/upgrade-stamp
 SSHD=/usr/sbin/sshd
+KERNEL_CONF=/etc/sysctl.d/60-selfhost-hardening.conf
+SYSCTL_APPLY=/usr/lib/systemd/systemd-sysctl
 
 # The SSH policy's choices, which the drop-in sets and --check reads back.
 # Every key exchange is a hybrid of a post-quantum one with X25519: ML-KEM,
@@ -301,6 +307,51 @@ host_keys() {
   done
 }
 
+# Whether this runs in a container, as the sandbox's boxes and the tests do.
+# A container shares its machine's kernel, and no host of the estate is one,
+# so there the kernel's settings are the machine's, and left to it.
+in_container() {
+  if command -v systemd-detect-virt >/dev/null 2>&1; then
+    systemd-detect-virt --container --quiet
+  else
+    [[ -e /run/.containerenv || -e /.dockerenv ]]
+  fi
+}
+
+# The kernel's settings as tools/kernel-hardening.conf gives them: a line of
+# "path value" for each file under /proc/sys a setting names, a pattern's every
+# match among them, or "missing key" for one this kernel lacks.
+kernel_wanted() {
+  local key value path found
+  while IFS='=' read -r key value; do
+    key="${key//[[:space:]]/}"
+    key="${key#-}"
+    [[ -n "${key}" && "${key}" != \#* ]] || continue
+    value="${value//[[:space:]]/}"
+    found=0
+    for path in /proc/sys/${key//.//}; do
+      [[ -e "${path}" ]] || continue
+      found=1
+      printf '%s %s\n' "${path}" "${value}"
+    done
+    (( found )) || printf 'missing %s\n' "${key}"
+  done <"${TOOLS}/kernel-hardening.conf"
+}
+
+# Each setting the kernel holds otherwise, as "name value, not wanted", one to
+# a line. A file the kernel will not let this read counts as differing.
+kernel_differs() {
+  local path want have
+  while read -r path want; do
+    [[ "${path}" != missing ]] || continue
+    read -r have <"${path}" 2>/dev/null || have=unreadable
+    have="${have//[[:space:]]/}"
+    [[ "${have}" == "${want}" ]] && continue
+    path="${path#/proc/sys/}"
+    printf '%s %s, not %s\n' "${path//\//.}" "${have}" "${want}"
+  done < <(kernel_wanted)
+}
+
 if [[ "${mode}" == --keys ]]; then
   echo "# $(hostname 2>/dev/null)'s SSH host keys, from tools/host-baseline.sh --keys on $(date +%F)"
   host_keys lines
@@ -451,6 +502,34 @@ if [[ "${mode}" == --check ]]; then
     fi
   fi
 
+  # The kernel, as tools/kernel-hardening.conf sets it at each boot and each
+  # host step. A setting this kernel lacks is noted, not failed: a Pi's kernel
+  # is Raspberry Pi's build, and leaves some out.
+  if in_container; then
+    note "this host is a container, whose kernel is its machine's, so the estate's kernel settings are neither written nor read here"
+  else
+    wanted="$(kernel_wanted)"
+    total="$(grep -cE '^-?[a-z]' "${TOOLS}/kernel-hardening.conf")"
+    lacks="$(grep -c '^missing ' <<<"${wanted}")"
+    count="all ${total} of the estate's settings"
+    (( lacks == 0 )) || count="the estate's settings it has, $((total - lacks)) of ${total}"
+    differ="$(kernel_differs)"
+    if ! cmp -s "${TOOLS}/kernel-hardening.conf" "${KERNEL_CONF}"; then
+      bad "${KERNEL_CONF} is not tools/kernel-hardening.conf, so a boot does not apply the estate's kernel settings: make reload writes it"
+    fi
+    if [[ -z "${differ}" ]]; then
+      ok "the kernel holds ${count}: its addresses and log hidden, ptrace, BPF, perf, kexec and userfaultfd held to root, no keystroke pushed into a terminal, shared directories protected and no ICMP redirect taken or sent (tools/kernel-hardening.conf)"
+    else
+      n="$(wc -l <<<"${differ}")"
+      found="$(head -n 3 <<<"${differ}" | paste -sd'|' | sed 's/|/, then /g')"
+      (( n > 3 )) && found+=", and $((n - 3)) more"
+      bad "the kernel differs from the estate's settings: ${found}. make reload applies them, and sudo ${SYSCTL_APPLY} ${KERNEL_CONF} says what refuses one"
+    fi
+    while read -r _ key; do
+      note "this kernel has no ${key}, so it goes without that setting of tools/kernel-hardening.conf"
+    done < <(grep '^missing ' <<<"${wanted}")
+  fi
+
   "${TOOLS}/sudo-rs.sh" --check
   exit 0
 fi
@@ -509,6 +588,29 @@ case $? in
   1) echo "WARNING: make smoke fails until sudo is sudo-rs and reads the policy cleanly." >&2 ;;
   *) exit 1 ;;
 esac
+
+# --- the kernel ----------------------------------------------------------------
+# tools/kernel-hardening.conf where a boot applies it, and applied now by the
+# same program. A setting the kernel lacks is passed over, and --check names
+# it.
+if in_container; then
+  echo "Kernel: this host is a container, whose kernel is its machine's, so the estate's settings are left to the machine."
+else
+  if ! cmp -s "${TOOLS}/kernel-hardening.conf" "${KERNEL_CONF}"; then
+    if ! install -m 0644 "${TOOLS}/kernel-hardening.conf" "${KERNEL_CONF}.new" ||
+       ! mv -f "${KERNEL_CONF}.new" "${KERNEL_CONF}"; then
+      echo "Could not write ${KERNEL_CONF}." >&2
+      exit 1
+    fi
+  fi
+  [[ -x "${SYSCTL_APPLY}" ]] && "${SYSCTL_APPLY}" "${KERNEL_CONF}"
+  refused="$(kernel_differs | wc -l)"
+  if (( refused == 0 )); then
+    echo "Kernel: the estate's settings in force (tools/kernel-hardening.conf)."
+  else
+    echo "note: the kernel holds ${refused} of the estate's settings otherwise. make smoke names them, and ${SYSCTL_APPLY} ${KERNEL_CONF} says why" >&2
+  fi
+fi
 
 # --- SSH ---------------------------------------------------------------------
 # With no SSH server running, nobody is logged in over SSH, so the policy goes

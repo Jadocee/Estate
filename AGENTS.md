@@ -27,9 +27,10 @@ holds for all of them.
 | `tests/sandbox.sh fresh` | each host's install from nothing in a new box, a line for each step | when a setup step, a purge or the baseline changes |
 | `tests/sudo-rs.sh` | `tools/sudo-rs.sh` through its checks, in a Debian 13 container | when the script or sudo-rs's floor changes |
 | `tests/ssh.sh` | the baseline's SSH part, with logins tried against the policy | when that part or openssh-server's floor changes |
-| `tests/proxmox-host.sh` | `gateway/scripts/proxmox-host.sh` in a container dressed as a Proxmox VE 9 host, `--gpu` against a sysfs of stand-in devices | when the script or openssh-server's floor changes |
+| `tests/proxmox-host.sh` | `gateway/scripts/proxmox-host.sh` in a container dressed as a Proxmox VE 9 host, `--gpu` against a sysfs of stand-in devices | when the script, `tools/kernel-hardening.conf` or openssh-server's floor changes |
 | `tests/proxmox-vm.sh` | `gateway/scripts/proxmox-vm.sh` against a stand-in for Proxmox, booting the pinned cloud image under QEMU and logging in over SSH, the media VM with a library disk and its `storage` step. `--quick` checks its refusals and cloud-init's files alone | when the script, its image or openssh-server's floor changes |
 | `tests/media-vm.sh` | the media VM's `storage` and `gpu` steps in a privileged Debian 13 container, on loop disks and a stand-in PCI bus, with Debian's NVIDIA driver built by DKMS and the toolkit installed at its pin. `--ca FILE` trusts a proxy's certificate authority | when either step, the toolkit's pin or the driver's packages change |
+| `tests/vm-env.sh` | `tools/vm-env.py` from the gateway's fixture to each VM: what each is sent, the media VM's links among them, a second run that changes nothing, `COMPOSE_PROFILES` kept once the VM has its own, and input refused whole when it is another VM's, cut short or carries a key the VM does not take | when the tool, a `vm-env` or `env-import` target or a VM's `.env.example` changes |
 | `tests/age.sh` | age built at its pin by `tools/go/Containerfile`, a post-quantum key and an archive to it, `tools/age_recipient.py`'s refusals and `tools/host-packages.sh --check` on the build | when age's pin, the Containerfile or the recipient check changes |
 
 **Shared tools.**
@@ -42,14 +43,16 @@ holds for all of them.
 | `tools/images.sh` | pulls the images made here where CI built them from the same files, and builds them otherwise | when an image is made |
 | `tools/host-packages.sh` | installs the host's packages at the versions `tools/host-packages.txt` gives, with Debian's backports as a source pinned to what the list takes from it, and builds its Go commands, age, at their pins with `tools/go/Containerfile`. `--check` reports them, `--sources` writes the sources alone | each `setup.sh`'s first step and every `make reload`. Each `smoke.sh` reads it. `tests/ssh.sh` and the sandbox's image run `--sources` |
 | `tools/age_recipient.py` | holds `BACKUP_AGE_RECIPIENT` to age's post-quantum recipient, checked to its checksum, and says why another is refused | each `validate.sh` that backs up |
-| `tools/host-baseline.sh` | sets the system under each stack: unattended-upgrades, sudo-rs and SSH. `--check` reports it, `--keys` prints the host keys | each `host-prep.sh`. Each `smoke.sh` reads it |
+| `tools/host-baseline.sh` | sets the system under each stack: unattended-upgrades, sudo-rs, the kernel's settings in `tools/kernel-hardening.conf` and SSH. `--check` reports it, `--keys` prints the host keys | each `host-prep.sh`. Each `smoke.sh` reads it |
 | `tools/sudo-rs.sh` | puts sudo-rs in sudo's place, and the original back at any failure | `tools/host-baseline.sh` |
 | `tools/host-health.sh` | checks a host's disks, memory, PID limits and a Pi's temperature against `.env` | each `<host>-health.timer`, every five minutes |
+| `tools/unit-sandbox.conf` | the systemd sandbox of each scheduled unit that runs no container: no device, no kernel setting, no new privilege and five capabilities ([docs/decisions.md](docs/decisions.md)) | each `schedule.sh`, for the alert handlers, the Pi's log prune, the standby's heartbeat and the VMs' off-box push and read-back |
 | `tools/offbox-verify.sh` | reads the newest off-box copy back against what its push recorded | each `<host>-offbox-verify.timer`, twice a month |
 | `tools/progress.sh` | draws each `setup.sh`'s progress bar | every `setup.sh` |
 | `tools/sso-secret.py` | derives each OpenID client's secret from its VM's seed, so the gateway and the VM compute the same value. `gateway` makes the seeds, `vm` fills a VM's secrets | the gateway's `sso` step, and the media and personal VMs' env step |
+| `tools/vm-env.py` | carries the values a VM's `.env` shares with the gateway's, the seed and its secrets among them, through a pipe: `export` prints them on the Pi, refusing a terminal, and `import` writes them into the VM's `.env`, made from `.env.example` where there is none | the gateway's `make vm-env`, piped from the admin machine into a VM's `make env-import` |
 | `tools/healthchecks.py` | makes a host's heartbeat check on healthchecks.io from `HEALTHCHECKS_API_KEY`, or finds it by its name, then stores its ping URL as `HEARTBEAT_URL` and empties the key | the gateway's and the standby's `heartbeat` step |
-| `tools/envfile.py` | reads a host's `.env` and writes it back in one step, its owner and mode kept | `tools/sso-secret.py`, `tools/healthchecks.py` and the media VM's `scripts/gpu.sh` |
+| `tools/envfile.py` | reads a host's `.env` and writes it back in one step, its owner and mode kept | `tools/sso-secret.py`, `tools/healthchecks.py`, `tools/vm-env.py` and the media VM's `scripts/gpu.sh` |
 | `tools/reinstall.sh` | removes a host's install (`purge`) and makes it again (`reinstall`) | `make purge` and `make reinstall` on the standby and the VMs |
 
 `tools/estate.py check` holds:
@@ -61,7 +64,8 @@ holds for all of them.
   upstream release
 - every relative link, and the typography of pages, comments and messages
 - the copies kept in several directories, and the diagrams
-- the host packages' list and keys, and every timer's zone
+- the host packages' list and keys, every timer's zone, and no unit with
+  `tools/unit-sandbox.conf` running Podman
 - the workflows' grants, pins, triggers, scripts and checkouts
 
 **Each directory stands alone on its host.** Its scripts find their tree from

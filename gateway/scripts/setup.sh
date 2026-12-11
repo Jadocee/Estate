@@ -477,15 +477,16 @@ p.write_text(s)
     step makes. WG_ADMIN_PASSWORD opens wg-easy as 'admin', and
     AUTHENTIK_BOOTSTRAP_PASSWORD opens Authentik as 'akadmin', only until
     make wg-easy-totp and make authentik-password give each account a
-    password of its own, shown once, as the end of the install says. Each
-    VM's seed goes into its .env as SSO_SEED when you install it:
-    MEDIA_SSO_SEED into media/.env and PERSONAL_SSO_SEED into personal/.env.
-    Each VM derives its OpenID clients' secrets from it, as this .env's
-    were. DOZZLE_AGENT_CERT and DOZZLE_AGENT_KEY go into media/.env as they
-    are, for its logs profile, with that VM's address and 7007 in
-    DOZZLE_REMOTE_AGENTS here (docs/03-security.md, "Dozzle's agents"). Each
-    VM's COMPOSE_PROFILES comes back here: the media VM's as MEDIA_PROFILES,
-    the apps VM's as APPS_PROFILES and the personal VM's as
+    password of its own, shown once, as the end of the install says. What
+    a VM shares with this .env reaches its .env through a pipe, from the
+    admin machine, when you install it: each VM's seed as SSO_SEED, Dozzle's
+    pair, the addresses and the rest (../tools/vm-env.py):
+      ssh <you>@<this Pi> 'cd /opt/selfhost/gateway && make vm-env VM=media' |
+        ssh <you>@<the VM> 'cd /opt/selfhost/media && make env-import'
+    For the logs profile, put that VM's address and 7007 in
+    DOZZLE_REMOTE_AGENTS here (docs/03-security.md, "Dozzle's agents"). A
+    VM's COMPOSE_PROFILES comes back here once it differs: the media VM's as
+    MEDIA_PROFILES, the apps VM's as APPS_PROFILES and the personal VM's as
     PERSONAL_PROFILES.
 
     Leave PROXMOX_HOST, each VM_*_HOST and the DMZ's two hosts empty until
@@ -516,9 +517,9 @@ step_sso() {
   echo "    made in .env: $(paste -sd' ' <<<"${made}")"
   if grep -q '_SSO_SEED$' <<<"${made}"; then
     cat <<'SEED'
-    Copy each new seed once into its VM's .env as SSO_SEED: PERSONAL_SSO_SEED
-    into personal/.env and MEDIA_SSO_SEED into media/.env. The VM's next
-    make reload derives from it every client secret its .env lacks.
+    Each new seed reaches its VM's .env as SSO_SEED, with every client
+    secret, by this Pi's make vm-env piped into that VM's make env-import
+    (../tools/vm-env.py). Then make reload there.
 SEED
   fi
 }
@@ -1056,8 +1057,8 @@ Reload complete. What .env also names, and no script here can change:
               one UDP forward. DMZ_SUBNET: the static route (docs/05-router.md)
   Public DNS  WG_HOST: an A record at the WAN address, DNS-only, which
               gw-cloudflare-ddns keeps while CF_DDNS_API_TOKEN is set. Its
-              proxy status stays as you leave it. DOMAIN: no address records
-              at all, publicly
+              proxy status stays as you leave it. make wan checks it.
+              DOMAIN: no address records at all, publicly
   AdGuard     a WG_HOST outside DOMAIN, if peers at home should reach wg0
               directly (docs/01-install.md, Changing .env after the install).
               The *.<domain> rewrite follows DOMAIN and PI_LAN_IP by itself
@@ -1095,17 +1096,21 @@ a router:
                DHCP DNS = <PI_LAN_IP> alone
                (<DNS_VIP> alone once failover is on), VLAN 20, static route.
                Change the DNS once make smoke's DNS lines pass
-  2. wg-easy   make wg-easy-totp: TOTP on for admin, its key shown here as
+  2. WG_HOST   make wan: the WAN address, whether a forward can reach the
+               Pi through it, and the A record WG_HOST needs, DNS only.
+               Then a peer on a phone, tested on mobile data
+               (docs/02-networking.md, The endpoint from away)
+  3. wg-easy   make wg-easy-totp: TOTP on for admin, its key shown here as
                a QR code, and a new password shown once. WG_ADMIN_PASSWORD
                stays in .env as it is. sudo make smoke and the daily run fail
                until it is done. After that no script can write to wg-easy:
                make reload names any value to set by hand (docs/01-install.md)
-  3. Authentik make authentik-password: a new password for akadmin, shown
+  4. Authentik make authentik-password: a new password for akadmin, shown
                once, and a value in .env that opens nothing. Then sign in at
                https://auth.<domain> as akadmin and enrol a second factor.
                The routes, groups and Jellyfin's client are already there.
                make invite adds someone to the household (docs/01-install.md)
-  4. Standby   optional, and off while DNS_VIP and STANDBY_LAN_IP are empty.
+  5. Standby   optional, and off while DNS_VIP and STANDBY_LAN_IP are empty.
                To turn it on: set both and make reload. Then build
                standby/ on a Pi Zero 2 W, put its AdGuard
                account in .env as STANDBY_ADGUARD_USER and

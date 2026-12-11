@@ -611,18 +611,40 @@ if [[ -n "${published[it-tools]:-}" ]]; then
   fi
 fi
 
-# ConvertX makes its first account for whoever opens it first, and with
-# ACCOUNT_REGISTRATION false refuses every one after (src/pages/user.tsx and
-# src/pages/root.tsx at v0.20.0): / sends an anonymous visitor to /setup
-# until that account exists, and to /login after. GET /register only
-# answers, so asking it makes nothing.
+# ConvertX asks no sign-in of its own. / gives a browser with no cookie an
+# identity of its own, a random number from 2^24 up in a cookie signed with
+# JWT_SECRET, and makes it a job (src/pages/root.tsx at v0.20.0). Each run
+# makes two such jobs, empty, which ConvertX deletes after a day. It still
+# makes its first account for whoever opens /setup first, and with
+# ACCOUNT_REGISTRATION false refuses every one after (src/pages/user.tsx):
+# /setup answers its form until that account exists, and sends the visitor
+# to /login after. GET /register only answers, so asking it makes nothing.
 if [[ -n "${published[convertx]:-}" ]]; then
   cx="http://${VM_APPS_HOST}:${published[convertx]}"
-  read -r code where < <(curl -s -o /dev/null -m 10 -w '%{http_code} %{redirect_url}\n' "${cx}/")
+  ids=()
+  for _ in 1 2; do
+    ids+=("$(curl -s -o /dev/null -D - -m 10 "${cx}/" | python3 -I -c '
+import base64, json, re, sys
+found = re.search(r"(?im)^set-cookie:\s*auth=([^;\s]+)", sys.stdin.read())
+try:
+    part = found.group(1).split(".")[1]
+    print(json.loads(base64.urlsafe_b64decode(part + "=" * (-len(part) % 4)))["id"])
+except (AttributeError, IndexError, ValueError, KeyError, TypeError):
+    print("")
+')")
+  done
+  if [[ ! "${ids[0]}" =~ ^[0-9]+$ || ! "${ids[1]}" =~ ^[0-9]+$ ]]; then
+    bad "ConvertX gave a visit to / no identity of its own, so each member signs in again after the gateway: ALLOW_UNAUTHENTICATED must be true"
+  elif [[ "${ids[0]}" == "${ids[1]}" ]] || (( ids[0] < 16777216 || ids[1] < 16777216 )); then
+    bad "ConvertX gave two browsers the identities ${ids[0]} and ${ids[1]}, so each reaches the other's files: UNAUTHENTICATED_USER_SHARING must be false"
+  else
+    pass "ConvertX gives each browser the gateway lets in an identity of its own, so no member signs in twice or reaches another's files"
+  fi
+  read -r code where < <(curl -s -o /dev/null -m 10 -w '%{http_code} %{redirect_url}\n' "${cx}/setup")
   case "${code} ${where:-}" in
-    "302 "*/setup) bad "ConvertX has no account yet, and its first visitor makes the only one there will be: make up makes CONVERTX_EMAIL's (scripts/convertx-account.sh)" ;;
-    "302 "*/login) pass "ConvertX has its account, and sends every visitor to sign in" ;;
-    *) bad "ConvertX answered an anonymous visit to / with ${code:-nothing}${where:+ to ${where}} (want a redirect to /login)" ;;
+    "200 ") bad "ConvertX has no account yet, and whoever opens /setup first makes the only one there will be: make up makes CONVERTX_EMAIL's (scripts/convertx-account.sh)" ;;
+    "302 "*/login) pass "ConvertX has its account, so no visitor takes its setup" ;;
+    *) bad "ConvertX answered /setup with ${code:-nothing}${where:+ to ${where}} (want a redirect to /login)" ;;
   esac
   # .env's account is the one there: a sign-in with it is sent home, and any
   # other is refused with 403. The form reaches curl on stdin, encoded by

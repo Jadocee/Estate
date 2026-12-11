@@ -299,6 +299,61 @@ writes: 123 of 123 checks.
   `ssh-mldsa44-ed25519` host key.
 - Not run: Raspberry Pi OS, arm64 or a client older than OpenSSH 9.0.
 
+### The scheduled units' sandbox (2026-12-11)
+
+`tools/unit-sandbox.conf`, written by each host's `scripts/schedule.sh`, in
+the sandbox's boxes with systemd 257.
+
+- The apps VM's box, with an off-box remote from `tests/sandbox.sh offbox`
+  and a backup made by `make backup`: `apps-backup-push.service` encrypted
+  and pushed the archive, probed the remote and exited 0.
+  `apps-offbox-verify.service` read it back whole and exited 0.
+- `apps-alert@.service`, with `ALERT_URL` at a listener in the box: a unit
+  that failed was reported at once. The push's alert was held at its first
+  failure, sent at its second, and its two files under `/var/lib/apps-alert`
+  were cleared by the next good push.
+- The Pi's box: `gateway-log-prune.service` removed a day directory owned by
+  another account and left unreadable to the rest, and a stale directory,
+  and kept the day's. `gateway-alert@.service` reported a failed unit.
+- The standby's box: `standby-heartbeat.service` reported to
+  `HEARTBEAT_URL`, unhealthy as an isolated box is, and
+  `standby-alert@.service` reported a failed unit.
+- `systemd-analyze security`: 2.6 for each unit with the sandbox, 9.6 for
+  the apps VM's backup and resources check without it.
+- `tools/estate.py check` failed the sandbox added to the Pi's backup unit,
+  for `backup.sh` and for its Uptime Kuma push, and to the apps VM's
+  resources check, for `tools/host-health.sh`.
+- Not run: on a host, the media and personal VMs' push and read-back, and
+  Renovate's alert.
+
+### The kernel's settings on every host (2026-12-11)
+
+`tools/host-baseline.sh` in a privileged Debian 13 container with systemd 257,
+on the build machine's kernel, 6.18, which lacks Yama, kexec and IPv6.
+
+- As a container, the apply wrote nothing and said the kernel was left to the
+  machine, and `--check` noted the same.
+- With `systemd-detect-virt` answering that it was no container, in a network
+  namespace of its own: the apply wrote
+  `/etc/sysctl.d/60-selfhost-hardening.conf`, `systemd-sysctl` applied it and
+  the run said the settings were in force. `--check` passed 18 of the 22,
+  noting the four the kernel lacked there, `net.core.bpf_jit_harden` among them
+  outside the machine's first network namespace.
+- Two values set back by hand, `kernel.kptr_restrict` 1 and
+  `fs.protected_regular` 1, failed `--check` by name. A comment added to the
+  file failed it too. The next apply put both right, and `--check` passed.
+- `systemd-sysctl` passed over a setting the kernel lacked, silently with the
+  leading `-` and with a line of its own without it, and applied the interface
+  patterns to `all`, `default` and every interface. procps's `sysctl -p` 4.0.4
+  refused a missing setting despite the `-`, which is why the scripts apply
+  the file with `systemd-sysctl`.
+- `tests/sudo-rs.sh`, which runs the apply and `--check` in its container:
+  81 of 81. The apply left the container's kernel alone and said so.
+- `tools/estate.py check` failed a line added to the file alone, naming
+  `kernel_text` in `scripts/proxmox-host.sh`.
+- Not run: on the Pi, the standby or a VM. Raspberry Pi's kernel may lack
+  some settings, which `--check` then notes rather than fails.
+
 ### age built from source (2026-12-07)
 
 `tests/age.sh` built age and age-keygen with `tools/go/Containerfile` at the
@@ -517,6 +572,24 @@ written from the database at each start.
 - Not run: on the Pi, with a real peer or with any IPv6, which this kernel
   lacked.
 
+### The endpoint's address, `make wan` (2026-12-11)
+
+On a Debian 13 test host behind a provider's NAT, with no `.env`:
+
+- Four services gave the WAN address. Here they disagreed, the connection
+  leaving by several addresses, and the note named each. A `ROUTER_WAN` among
+  them passed, as did a `WG_HOST` that resolved to any of them.
+- With `ping` stood in for, four paths: a hop in `100.64.0.0/10` after the
+  router failed as carrier-grade NAT, a private hop was a note, public hops
+  passed, and no answer after the router was a note.
+- `ROUTER_WAN` in `100.64.0.0/10`, private and another public address each
+  failed with its own remedy, and one malformed stopped it at exit 2.
+- `WG_HOST` with no record and one that resolved elsewhere failed, and one at a
+  Cloudflare address failed as proxied. With `dig` stood in for, an AAAA record
+  failed as well.
+- Not run: on the Pi, behind a real carrier-grade or double NAT, or with a real
+  `ping` meeting a router's time-exceeded reply.
+
 ### Post-quantum WireGuard and TLS (2026-12-01)
 
 - wg-easy 15.5.0, read: each new peer's preshared key comes from `wg genpsk` and
@@ -696,12 +769,12 @@ schedule pausing it early on Sundays.
 - Not run: against a Samsung television, on the Pi or with the lists from their
   own hosts.
 
-### The Proxmox host's script (2026-12-10)
+### The Proxmox host's script (2026-12-11)
 
 `tests/proxmox-host.sh` ran `scripts/proxmox-host.sh` in a Debian 13 container
 dressed as a fresh Proxmox VE 9 host, its enterprise repositories on, trixie's
-OpenSSH running and root's `authorized_keys` a link into `/etc/pve`: 108 of
-108.
+OpenSSH running and root's `authorized_keys` a link into `/etc/pve`: 110 of
+110.
 
 - With no key for root it exited 1, naming `ssh-copy-id`, and wrote no policy.
   It had turned the enterprise repositories off, in deb822 files and a `.list`,
@@ -742,6 +815,12 @@ OpenSSH running and root's `authorized_keys` a link into `/etc/pve`: 108 of
   card after a later boot and the framebuffer's option lost. On a host
   booted by `proxmox-boot-tool`, the options went to `/etc/kernel/cmdline`,
   refreshed by it, with no GRUB file.
+- In the container, the kernel's settings were neither written nor read, and
+  `--check` noted it. Outside the test, its kernel code ran in a privileged
+  Debian 13 container with systemd 257 and its own network namespace, the
+  container check stood aside: it wrote `/etc/sysctl.d/60-selfhost-hardening.conf`
+  equal to `tools/kernel-hardening.conf`, `systemd-sysctl` applied it and
+  `--check`'s lines passed, noting the settings the machine's kernel lacked.
 - Not run: on a Proxmox host. `pveversion` was a stand-in, `/etc/pve` an
   ordinary directory and `pvesh` absent, so no test notification was sent.
   No card was bound to `vfio-pci` by a real boot.

@@ -8,7 +8,7 @@ rest of `.env` has working defaults, or is generated.
 | Decide or supply | Why | Where it goes |
 |---|---|---|
 | The VM's address, `192.168.0.23` in the examples, outside the router's DHCP pool and reserved there to the VM's MAC | the gateway forwards to it. Proxmox's firewall passes no DHCP, so the address is set in the VM itself, and `make smoke` fails a lease | `VM_PERSONAL_HOST`, here and in the gateway's `.env`. The router (the gateway's docs/05-router.md, section 1). The VM's `/etc/network/interfaces` (docs/01-proxmox.md, section 1) |
-| The gateway's `PERSONAL_SSO_SEED` | each app that signs in through Authentik refuses to start without its client's secret, which each side derives from this seed, so it is the one value copied, once | `SSO_SEED` here, or typed when the `env` step asks for it (sections 2 and 3) |
+| The gateway's `PERSONAL_SSO_SEED` | each app that signs in through Authentik refuses to start without its client's secret, which each side derives from this seed | `SSO_SEED` here, brought by `make env-import` with the other values shared with the gateway, or typed when the `env` step asks for it (sections 2 and 3) |
 | The household's currency, an ISO 4217 code such as `AUD` | Wallos's account is made in it, and each Ghostfolio account takes it as its base currency | `CURRENCY` |
 | Whether openGym runs, and who administers it | it is on as shipped. Each partner signs in through Authentik, and an administrator sees every profile's counts and makes invite codes | `COMPOSE_PROFILES` and the gateway's `PERSONAL_PROFILES`, then `OPENGYM_ADMIN_UIDS` (section 4, step 5) |
 | Whether to move the pins `make check-tags` reports as behind | a pin moved before any data exists costs nothing. Actual's moves later only in lockstep with the household job | the stack files (section 3) |
@@ -72,11 +72,10 @@ gateway makes. On the Pi:
   (`gym,circle,nutrition` as both ship), and `PERSONAL_SSO_SEED`, the seed
   of every client's secret here. Its `make reload` makes the seed where its
   `.env` holds none, derives each empty `<APP>_OIDC_CLIENT_SECRET` from it
-  and gives each to its client, and keeps a secret already set. Read the
-  seed for section 3 in the gateway's checkout:
-  `sed -n 's/^PERSONAL_SSO_SEED=//p' .env`. The router reserves
-  `VM_PERSONAL_HOST` outside its DHCP pool (the gateway's docs/05-router.md,
-  section 1).
+  and gives each to its client, and keeps a secret already set. Its
+  `make vm-env VM=personal` carries the seed here (section 3). The router
+  reserves `VM_PERSONAL_HOST` outside its DHCP pool (the gateway's
+  docs/05-router.md, section 1).
 - **Its routes** to this VM are in
   `config/templates/traefik/dynamic/personal.yaml.tmpl`, each on
   `chain-personal`: `budget`, `wealth`, `subs`, `links`, `gym`, `inbox`,
@@ -130,8 +129,26 @@ health paths, the clients and the profiles.
 sudo mkdir -p /opt/selfhost && sudo chown "$USER": /opt/selfhost
 git clone --filter=blob:none --sparse https://github.com/Jadocee/Estate.git /opt/selfhost
 git -C /opt/selfhost sparse-checkout set personal tools   # this VM's directory, and the scripts hosts share
+```
+
+Then, from the admin machine, which reaches both over SSH, bring the Pi's
+values into this VM's `.env`:
+
+```bash
+ssh <you>@<the Pi> 'cd /opt/selfhost/gateway && make vm-env VM=personal' |
+  ssh <you>@<this VM> 'cd /opt/selfhost/personal && make env-import'
+```
+
+`make env-import` makes `.env` from `.env.example` at mode 600, fills each
+value this VM shares with the Pi and names each key it set, never a value
+(`../tools/vm-env.py`). Run it again whenever one changes on the Pi, then
+`make reload` here. A value empty on the Pi, such as `VM_PERSONAL_HOST`
+until it is set there, stays as `.env.example` gives it. Before the Pi is
+installed, `cp .env.example .env && chmod 600 .env` stands in for it, and
+those values are filled by hand.
+
+```bash
 cd /opt/selfhost/personal
-cp .env.example .env && chmod 600 .env
 make check-tags
 ```
 
@@ -147,14 +164,15 @@ days old, as the gateway's dashboard does (docs/05-operations.md).
 $EDITOR .env
 ```
 
-Fill in the addresses, `DOMAIN`, `CURRENCY`, the paths, `COMPOSE_PROFILES`,
-`BACKUP_AGE_RECIPIENT` (docs/01-proxmox.md, section 3) and `ADMIN_SSH_KEYS`,
-your public key as your `.pub` file holds it, ML-DSA-44 with Ed25519,
-Ed25519, ECDSA or RSA of 3072 bits or more, which the `host` step adds to
-your `authorized_keys` before it holds SSH to the estate's policy, keys
-alone among it (the gateway's docs/03-security.md, SSH on every host). Copy
-the gateway's `PERSONAL_SSO_SEED` into `SSO_SEED`, or leave it empty for the
-`env` step to ask for it on the terminal, without echo. The
+Fill in `CURRENCY`, the paths and anything the Pi left as the example gives
+it: `BACKUP_AGE_RECIPIENT` (docs/01-proxmox.md, section 3) and
+`ADMIN_SSH_KEYS` among them, your public key as your `.pub` file holds it,
+ML-DSA-44 with Ed25519, Ed25519, ECDSA or RSA of 3072 bits or more, which
+the `host` step adds to your `authorized_keys` before it holds SSH to the
+estate's policy, keys alone among it (the gateway's docs/03-security.md, SSH
+on every host). `SSO_SEED` is the gateway's `PERSONAL_SSO_SEED`, which
+`make env-import` brought. Without it, the `env` step asks for it on the
+terminal, without echo. The
 `<APP>_SSO_CLIENT_ID` values ship filled and must stay as they are. Leave
 the other secrets empty: the `env` step generates each one, and derives each
 client's secret from `SSO_SEED`. Leave the `HOUSEHOLD_*` values empty for
@@ -170,7 +188,7 @@ make setup
 | `preflight` | you | the tools, `age` among them, `rclone` with `BACKUP_OFFBOX_REMOTE` set and rootless Podman's `newuidmap`, and that `LAN_IF` really holds `VM_PERSONAL_HOST` |
 | `env` | you | generates every empty secret, never one bound to a database that already holds data, which it asks root to look for. Derives each client's empty secret from `SSO_SEED`, which it asks for on a terminal while it is empty too |
 | `validate` | you | `scripts/validate.sh`, the same gate as `make validate` |
-| `host` | root | the account `personal` at `PUID`, with its subordinate IDs, lingering session and Podman settings, the trees with their owners, bridge filtering and the eight networks in its Podman. Then the OS baseline, `../tools/host-baseline.sh`: unattended-upgrades for Debian's security suite and point updates, rebooting at `HOST_REBOOT_TIME` when they need it, sudo-rs as sudo once it reads the policy cleanly (`../tools/sudo-rs.sh`) and SSH, installed if missing and held to the estate's keys-only policy once an account that can sudo holds a key, which it asks for on a terminal |
+| `host` | root | the account `personal` at `PUID`, with its subordinate IDs, lingering session and Podman settings, the trees with their owners, bridge filtering and the eight networks in its Podman. Then the OS baseline, `../tools/host-baseline.sh`: unattended-upgrades for Debian's security suite and point updates, rebooting at `HOST_REBOOT_TIME` when they need it, sudo-rs as sudo once it reads the policy cleanly (`../tools/sudo-rs.sh`), the kernel's settings in `../tools/kernel-hardening.conf` and SSH, installed if missing and held to the estate's keys-only policy once an account that can sudo holds a key, which it asks for on a terminal |
 | `firewall` | root | applies `table inet personal`, then waits for you to type `keep` |
 | `stack` | root | pulls the pinned images and pulls or builds those made here into the account's, the household job's among them, renders its units and stops and removes those of a profile switched off, and starts everything `COMPOSE_PROFILES` enables, waiting for every container to be healthy. Then it makes Wallos's one account (`scripts/wallos.sh`), sets Ghostfolio's sign-up and currency (`scripts/wealth.sh`) and, with `nutrition` on, loads openNutrition's bundled food data once (`scripts/nutrition.sh --seed`) |
 | `household` | you | with `HOUSEHOLD_MIRROR=true`, checks that both budgets hold the ledger's model (docs/06-household.md). Otherwise says there is nothing to prepare |

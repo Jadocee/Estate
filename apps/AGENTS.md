@@ -172,9 +172,11 @@ VM's forward chain.
    model** (`PINS` and `ABSENT` in `validate.sh`). For SearXNG and
    changedetection.io, that is the bind address. For changedetection.io, it
    is also the version check, `file://` and reserved addresses. For
-   ConvertX, it is registration, unauthenticated use, sharing and plain
-   HTTP, with no `PUID` or `PGID` given, since its entrypoint would stop on
-   them. `validate.sh` fails each other value.
+   ConvertX, it is registration off, an identity for each browser and none
+   shared, and no plain HTTP, with no `PUID` or `PGID` given, since its
+   entrypoint would stop on them. `validate.sh` fails each other value, and
+   the gateway's fails ConvertX's route without forward authentication,
+   since it asks no sign-in of its own.
 10. **`.env` is never committed and never archived in plaintext**, and holds
     plain `KEY=value` lines only. `load_env` parses it literally, never by
     sourcing it, and `validate.sh` fails a line the stacks and the scripts

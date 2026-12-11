@@ -26,6 +26,9 @@ The Proxmox host itself is configured by hand, from
 [gateway/docs/08-proxmox.md](gateway/docs/08-proxmox.md). No directory runs on
 it.
 
+**Setting it up from nothing:** [docs/setup.md](docs/setup.md) gives the order
+across the machines, and what each step needs before it.
+
 ## Optional hosts
 
 - **The standby.** Failover is off while the gateway's `DNS_VIP` and
@@ -89,6 +92,7 @@ person to read and merge ([renovate/](renovate/)).
 
 | Page | What it holds |
 |---|---|
+| [docs/setup.md](docs/setup.md) | the order to set the machines up in, from nothing, each step's page named |
 | [AGENTS.md](AGENTS.md) | the briefing across directories: layout, contracts, workflow, conventions |
 | [docs/decisions.md](docs/decisions.md) | the decisions in force across the estate, and why |
 | [docs/operator-checklist.md](docs/operator-checklist.md) | what only the operator can do: settings outside the repository, values to choose, drills |

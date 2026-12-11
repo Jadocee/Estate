@@ -573,6 +573,19 @@ this `.env`'s profiles, and refuses one it could not converge.
   user. Whoever may view a board may read everything Homarr can ask of each
   integration on it, through any widget, so Jellyfin and Seerr stay on the
   admin board: `make validate` refuses either on a board anyone else views.
+- **The other VMs' apps.** Below the costs, the media board links the
+  household's apps on the other two VMs. From the apps VM it links SearXNG,
+  BentoPDF, IT-Tools, CyberChef, PrivateBin, ConvertX and
+  changedetection.io. From the personal VM it links Actual, Ghostfolio,
+  Wallos and linkding. `LINK_APPS` and `LINK_PERSONAL` in `.env` name each
+  VM and the profiles it runs, and `make env-import` sets both from the Pi,
+  empty while the Pi routes to no such VM. A tile shows while its VM and
+  profile are named, and each opens through the Pi's route. Homarr pings
+  none of them, since it reaches no other VM by name. The personal VM's
+  routes admit the `personal` group alone, so its tiles show to every
+  viewer but open for that group alone. openGym, Inbox Zero, Nametag and
+  openNutrition have no icon of their own in the set `images/homarr`
+  fetches, and are not linked.
 - **Keys made in each app.** The install puts each in `.env` before the
   `dashboard` step: `JELLYFIN_API_KEY` in the `jellyfin` step,
   `AUTOBRR_API_KEY` in the `stack` step and the rest in the `firstrun` step,

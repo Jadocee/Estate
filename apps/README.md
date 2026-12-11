@@ -106,9 +106,8 @@ Three more carry what the household meets:
   of them. The controller holds every Wi-Fi passphrase, so its route is on
   `chain-admin-sameorigin`, `chain-admin` framed by its own origin for its
   report export, and its application is the administrators' alone. ConvertX
-  keeps one local account behind it, made from `.env` the moment it first
-  serves, and refuses every account after that one, and changedetection.io
-  asks for `.env`'s password (docs/02-install.md).
+  asks no second sign-in and keeps each browser's files to it, and
+  changedetection.io asks for `.env`'s password (docs/02-install.md).
 - **Search that keeps the household's devices out of it.** SearXNG asks the
   search engines itself, without cookies, and fetches every thumbnail itself
   through its image proxy, so no member's browser shows an image host its

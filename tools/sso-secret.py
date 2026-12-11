@@ -1,5 +1,5 @@
 """Each OpenID client's secret, derived from its VM's seed, so the gateway and
-the VM compute the same value and only the seed is ever copied by hand.
+the VM compute the same value and only the seed need cross, by tools/vm-env.py.
 
   sso-secret.py gateway ENV    make PERSONAL_SSO_SEED and MEDIA_SSO_SEED where
                                ENV holds none, then fill every empty

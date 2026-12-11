@@ -163,6 +163,120 @@ VM, behind Authentik and Proxmox's own login.
   completed one, for disabling in wg-easy. It is a note, not a failure, since a
   device kept for travel may sit unused that long.
 
+## The endpoint from away
+
+A peer away from home dials `${WG_HOST}` on UDP `${WG_PORT}`. Three things
+carry it to the Pi, and every check inside the house passes without any of
+them:
+
+1. `${WG_HOST}`, in a public zone of its own, resolves to the household's
+   **WAN address**: the public IPv4 address the internet sees every device at
+   home come from.
+2. That address is the router's own, so what is sent to it reaches the router,
+   not a NAT of the ISP's in front of it.
+3. The router forwards UDP `${WG_PORT}` to `${PI_LAN_IP}` and nothing else
+   ([05-router.md](05-router.md) §3).
+
+`make wan` on the Pi checks the first two and prints what the record and the
+forward must hold. It changes nothing, needs no root and runs before setup as
+well as after, reading `.env` where it exists:
+
+```bash
+make wan                            # the WAN address, the path out and WG_HOST's record
+make wan ROUTER_WAN=203.0.113.7     # the same, held against the router's own WAN address
+```
+
+### Finding the WAN address
+
+Any of these, which should agree:
+
+- `make wan` asks four services outside, Cloudflare's trace among them, and
+  prints the address most of them saw.
+- From any device at home with its own VPN off, `curl -4 https://api.ipify.org`
+  or any "what is my IP" page.
+- The router's status page, which shows the IPv4 address on its WAN port. This
+  one is the router's view, not the internet's, and the next section turns on
+  whether the two match.
+
+An IPv6 address is not the one: nothing in the estate answers over IPv6
+([05-router.md](05-router.md) §1, "IPv6: off on the LAN"), so `${WG_HOST}` has
+an A record and no AAAA.
+
+### Whether a forward can reach the Pi
+
+A forward on the router works only while the router itself holds the WAN
+address. `make wan ROUTER_WAN=<the router's WAN address>` settles it:
+
+| The router's WAN address | What it means | What to do |
+|---|---|---|
+| the WAN address | the router holds the public address | forward the port, and nothing else is needed |
+| in `100.64.0.0/10`, 100.64.x.x to 100.127.x.x | carrier-grade NAT: the ISP shares one public address among many customers, and nothing unasked passes it | ask the ISP for a public IPv4 address. Many give one on request, some for a fee |
+| private: `10.x.x.x`, `172.16.x.x` to `172.31.x.x` or `192.168.x.x` | double NAT: another router, usually the ISP's modem, stands in front of this one | put that device in bridge mode, so this router holds the WAN address. Failing that, forward UDP `${WG_PORT}` on it to this router's WAN address too |
+| another public address | the ISP translates it again | ask the ISP for a public IPv4 address that is the router's own |
+
+Without `ROUTER_WAN` it follows the first three hops towards `1.1.1.1`. A hop in
+`100.64.0.0/10` after the router is carrier-grade NAT, and fails. A private hop
+there is a second router or the ISP's own network, and is a note. The path is a
+hint, while the router's own WAN address is the answer. A connection with no
+public IPv4 address cannot hold the endpoint, and the estate has no relay to
+stand in for one.
+
+### Static or not
+
+An address the ISP's plan does not call static is dynamic, however long it has
+stayed the same. A static one needs the record made once. A dynamic one leaves
+it stale at the next change, which only a peer away from home notices, so let
+the optional DDNS updater keep it (docs/01-install.md, Post-install, step 6).
+Its first cycle makes the record, DNS only, and the next section is then done.
+
+### The record
+
+In Cloudflare, in the zone that holds `${WG_HOST}`, which is not the zone that
+holds `${DOMAIN}`:
+
+1. **DNS**, then **Records**, then **Add record**.
+2. **Type** A. **Name** `${WG_HOST}`'s label within that zone: `wg` for
+   `wg.example.net` in the zone `example.net`. **IPv4 address** the WAN
+   address. **Proxy status** off, so it reads **DNS only** and the cloud is
+   grey. **TTL** Auto.
+3. Save, and delete any AAAA record of the same name.
+
+Proxied is the dashboard's default, and a proxied record breaks WireGuard
+entirely: UDP cannot pass Cloudflare's proxy. Another DNS host takes the same
+A record and has no proxy to turn off. Then `make wan` again, which asks
+`1.1.1.1` as a peer away from home would, and should print
+`OK    ${WG_HOST} resolves to <the WAN address>`. The record name goes into
+`.env` as `WG_HOST`, asked for by setup's env step.
+
+### The first peer, and a test from outside
+
+Post-install steps 2 and 3 come first: the forward, and wg-easy's keepalive,
+which a peer copies when it is made (docs/01-install.md).
+
+1. From home, at `https://vpn.${DOMAIN}`, make a client named after the device.
+2. On the phone, install the WireGuard app and import the client by its QR
+   code.
+3. Turn Wi-Fi off, so the phone is on mobile data, then turn the tunnel on.
+4. On the Pi, `sudo podman exec gw-wg-easy wg show wg0 latest-handshakes`
+   shows that client's key with a time seconds old. wg-easy's page for the
+   client shows it connected as well.
+5. On the phone, `https://status.${DOMAIN}` opens. The "From outside" checks in
+   [05-router.md](05-router.md) §9 go further.
+
+A test over the home Wi-Fi proves nothing. The phone then dials the WAN address
+from inside, which only works through the router's NAT loopback
+(docs/01-install.md, "`WG_HOST` is in the public zone").
+
+### When a peer away from home does not connect
+
+| What shows | Cause | The fix |
+|---|---|---|
+| `make wan`: `${WG_HOST}` has no A record, or resolves elsewhere | the record is missing or stale | make it, or turn the DDNS updater on |
+| `make wan`: `${WG_HOST}` resolves to a Cloudflare address | the record is proxied | set it DNS only |
+| `make wan` fails carrier-grade or double NAT | the router does not hold the WAN address | as the table above says |
+| `make wan` passes, and no handshake comes | nothing reaches the Pi, or something refuses it there | run `sudo tcpdump -ni ${LAN_IF} udp port ${WG_PORT}` on the Pi while the phone connects. Nothing at all is the forward, missing or to the wrong address or port, or a network that blocks UDP. Packets with no handshake are the geoblock refusing that network's country ([03-security.md](03-security.md#geoblocking-wireguard)) or a client deleted in wg-easy |
+| a handshake, and no page opens | the tunnel works and what is behind it does not | [failure-modes.md](failure-modes.md), the WireGuard rows |
+
 ## Exposure model
 
 Nothing is public but WireGuard. The router forwards `${WG_PORT}/udp` alone,

@@ -3350,9 +3350,11 @@ Their applications are bound to no group.
 
 **Why.** SearXNG, BentoPDF, IT-Tools, CyberChef, PrivateBin, ConvertX and
 changedetection.io are the household's, so anyone who can sign in passes, as at
-Homarr's edge. Most have no sign-in of their own, ConvertX's local account and
-changedetection.io's optional password aside, so forward auth is what keeps them
-from every appliance on the LAN. `chain-internal` would hand them to it.
+Homarr's edge. None has a sign-in of its own but changedetection.io's password,
+so forward auth is what keeps them from every appliance on the LAN.
+`chain-internal` would hand them to it. `validate.sh` fails ConvertX's route on
+any chain but `chain-household` or `chain-admin`, since ConvertX converts for
+whoever reaches it.
 `chain-authenticated`'s rate limit answers part of a single-page app's first
 load 429 (`chain-household` has no rate limit and no CrowdSec), and
 `chain-admin` refuses the household outside `${ADMIN_SUBNET}`.
@@ -3361,14 +3363,13 @@ Each slug is its host's first label (`search`, `pdf`, `tools`, `chef`, `paste`,
 `convert` and `watch`), and `make invite` lists them, since it names every route
 bound to no group. ConvertX makes its first account at `/setup` whatever its
 settings say, and changedetection.io asks for no password until one is set, so
-whichever household member passes forward auth first can claim either. Make that
-account, and set that password, as each comes up (the apps VM's
-`stacks/extras.yaml`).
+the apps VM makes both from its `.env` as each comes up, before any member who
+passes forward auth could claim either (its `docs/decisions.md`).
 
 **What a naive change would break.** On `chain-internal`, every LAN device
-reaches a search engine, a PDF toolkit and a paste service that ask nobody. On
-`chain-authenticated`, a cold load is cut short by 429s. Bound to a group, they
-leave out every member `make invite` adds.
+reaches a search engine, a PDF toolkit, a converter and a paste service that ask
+nobody. On `chain-authenticated`, a cold load is cut short by 429s. Bound to a
+group, they leave out every member `make invite` adds.
 
 ### The couple's apps are on `chain-personal` (2026-10-09)
 

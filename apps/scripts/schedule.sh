@@ -38,6 +38,9 @@ systemd-analyze calendar "daily ${TZ:?TZ must be set in .env}" >/dev/null 2>&1 |
 # redirection, it would take the caller's umask, or keep an earlier file's mode.
 units=/etc/systemd/system
 tools="$(cd "${ROOT}/.." && pwd)/tools"
+# The sandbox of each unit here that runs no container
+# (../tools/unit-sandbox.conf), its directives alone.
+SANDBOX="$(sed '/^#/d;/^$/d' "${tools}/unit-sandbox.conf")"
 on_failure=""
 if [[ -n "${ALERT_URL:-}" ]]; then
   on_failure="OnFailure=apps-alert@%n.service"
@@ -49,6 +52,7 @@ Description=Report the failure of %i
 Type=oneshot
 TimeoutStartSec=2min
 ExecStart=${ROOT}/scripts/alert.sh %i
+${SANDBOX}
 UNIT
 else
   rm -f "${units}/apps-alert@.service"
@@ -166,6 +170,7 @@ TimeoutStartSec=2h
 WorkingDirectory=${ROOT}
 ExecStart=${ROOT}/scripts/backup-push.sh
 ExecStartPost=-/bin/rm -f /var/lib/apps-alert/%n.failures /var/lib/apps-alert/%n.sent
+${SANDBOX}
 UNIT
   timer apps-backup-push "Nightly off-box copy of the apps backup" \
     "OnCalendar=*-*-* 03:30 ${TZ}" "RandomizedDelaySec=20min" "Persistent=true"
@@ -189,6 +194,7 @@ Type=oneshot
 TimeoutStartSec=1h
 WorkingDirectory=${ROOT}
 ExecStart=${tools}/offbox-verify.sh ${ROOT}
+${SANDBOX}
 UNIT
     timer apps-offbox-verify "Twice-monthly read-back of the apps backup's off-box copy" \
       "OnCalendar=*-*-01,15 10:40 ${TZ}" "RandomizedDelaySec=20min" "Persistent=true"

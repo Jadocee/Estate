@@ -242,6 +242,51 @@ installer.
 - Hand a VM over without the agent's check. A first boot that half failed
   would leave one with no operator, no agent or OpenSSH below its floor.
 
+### A VM's shared values come from the Pi, through a pipe (2026-12-11)
+
+Each value a VM's `.env` shares with the gateway's reaches it from the Pi:
+the gateway's `make vm-env VM=<the VM>` prints them, and the VM's
+`make env-import` writes them, the two joined by a pipe on the admin machine,
+which reaches both over SSH (`tools/vm-env.py`).
+
+- Sent as they are: the zone, the Pi's and the VM's addresses,
+  `ADMIN_SUBNET`, the time zone, `ALERT_URL`, `ADMIN_SSH_KEYS`, the backups'
+  recipient, the registry and its account, and Dozzle's pair.
+- Renamed on the way: the VM's seed as `SSO_SEED`, each client's secret as
+  `<APP>_SSO_CLIENT_SECRET` and the VM's profiles as `COMPOSE_PROFILES`.
+- Worked out: `DNS_SERVERS` from `DNS_VIP` or the Pi's address, and the
+  Renovate VM's `GATEWAY_STATUS_KEY` from `make renovate-key`'s key.
+- A key goes only where the VM's `.env.example` names it, and a value empty
+  on the Pi is not sent. `COMPOSE_PROFILES` is set only over the example's
+  value, since the VM's own is the one the Pi copies.
+
+**Why.** Each VM's install had a dozen values copied by hand from the Pi's
+`.env`, three of them secrets, and a seed mistyped by a character showed only
+as `invalid_client` at the first sign-in. The admin machine already reaches
+both hosts, and the Pi admits SSH from `ADMIN_SUBNET` alone, so the pipe opens
+nothing new. No value lands on a disk on the way, in an argument or in a
+terminal's scrollback: the export refuses a terminal, and the import reads
+standard input. The import refuses input meant for another VM, cut short or
+carrying a key the VM does not take from the Pi, and then writes nothing.
+
+**Weighed and set aside:**
+
+- The VM fetching from the Pi over SSH: a key of the VM's on the Pi, and an
+  SSH path from a VM into the boundary host, which the firewall now refuses.
+- The Pi writing to each VM: a key on the boundary host that can rewrite
+  every VM's `.env`.
+- A file copied with `scp`: the secrets would rest on the admin machine.
+- Every value sent: `HOST_REBOOT_TIME`, `BACKUP_OFFBOX_REMOTE`, the heartbeat's
+  values and `LAN_IF` differ by host on purpose, each off-box key above all.
+
+**Do not:**
+
+- Let the export write to a terminal by default.
+- Write anything when the input is incomplete, another VM's or holds a key
+  the VM's `.env.example` does not name.
+- Set a VM's own `COMPOSE_PROFILES` from the Pi's copy once it differs from
+  the example.
+
 ### One operating-system baseline for every host (2026-11-06)
 
 `tools/host-baseline.sh` runs from each `host-prep.sh`, and each `smoke.sh`
@@ -252,7 +297,7 @@ reads it with `--check`. It sets:
   firmware
 - a reboot at `HOST_REBOOT_TIME`: 01:30 on the Zero and the VMs, the
   operator's choice on the Pi
-- the SSH policy and sudo-rs, each a section below
+- the SSH policy, sudo-rs and the kernel's settings, each a section below
 
 **Why.** The containers were pinned and read release by release, while the
 systems under them were patched when someone remembered. On 2026-11-05 an
@@ -531,6 +576,133 @@ security suite.
   step has run.
 - Make ML-DSA-44 the only host key. Clients before OpenSSH 10.6 know Ed25519
   alone.
+
+### The kernel hardened on every host (2026-12-11)
+
+Every host's kernel takes the settings in `tools/kernel-hardening.conf`. The
+baseline writes the file as `/etc/sysctl.d/60-selfhost-hardening.conf` and
+applies it with `systemd-sysctl`, the program that applies it at every boot.
+The Proxmox host's script carries a copy, which `tools/estate.py check` holds
+equal to the file. The settings:
+
+- Kernel addresses hidden from every account, root's included, and the
+  kernel's log from accounts without `CAP_SYSLOG`.
+- ptrace of a process's own descendants alone (Yama's scope 1).
+- No BPF without `CAP_BPF` until the next boot, its compiler hardened for
+  every caller, and no perf events without `CAP_PERFMON`.
+- No kexec until the next boot.
+- No line discipline loaded, no userfaultfd and no keystroke pushed into
+  another terminal (TIOCSTI) for an account without the capability.
+- No core dump of a setuid program. Links, FIFOs and files in shared sticky
+  directories followed or opened by their owners alone.
+- No ICMP redirect taken or sent on any interface, SYN cookies, and RFC 1337's
+  guard on sockets in TIME-WAIT.
+
+`make smoke` reads each value back where the kernel keeps it. It fails one
+that differs and notes one the kernel lacks, as Raspberry Pi's build of the
+kernel may. A container shares its machine's kernel, so the sandbox's boxes
+and the tests' containers neither write nor read the settings.
+
+**Why.**
+
+- Each setting closes a step that code running as an unprivileged account
+  takes towards root: a kernel address that defeats the kernel's own
+  randomisation, a BPF or userfaultfd primitive for an exploit, a ptrace of a
+  neighbouring process, or a file planted in `/tmp`. Every service here runs as
+  an unprivileged account in a container, so that is the account a compromised
+  service holds.
+- kexec would let root replace the running kernel without a boot, and with it
+  everything the boot verified.
+- A redirect from the LAN can steer a host's traffic through another device.
+  No host needs one: the Pi forwards into the DMZ and out of `wg0` through
+  interfaces other than the one a packet arrived on.
+- Debian's defaults leave several of these open: kernel addresses shown to
+  root, Yama's scope 0, redirects accepted and `protected_fifos` and
+  `protected_regular` at 1.
+- The values are the Kernel Self Protection Project's recommended settings
+  (`https://kspp.github.io/Recommended_Settings`, read on 2026-12-11), less
+  those set aside below.
+
+**Weighed and set aside:**
+
+- KSPP's `user.max_user_namespaces` 0. Rootless Podman on the apps, personal
+  and Renovate VMs runs in user namespaces.
+- KSPP's Yama scope 3, which blocks every attach. Scope 1 already keeps a
+  compromised service from its neighbours' processes, and KSPP names it for a
+  host that needs ptrace.
+- KSPP's `kernel.modules_disabled` 1. WireGuard, nftables and Podman's
+  networks load modules after boot.
+- KSPP's `kernel.warn_limit` and `kernel.oops_limit` 1. A driver's warning
+  would reboot the Pi, and with it the household's DNS and VPN.
+- Strict reverse-path filtering. The Pi's firewall already drops a source that
+  does not belong to the interface it arrived on, for `wg0` and the DMZ alike.
+
+**Do not:**
+
+- Change a value in `/etc/sysctl.d` by hand. The next host step writes the
+  file again, and `make smoke` fails until it does.
+- Write or apply the settings from a container, the sandbox's boxes
+  included. A privileged container's kernel is its machine's, and the BPF and
+  kexec settings hold there until that machine's next boot.
+- Change the file without the Proxmox host's copy in `kernel_text`, or the
+  copy without the file. `tools/estate.py check` fails until both agree.
+
+### The scheduled units that run no container are sandboxed (2026-12-11)
+
+Each scheduled unit that runs no container carries `tools/unit-sandbox.conf`
+in its `[Service]` section. Each host's `scripts/schedule.sh` reads the file
+and writes its directives in. Fourteen units carry it:
+
+- every host's alert handler, `<host>-alert@.service`
+- the Pi's log prune and the standby's heartbeat
+- the media, apps and personal VMs' off-box push and its read-back.
+
+The sandbox leaves each script its tree, its `.env`, `/var`, `/srv`, root's
+home and the network. It takes away:
+
+- `/usr`, `/boot` and `/etc` for writing, the host's `/tmp` and its devices
+- the kernel's settings, modules and log, the control groups, the clock and
+  the host name
+- new namespaces, real-time scheduling, set-user-ID programs, new privileges
+  and system calls outside systemd's `@system-service` set
+- every capability but `CAP_CHOWN`, `CAP_DAC_OVERRIDE`, `CAP_DAC_READ_SEARCH`,
+  `CAP_FOWNER` and `CAP_FSETID`.
+
+`tools/estate.py check` fails a unit with the sandbox that runs Podman, in an
+`Exec` line or in the script that line runs.
+
+**Why.**
+
+- These scripts run as root and talk to the network: a webhook, a heartbeat
+  check, an off-box remote. Without the sandbox, code run through `curl`,
+  `rclone` or what a remote answers would hold the whole machine. With it,
+  that code can still read and write files, but cannot load a module, change
+  a kernel setting, reach a device or gain a capability back.
+- `systemd-analyze security` scores each such unit 2.6 with the sandbox,
+  against 9.6 without it (gateway/docs/records.md).
+- One file holds the set, so the six hosts cannot drift apart.
+
+**Weighed and set aside:**
+
+- The same set on the units that run Podman: the backups, the drills, the
+  smoke tests, the resources check and the Pi's heartbeat. Podman needs new
+  namespaces, devices, new privileges and the host's `/tmp`, and the Pi's
+  units that report to Uptime Kuma run Podman after their script. A set they
+  could all take would hold back little.
+- `ProtectSystem=strict` with the paths each script writes. The paths differ
+  by host and by script, and a path missed fails only at night.
+- `ProtectHome`. rclone keeps its configuration in root's home and rewrites
+  it when a remote's token renews.
+- `MemoryDenyWriteExecute`. Not tried: the scripts start Python, whose
+  `ctypes` callbacks can need writable executable memory.
+
+**Do not:**
+
+- Add `${SANDBOX}` to a unit that runs Podman. `tools/estate.py check` fails
+  it, but not a call reached only through a library the script sources.
+- Add Podman to a script whose unit carries the sandbox. Take `${SANDBOX}`
+  out of that unit in the same change.
+- Widen the set for one unit. Leave that unit out instead, and say why here.
 
 ### Resources checked every five minutes on every host (2026-11-06)
 

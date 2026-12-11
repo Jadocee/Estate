@@ -353,7 +353,7 @@ fi
 # (uptime-kuma.sh). Absent, none of that VM's optional services is watched.
 for pair in MEDIA_PROFILES:media APPS_PROFILES:apps PERSONAL_PROFILES:personal; do
   if ! grep -qE "^[[:space:]]*${pair%%:*}=" .env; then
-    note "${pair%%:*} is not in .env, so Uptime Kuma watches no optional ${pair#*:} service: copy COMPOSE_PROFILES from ${pair#*:}/.env on that VM"
+    note "${pair%%:*} is not in .env, so Uptime Kuma watches no optional ${pair#*:} service: copy COMPOSE_PROFILES from ${pair#*:}/.env on that VM, or set it here and make vm-env carries it there"
   fi
 done
 # Sign in with Google, with Apple and with GitHub, each applied only while
@@ -7026,6 +7026,9 @@ if "omada" in chain_of and chain_of["omada"] != ["chain-admin-sameorigin"]:
     problems.append("router omada is on %s, not chain-admin-sameorigin alone: the controller's report export "
                     "frames its own page, which security-headers' X-Frame-Options: DENY refuses"
                     % (", ".join(chain_of["omada"]) or "no chain"))
+if "convertx" in chain_of and chain_of["convertx"] not in (["chain-household"], ["chain-admin"]):
+    problems.append("router convertx is on %s, not chain-household or chain-admin: ConvertX asks no sign-in of its "
+                    "own, so forward auth is the only one" % (", ".join(chain_of["convertx"]) or "no chain"))
 framed_apps = [app for framed, _, router, app in SAMEORIGIN if chain_of.get(router) == [framed]]
 framed_list = " and ".join(filter(None, [", ".join(framed_apps[:-1]), framed_apps[-1]])) if framed_apps else ""
 framed_said = ("%s alone may be framed, and by %s own origin alone"
@@ -10849,7 +10852,7 @@ fi
 # ---------------------------------------------------------------------------
 # Deliberately not setup steps: sourced libraries, things other scripts call,
 # work the schedule timers run, and operator tools.
-outside=(lib.sh pg-lib.sh trusted-admin.sh render.sh setup.sh gateway-ctl.sh backup.sh backup-push.sh restore.sh cache-report.sh check-tags.sh alert.sh heartbeat.sh client-check.sh lan-inventory.sh failover-ctl.sh standby-sync.sh invite.sh authentik-password.sh wg-easy-totp.sh geo-allow.sh crowdsec-summary.sh updates-summary.sh renovate-key.sh personal-profile.sh log-prune.sh proxmox-host.sh proxmox-vm.sh)
+outside=(lib.sh pg-lib.sh trusted-admin.sh render.sh setup.sh gateway-ctl.sh backup.sh backup-push.sh restore.sh cache-report.sh check-tags.sh alert.sh heartbeat.sh client-check.sh lan-inventory.sh failover-ctl.sh standby-sync.sh invite.sh authentik-password.sh wg-easy-totp.sh geo-allow.sh crowdsec-summary.sh updates-summary.sh renovate-key.sh personal-profile.sh log-prune.sh proxmox-host.sh proxmox-vm.sh wan.sh)
 uncovered=""
 for script in scripts/*.sh; do
   base="$(basename "${script}")"
