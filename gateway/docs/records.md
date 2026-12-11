@@ -1381,16 +1381,17 @@ check: v0.10.1 sent the blocked services' schedule on every pass over a standby
 already matching, and v0.10.2 sent nothing. To a standby rebuilt from nothing it
 sent all five settings, then nothing again. A wrong password failed the check.
 
-### Unbound 1.26.2 (2026-12-07)
+### Unbound 1.26.3 (2026-12-11)
 
-The tag's rebuild beside the build it replaced, each with this Pi's file and the
-standby's. The rebuild carries OpenSSL 3.5.10 in 3.5.9's place, with the same
-Unbound and configure line. `unbound-checkconf` passed, and `alive.gw-health`
-answered from inside and from a client. Neither gave its version. Each ran as
-101:102 with no effective capability and logged no error. The health check
-failed once, on the rebuild with the standby's file, at its first lookup with no
-upstream, then passed six times in six on each build. It was taken before the
-three days the estate waits for a release.
+A release of security fixes alone, read from its source against 1.26.2: CNAME
+and RRSIG parsing, the query mesh under pressure, TCP replies and per-netblock
+connection limits, DNSCrypt's refusals and DNS64's PTR names. No option or
+default changed, nor the configuration parser the standby's file relies on.
+`unbound-checkconf` passed with this Pi's file and the standby's. Each, under
+the stack's flags, started as `unbound` with no effective capability, logged no
+error and answered `alive.gw-health`, and the health check's lookup returned.
+It was taken before the three days the estate waits for a release. Not run:
+recursion, which the test host could not reach, or the Pi.
 
 ### PostgreSQL 19 on the Pi (2026-12-09)
 
