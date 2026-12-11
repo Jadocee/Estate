@@ -39,7 +39,7 @@ root, and every later command as you could not read it.
 | `authentik` | yes | waits for Authentik's first start for as long as it makes progress, saying each minute how many migrations have run. It stops, with the log lines that say why, if a container stops, restarts twice or nothing moves for ten minutes (`STALL_TIMEOUT`, and `READY_TIMEOUT` bounds the whole at an hour). Then compares it with the blueprints and applies those it differs from: the groups, every forward-auth route's provider and bindings, Jellyfin's and Homarr's clients, the invitation flow and the sign-in pages' look (`authentik-blueprints.sh`) |
 | `monitors` | yes | makes Uptime Kuma's admin account on its first start, then gives it exactly the monitors in `config/templates/uptime-kuma` and the `ALERT_URL` channel (`uptime-kuma.sh`) |
 | `vpn` | yes | keeps wg-easy to `.env`: the endpoint, port and DNS it gives peers, its device and the peer keepalive, and empties its hooks (`wg-easy-config.sh`) |
-| `firewall` | yes | VLAN and default-drop policy, auto-reverting unless you type `keep` within 120 seconds. On a first run, and whenever `trusted_admin` changes, it first asks you to confirm a fresh SSH login from a second terminal, inside the same 120 seconds ("Applying it safely" in [02-networking.md](02-networking.md)). Skipped when the stack step applied it earlier in the same run and nothing has changed since |
+| `firewall` | yes | VLAN and default-drop policy, auto-reverting unless you type `keep` within 120 seconds. On a first run, and whenever `trusted_admin` changes, it first asks you to confirm a fresh SSH login from a second terminal, inside the same 120 seconds. It refuses a `PI_LAN_IP` another host answers on, and outside tmux or screen a terminal that reached the Pi at an address the switch removes ("Applying it safely" in [02-networking.md](02-networking.md)). Skipped when the stack step applied it earlier in the same run and nothing has changed since |
 | `bouncer` | yes | CrowdSec decisions enforced in nftables. It registers either bouncer key again if the LAPI refuses it |
 | `crowdsec` | yes | CrowdSec's own state, which its environment cannot declare (`crowdsec-setup.sh`): registered with the Central API, which a first start without egress leaves undone, sending a console neither alert context nor bans by hand, the LAPI allowlist `gateway` holding the whitelist's ranges and `CROWDSEC_ALLOWLIST`'s, and enrolled in the household's console where `CROWDSEC_ENROL_KEY` is set ([03-security.md](03-security.md#operating-it)) |
 | `failover` | yes | with `DNS_VIP` and `STANDBY_LAN_IP` set, keepalived: this Pi holds the floating DNS address while healthy and hands it to the standby otherwise. With both empty, failover is off and the step removes what an earlier run installed |
@@ -417,9 +417,10 @@ bound to them:
   Traefik's plugin cannot pull decisions. Nothing is published, so no caller
   sees it.
 
-**`PI_LAN_IP`** is the address your SSH session is most likely using, and
-`dmz-setup.sh` reverts on a hang-up. Run that reload inside `tmux` or from a
-console, then connect to the new address and type `keep` there. The router needs
+**`PI_LAN_IP`** is the address your SSH session is most likely using. The switch
+removes the old one, so `dmz-setup.sh` refuses the reload outside tmux or screen.
+Run it inside `tmux` or from a console, then connect to the new address, run
+`tmux attach` and type `keep` there. The router needs
 the same change before anything else works, in the WireGuard forward, the static
 route to the DMZ and the advertised DNS. Each device picks up the advertised DNS
 only when its lease renews, so lower the lease time a lease period beforehand

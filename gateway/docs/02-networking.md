@@ -537,6 +537,19 @@ anything. After applying, it reverts unless the default route goes via
 `${ROUTER_IP}` and the router answers ARP there. Proving that usually takes a
 second. A gateway that never answers costs about 40 seconds before the revert.
 
+Two more are refused before anything changes (docs/decisions.md, `dmz-setup.sh`
+refuses a taken `PI_LAN_IP` and a terminal the switch would freeze):
+
+- **A `${PI_LAN_IP}` another host answers on.** The switch would put two hosts
+  on one address, and the router answers either way. The script asks by ARP,
+  with any stale neighbour entry flushed first, and names the holder's MAC.
+- **A terminal the switch would freeze.** The switch leaves `${LAN_IF}` holding
+  `${PI_LAN_IP}` and `${DNS_VIP}` alone, so a terminal that reached the Pi at
+  another address freezes with the prompts in it. Outside tmux or screen the
+  script refuses. Inside one, it says before `Proceed?` how to answer once the
+  terminal freezes: log in at `${PI_LAN_IP}`, then `tmux attach` or
+  `screen -r`.
+
 Another survives it that no check on the Pi can see: a `trusted_admin` that
 shuts out the next login, because the session applying it is established and
 outlives the reload. When the candidate's set differs from the loaded one (a

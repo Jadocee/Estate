@@ -27,3 +27,14 @@ limit, AdGuard's filter rebuild in 512 MB, an OOM kill restarted by systemd,
 keepalived handing back to the gateway and the sync from the Pi. `make setup`
 then `make smoke` on the Zero, and the gateway's docs/07-standby.md drills, are
 the proof.
+
+### 8. The firewall step checks neither its address nor its terminal
+
+`scripts/firewall-setup.sh` switches `LAN_IF` to static `STANDBY_LAN_IP` as the
+gateway's `dmz-setup.sh` switches the Pi's, without that script's two refusals
+(the gateway's docs/decisions.md, `dmz-setup.sh` refuses a taken `PI_LAN_IP`
+and a terminal the switch would freeze). It applies a `STANDBY_LAN_IP` another
+host holds. A terminal that reached the Zero at another address freezes with
+the prompt in it, and the step reverts unanswered. Until it refuses both, check
+that nothing answers at `STANDBY_LAN_IP`, and run the step inside tmux or from
+the console.

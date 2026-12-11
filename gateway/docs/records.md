@@ -68,9 +68,24 @@ its blueprints in about eight more. The vpn step then stopped: "wg-easy answered
   and one left alone had lapsed under both.
 - With the hooks emptied by hand in wg-easy's database, as `wg-easy-config.sh`
   now does, the vpn step passed on the Pi. The firewall step after it reverted
-  when its fresh-login question had no answer within 120 seconds. It had shown
-  no command to log in with, and it now prints the `ssh` line and says that the
-  120 seconds have started.
+  twice, its fresh-login question unanswered. First, another host held
+  `PI_LAN_IP`, 192.168.0.2: a login there met an SSH server with no
+  post-quantum key exchange that asked for a password. With that host moved,
+  the switch removed 192.168.0.10, which NetworkManager held with no expiry and
+  the terminal running the step used, so its prompts froze.
+- Fixed: the step now refuses a `PI_LAN_IP` another host answers ARP for, and
+  outside tmux or screen a terminal that reached the Pi at an address the
+  switch removes. Inside one, it says before `Proceed?` how to answer from a
+  login to `PI_LAN_IP`, and after the switch it prints the `ssh` line. In
+  Debian 13 containers on one Podman network, it named the MAC of a host at the
+  address, and passed a free one, the Pi's own and one whose holder had left
+  with its neighbour entry still `REACHABLE`. Through sudo 1.9.16p2, run by an
+  account whose login had reached another address on `eth0`, it refused, and
+  passed inside tmux and inside screen with the matching attach command. It
+  passed a login to `PI_LAN_IP`, to an address off `LAN_IF`, to `DNS_VIP` and
+  from the console. Root reads the login's variables only with
+  `CAP_SYS_PTRACE`, which root on a host has and a container lacks by default:
+  without it, the check finds no login and passes.
 - Found and fixed: that revert left `systemd-networkd.socket` running, and a
   netlink event on it starts networkd again. Under systemd 257 in a Debian 13
   container, the old revert left it so, and one address added to `lo` started

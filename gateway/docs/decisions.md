@@ -976,6 +976,28 @@ ping reply reverts on every router that drops echo requests. Dropping the
 preflight comparison lets an `.env` copied from another network through every
 check that reads only the file.
 
+### `dmz-setup.sh` refuses a taken `PI_LAN_IP` and a terminal the switch would freeze (2026-12-11)
+
+Before it changes anything, it refuses a `PI_LAN_IP` that another host answers
+ARP for. It also refuses a run whose SSH login reached the Pi at another address
+on `${LAN_IF}`, unless the run is inside tmux or screen.
+
+**Why.** On the Pi's install under Podman, the step reverted twice for these
+reasons (docs/records.md, The Pi's install under Podman). Another host held
+192.168.0.2, so the fresh login the step asks for reached that host instead.
+Then the switch removed 192.168.0.10, which NetworkManager held with no expiry
+and the operator's terminal used, and the prompts froze with it. The switch
+leaves `${LAN_IF}` holding `${PI_LAN_IP}` and keepalived's `${DNS_VIP}` alone.
+The check of the gateway cannot see a second holder, since the router answers
+either way. Under a multiplexer the run outlives the frozen terminal, and the
+step says before `Proceed?` how to reach it again. sudo drops `SSH_CONNECTION`,
+`TMUX` and `STY`, so the step reads them from its own ancestry, as root may.
+
+**What a naive change would break.** Probing without flushing the neighbour
+entry first counts a host that has since left. Reading `SSH_CONNECTION` from
+the step's own environment finds nothing under sudo, so every run passes. A
+warning in place of the refusal leaves a run nobody can answer.
+
 ### `trusted_admin` narrows only behind `TRUSTED_ADMIN_NARROW=1` (2026-10-03)
 
 `trusted_admin` is the LAN, and no WireGuard peer. It narrows to

@@ -214,8 +214,9 @@ install). On the Pi, the first install under Podman passed every step through
 `monitors` and stopped at `vpn`: its kernel has no legacy iptables, which
 wg-easy's seeded hooks ran. The hooks are now emptied and the firewall
 masquerades peers. With them emptied, `vpn` passed, and `firewall` reverted
-for want of an answer (docs/records.md, the Pi's install under Podman). Not run
-anywhere yet:
+twice, first because another host held `PI_LAN_IP`, then because the switch
+froze the terminal running it. It now refuses both (docs/records.md, the Pi's
+install under Podman). Not run anywhere yet:
 
 - ACME's issuance and Unbound's recursion, and so the blocklists' downloads
 - the kernel's WireGuard and keepalived's failover with the standby
