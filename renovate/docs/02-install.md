@@ -116,11 +116,12 @@ The gateway's admin dashboard shows this VM's runs and what Renovate
 proposes, read over SSH every six hours (the gateway's docs/04-services.md,
 "Renovate on the dashboard"). Optional, and in three halves:
 
-1. On the Pi, `make renovate-key`, then `make renovate-key SHOW=1`, which
-   prints the line to copy.
-2. Here, that line as `GATEWAY_STATUS_KEY` in `.env`, then `make reload`:
-   the host step gives it to the account `renovate-status`, bound to
-   `scripts/status.sh` and nothing else.
+1. On the Pi, `make renovate-key`.
+2. From the admin machine, the Pi's `make vm-env VM=renovate` piped into
+   `make env-import` here, as in section 3, which carries the key's public
+   half as `GATEWAY_STATUS_KEY`. Then `make reload` here: the host step
+   gives it to the account `renovate-status`, bound to `scripts/status.sh`
+   and nothing else.
 3. On the Pi, set `VM_RENOVATE_HOST` to this VM's address and
    `RENOVATE_HOST_KEY` to the first two words of this VM's
    `/etc/ssh/ssh_host_mldsa44_ed25519_key.pub`, its post-quantum host key,
