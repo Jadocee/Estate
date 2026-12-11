@@ -111,17 +111,17 @@ standby while it holds `${DNS_VIP}`. `make inventory` names it, and
 - That the standby's `.env` names the Pi's `IOT_SUBNET` is checked by neither
   host, as neither reads the other's `.env`. The Pi's `make validate` says so.
 
-### 30. The geoblock has not been built on a Pi
+### 30. The geoblock has not been through a boot on the Pi
 
-`geo-allow.sh` built Australia's set from DB-IP's list of November 2026 in 0.67
-seconds on a test host with four x86 cores (docs/records.md, under the
-geoblock). A Pi's build time is unmeasured, and the first `make schedule` with
-`GEO_ALLOW` set shows it.
+On the Pi, the schedule step's first run built Australia's set, 12,477
+prefixes, and `make smoke` found it loaded (docs/records.md, under the
+geoblock). Still open:
 
+- The restore unit has not run at a boot. It orders after `basic.target`,
+  later than `nftables.service`, so at boot every country is admitted until it
+  runs. `systemctl status gateway-geo-restore` after the Pi's next reboot shows
+  it.
 - `geo_input`'s IPv6 drop has met no packet, as the test kernel had no IPv6.
-- The restore unit has run under a user manager alone. Under the Pi's system
-  manager it orders after `basic.target`, later than `nftables.service`, so at
-  boot every country is admitted until it runs.
 - What the list gets wrong is DB-IP's to correct, and an Australian address
   placed abroad is refused until it is.
 - The router's own country filter (docs/03-security.md) has not been examined.
@@ -187,43 +187,22 @@ like every other port.
   Actions settings, and publish with a token that only an environment restricted
   to `main` holds. Or have the hosts build every image.
 
-### 45. sudo-rs has not run on a host
+### 46. The Pi has run with no peer, standby, DMZ host or VM
 
-`tools/sudo-rs.sh` passed its 81 checks in Debian 13 containers, and the
-sandbox's host step switched a box to it (docs/records.md, under sudo-rs and the
-sandbox). It has not run on a Pi, on Raspberry Pi OS or on a VM over SSH. Each
-host's next `make reload`, or the standby's `make setup`, is its first run
-there.
+The whole install has run on the Pi twice: under Docker in October 2026, and
+under Podman on 2026-12-11, all 19 steps (docs/records.md, the Pi's install
+under Podman). The second proved ACME's issuance, Unbound's recursion, the
+blocklists' downloads, the PID limits, the firewall kept with the DMZ's VLAN
+made, and every service on arm64. It ran before `wg-easy-config.sh` emptied
+wg-easy's hooks and `gateway_nat` masqueraded peers, so the hooks were emptied
+by hand. Not run on the Pi yet:
 
-- If sudo-rs refuses the host's policy, the original stays and `make smoke`
-  fails with the reason.
-- If sudo-rs misbehaves once in place, `sudo tools/sudo-rs.sh --undo` puts the
-  original back.
-- If sudo fails outright, a VM's root password at its console is the way in, as
-  is `qm guest exec` on the Proxmox host. A Pi's root has no password, so its
-  way in is its SD card.
+- a WireGuard peer's traffic, out through `gateway_nat`
+- keepalived's failover with the standby
+- a host on the DMZ's VLAN
+- a VM behind its routes
 
-The gap closes with a host's first run, recorded.
-
-### 46. The stacks have not run whole on the Pi
-
-Only the first install has run whole on the Pi, in October 2026 under Docker.
-Under Podman the whole install has run on a test host given the Pi's addressing,
-through a relay that passed only named hosts (docs/records.md, under the whole
-install). On the Pi, the first install under Podman passed every step through
-`monitors` and stopped at `vpn`: its kernel has no legacy iptables, which
-wg-easy's seeded hooks ran. The hooks are now emptied and the firewall
-masquerades peers. With them emptied, `vpn` passed, and `firewall` reverted
-twice, first because another host held `PI_LAN_IP`, then because the switch
-froze the terminal running it. It now refuses both (docs/records.md, the Pi's
-install under Podman). Not run anywhere yet:
-
-- ACME's issuance and Unbound's recursion, and so the blocklists' downloads
-- the kernel's WireGuard and keepalived's failover with the standby
-- the DMZ's VLAN and the PID limits
-- every service on arm64
-
-`make setup`, then `make smoke`, on the Pi is the proof of each.
+For each, the first `make reload` with it set, then `make smoke`, is the proof.
 
 ### 49. Passkeys and qui's sign-in have not run in a browser on the Pi
 

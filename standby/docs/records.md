@@ -103,7 +103,9 @@ The host step set aside `010_global-tty`, whose one setting sudo-rs 0.2.5
 does not know, so sudo asks in each terminal. The original sudo stays
 installed, without its setuid bit, since `rpi-eeprom` depends on it.
 
-Not run: on the Zero, or on arm64.
+The gateway's Pi has since run it on Raspberry Pi OS and arm64, through a whole
+install (the gateway's docs/records.md, sudo-rs in sudo's place). Not run: on
+the Zero.
 
 ### The firewall step's refusals (2026-12-11)
 

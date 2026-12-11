@@ -10,9 +10,9 @@ that older commits cite. `make validate`, `make smoke` and
 Runs dated before 2026-11-27 used Docker, before the estate moved to Podman
 (`../docs/podman.md`). Later runs name their engine. A test host is a Debian 13
 machine under systemd with rootful Podman 5.4.2, and a box is the sandbox's
-(`../docs/sandbox.md`). On the Pi itself, only the first install has run
-whole, and the first under Podman has passed every step before the firewall
-step (docs/gaps.md, item 46).
+(`../docs/sandbox.md`). On the Pi itself the install has run whole twice, under
+Docker and then under Podman. What neither run reached is docs/gaps.md, item
+46.
 
 ## The install and the host
 
@@ -37,62 +37,77 @@ the install settle: AdGuard's account in `.env`, wg-easy's TOTP and password,
 ### The Pi's install under Podman (2026-12-11)
 
 `make setup` on the Pi, a Raspberry Pi 4 Model B on kernel
-6.18.65+rpt-rpi-v8, with Podman and sudo-rs from the packages step. Every step
-through `monitors` passed. Authentik applied its migrations in eight minutes and
-its blueprints in about eight more. The vpn step then stopped: "wg-easy answered
-000 when asked for its interface settings".
+6.18.65+rpt-rpi-v8, Raspberry Pi OS on Debian 13, with Podman and sudo-rs
+0.2.5-5+deb13u1 from the packages step. The last run passed all 19 steps in 5
+minutes 37 seconds, from `main` with wg-easy's hooks emptied by hand. Failover
+was off, and no VM, DMZ host, peer, heartbeat, alert or off-box copy was set.
 
-- systemd had started `gw-wg-easy` 292 times. At each start its `wg-quick up`
-  ran the seeded PostUp's legacy iptables, which found no `nat` table, so
-  wg-easy exited. Its API answered for under a second at a time, which is how
-  the step's first check passed. `modprobe` on the host found none of
-  `ip_tables`, `iptable_filter` and `iptable_nat`: this kernel has no legacy
-  iptables. Under Docker on the iptables backend (the Pi's first install) the
-  tables had been there.
-- wg-easy 15.5.0 at its pin, with its legacy iptables swapped for a stand-in
-  that fails as the Pi's did, under Podman 4.9.3 on Ubuntu 24.04.5: its first
-  start exited with the Pi's error. With its four hooks emptied in the database,
-  it started and stayed up with its account. `/api/information` answered, the
-  account's Basic login read `admin/interface` with 200 and `wg0` was up. With
-  its per-client firewall off, it ran iptables only to remove that firewall's
-  rules, each command ending in `|| true`.
-- `wg-easy-config.sh` now empties the hooks with wg-easy stopped, and
-  `gateway_nat` masquerades `${WG_SUBNET}` out of `${LAN_IF}` (docs/decisions.md,
-  wg-easy's hooks are empty, and the firewall masquerades peers). Its `--check`
-  fails hooks that are not empty, and the step names a wg-easy that keeps
-  exiting instead of the status 000.
-- sudo asked for the password again at the monitors step: Authentik's step had
-  outlasted its grace of 15 minutes. Every host's setup now renews a login sudo
-  holds each minute while the run lasts. With a grace of two minutes, a login
-  renewed so still held after 210 seconds under sudo 1.9.15p5 and sudo-rs 0.2.2,
-  and one left alone had lapsed under both.
-- With the hooks emptied by hand in wg-easy's database, as `wg-easy-config.sh`
-  now does, the vpn step passed on the Pi. The firewall step after it reverted
-  twice, its fresh-login question unanswered. First, another host held
-  `PI_LAN_IP`, 192.168.0.2: a login there met an SSH server with no
-  post-quantum key exchange that asked for a password. With that host moved,
-  the switch removed 192.168.0.10, which NetworkManager held with no expiry and
-  the terminal running the step used, so its prompts froze.
-- Fixed: the step now refuses a `PI_LAN_IP` another host answers ARP for, and
-  outside tmux or screen a terminal that reached the Pi at an address the
-  switch removes. Inside one, it says before `Proceed?` how to answer from a
-  login to `PI_LAN_IP`, and after the switch it prints the `ssh` line. In
-  Debian 13 containers on one Podman network, it named the MAC of a host at the
-  address, and passed a free one, the Pi's own and one whose holder had left
-  with its neighbour entry still `REACHABLE`. Through sudo 1.9.16p2, run by an
-  account whose login had reached another address on `eth0`, it refused, and
-  passed inside tmux and inside screen with the matching attach command. It
-  passed a login to `PI_LAN_IP`, to an address off `LAN_IF`, to `DNS_VIP` and
-  from the console. Root reads the login's variables only with
-  `CAP_SYS_PTRACE`, which root on a host has and a container lacks by default:
-  without it, the check finds no login and passes.
-- Found and fixed: that revert left `systemd-networkd.socket` running, and a
-  netlink event on it starts networkd again. Under systemd 257 in a Debian 13
-  container, the old revert left it so, and one address added to `lo` started
-  networkd. The revert now stops the sockets its run started, and after it the
-  same event started nothing. A socket already active before the run stays so.
-- Not run: the firewall step and the steps after it on the Pi, and a peer's
-  traffic through `gateway_nat` there.
+- The firewall step found `eth0` already at 192.168.0.2. It moved it to
+  systemd-networkd, made `eth0.20` and loaded the policy. A fresh login
+  answered, and `keep` persisted the ruleset and the units.
+- The bouncer step installed 0.0.38 from CrowdSec's repository, and the LAPI
+  took both bouncers' keys. CrowdSec registered with the Central API, its
+  allowlist holding the LAN, the peers' range, the containers' and loopback.
+- The schedule step started the geoblock's first run, which built 12,477
+  prefixes for AU from DB-IP's list for 2026-12. The step took 44 seconds, the
+  download and the build among its work.
+- The filters step added 18 lists, which AdGuard downloaded: about 65 MB of
+  rules.
+- `make smoke` then passed:
+  - 18 containers up, none restarted or unhealthy, each within 75% of its PID
+    limit
+  - AdGuard answering a public name through Unbound, and split horizon
+  - ACME's wildcard for `purplecoral.net`, served on 443 and alone in
+    `acme.json`, and Traefik agreeing X25519MLKEM768
+  - a ban dropping a forged datagram on the input rule
+  - `table inet gateway` at policy drop, loaded at boot by `nftables.service`
+  - sudo-rs as sudo, the original not setuid, and SSH's policy
+  - 5,971 MiB of memory free and the hottest sensor at 68°C
+- It failed only on the steps after the install: wg-easy's TOTP, `akadmin`'s
+  second factor, the router's management, which took 192.168.0.2 on 80 and
+  443, and `WG_HOST`'s public record.
+
+The runs before it stopped at the vpn and firewall steps, and each cause was
+fixed:
+
+- At the vpn step, systemd had started `gw-wg-easy` 292 times. Each start's
+  `wg-quick up` ran the seeded PostUp's legacy iptables, which found no `nat`
+  table: this kernel has no legacy iptables. wg-easy 15.5.0 at its pin, its
+  iptables a stand-in that fails as the Pi's did, under Podman 4.9.3 on Ubuntu
+  24.04.5, exited as on the Pi, and with its four hooks emptied it stayed up
+  with `wg0`. `wg-easy-config.sh` now empties them with wg-easy stopped, and
+  `gateway_nat` masquerades `${WG_SUBNET}` out of `${LAN_IF}`
+  (docs/decisions.md, wg-easy's hooks are empty, and the firewall masquerades
+  peers). Its `--check` fails hooks that are not empty.
+- sudo asked for the password again at the monitors step, as Authentik's step
+  had outlasted its grace of 15 minutes. Every host's setup now renews a login
+  sudo holds each minute while the run lasts. With a grace of two minutes, one
+  renewed so still held after 210 seconds under sudo 1.9.15p5 and sudo-rs
+  0.2.2, and one left alone had lapsed under both.
+- The firewall step reverted twice, its fresh-login question unanswered.
+  First, another host held 192.168.0.2. Then the switch removed 192.168.0.10,
+  which NetworkManager held with no expiry and the step's terminal used, so its
+  prompts froze. The step now refuses a `PI_LAN_IP` another host answers ARP
+  for and, outside tmux or screen, a terminal the switch would cut off. Inside
+  one, it says before `Proceed?` how to answer from a login to `PI_LAN_IP`, and
+  after the switch it prints the `ssh` line. In Debian 13 containers on one
+  Podman network, it named the MAC of a host at the address and passed a free
+  one, the Pi's own and one whose holder had left with its neighbour entry
+  still `REACHABLE`. Through sudo 1.9.16p2 from a login to another address on
+  `eth0`, it refused, and passed inside tmux and inside screen with the
+  matching attach command. It passed a login to `PI_LAN_IP`, to an address off
+  `LAN_IF`, to `DNS_VIP` and from the console. Root reads the login's variables
+  only with `CAP_SYS_PTRACE`, which root on a host has and a container lacks by
+  default: without it, the check finds no login and passes.
+- That revert left `systemd-networkd.socket` running, and a netlink event on it
+  started networkd again. Under systemd 257 in a Debian 13 container, the old
+  revert left it so, and one address added to `lo` started networkd. The
+  revert now stops the sockets its run started, and after it the same event
+  started nothing. A socket already active before the run stays so.
+
+Not run: these fixes on the Pi, which reach it with `main`, and a peer's
+traffic through `gateway_nat`, the standby, a DMZ host or a VM there
+(docs/gaps.md, item 46).
 
 ### The whole install under Podman (2026-11-28)
 
@@ -241,7 +256,11 @@ They also cover either sudo's removal refused by apt and dpkg, `--undo` and
   `selfhost-sudo-rs`, now keeps either sudo from removal. `/usr/bin/sudo` runs
   sudo-rs under `umask g-w,o-w`, since sudo-rs 0.2.5 passed Debian's 002
   through.
-- Not run: on a Pi, on Raspberry Pi OS or on arm64 (docs/gaps.md, item 45).
+- On the Pi, Raspberry Pi OS on arm64, on 2026-12-11: the host step found
+  sudo-rs 0.2.5-5+deb13u1 already in sudo's place, and every step of a whole
+  install ran its root steps through it. `make smoke` found it as sudo, and the
+  original, kept as `sudo.ws`, not setuid (The Pi's install under Podman).
+- Not run: on a VM over SSH.
 
 ### SSH on every host (2026-12-07)
 
@@ -599,7 +618,12 @@ key the script printed:
 in 0.7 seconds with `geo-allow.sh`'s own curl flags. Its builder made
 Australia's set in 0.67 seconds: 12,277 IPv4 prefixes in 207,781 bytes. Loaded
 in a scratch namespace with `geo.nft` rendered, it refused 8.8.8.8 and admitted
-1.1.1.1 and 139.130.4.5. Not run: on the Pi.
+1.1.1.1 and 139.130.4.5.
+
+On the Pi on 2026-12-11, the schedule step's first run built 12,477 prefixes
+from the list for 2026-12, and `make smoke` found them in `geo_allow` (The
+Pi's install under Podman). Not run: its restore at a boot, and a handshake
+from abroad.
 
 ### The robot vacuum's rules (2026-11-20)
 
