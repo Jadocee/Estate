@@ -3,7 +3,7 @@
 ## WireGuard in and out: reachability
 
 **wg-easy runs in the host network namespace** (`network_mode: host`). On a
-bridge, wg-easy would masquerade peer traffic on its way out of the container.
+bridge, peer traffic would be masqueraded on its way out of the container.
 Requests reaching Traefik would then come from its `gw_edge` address
 (`172.28.0.x`) rather than `10.8.0.x`. The `lan-only` middleware and CrowdSec's
 `clientTrustedIPs` both list `${WG_SUBNET}`, so VPN clients would be **denied**
@@ -36,7 +36,7 @@ flowchart LR
     EDGE["published ports on ${PI_LAN_IP},<br/>and DNS on ${DNS_VIP} while this Pi holds it"]
     TFK["Traefik: each chain judges a peer<br/>by its own 10.8.0.x address"]
     AGD["AdGuard Home"]
-    SNAT["wg-easy PostUp masquerade,<br/>device set to ${LAN_IF} by wg-easy-config.sh"]
+    SNAT["gateway_nat masquerade<br/>out of ${LAN_IF}"]
   end
 
   WG0 --> TFK
@@ -86,7 +86,7 @@ reaches AdGuard, Traefik and the internet alone).
 | The recovery tools: Traefik's dashboard, AdGuard's UI, wg-easy's | **no**, 403 | `chain-recovery` is `home-only`: they ask for no second factor, so that they work while Authentik is down, and a key alone must not open them |
 | Squid | **no** | not a port a peer is offered: it sits on `gw_edge` beside wg-easy's login, and caches for the VMs |
 | The Pi's sshd and wg-easy's API on 51821 | **no** | `trusted_admin` is the LAN or `${ADMIN_SUBNET}`, never a peer |
-| Proxmox, the VMs, the router, the standby, any other LAN device | **no** | `forward` drops `wg0` to every private address. wg-easy masquerades a peer to `${PI_LAN_IP}`, the address the VMs and Proxmox admit, so what a peer reached there it would reach as the Pi |
+| Proxmox, the VMs, the router, the standby, any other LAN device | **no** | `forward` drops `wg0` to every private address. The firewall masquerades a peer to `${PI_LAN_IP}`, the address the VMs and Proxmox admit, so what a peer reached there it would reach as the Pi |
 | DMZ hosts | **no** | nothing admits `wg0` into `${DMZ_IF}` |
 | Another peer | **no** | nothing opens a connection into `wg0`. Replies are established |
 

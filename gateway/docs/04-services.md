@@ -182,7 +182,7 @@ fails on any rule that admits one.
 
 ### Why the peer drop is here
 
-wg-easy masquerades peer traffic out of `${LAN_IF}`, so a peer that connects to
+The firewall masquerades peer traffic out of `${LAN_IF}`, so a peer that connects to
 `${VM_MEDIA_HOST}` directly arrives as `${PI_LAN_IP}`: the one address the VM
 admits, because it is Traefik's. Only this Pi still sees the peer's own address,
 on `wg0`, before the masquerade, so this is the one place a peer can be told

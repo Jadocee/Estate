@@ -256,7 +256,7 @@ send from outside `${WG_SUBNET}`.
 
 **Why.** No peer reaches the LAN, and the tunnel stays full. A peer is a device
 away from home, and its key is a credential with no second factor, carried by a
-phone lost unlocked or a laptop copied. wg-easy masquerades it to
+phone lost unlocked or a laptop copied. The firewall masquerades it to
 `${PI_LAN_IP}`, the address the VMs, Proxmox and the standby admit, so whatever
 it reached at home it would reach as the Pi.
 
@@ -375,9 +375,11 @@ and closes setup at the first start, and reaches wg-easy no further: a restart
 with changed values logs "Setup already done" and keeps the old ones. So
 `wg-easy-config.sh`, which `make reload` runs, sets through the API the host,
 the port, the DNS peers are given and wg0's listen port. It sets the CIDR only
-with `RENUMBER=1`, because that re-addresses every peer. The masquerade device
+with `RENUMBER=1`, because that re-addresses every peer. The interface's device
 and the peer keepalive have no `INIT_*` variable, and it sets those too, before
-the first peer, because each peer copies the keepalive when made.
+the first peer, because each peer copies the keepalive when made. It empties
+wg-easy's hooks first (wg-easy's hooks are empty, and the firewall masquerades
+peers).
 
 It reads the database first and logs in only when something differs and `admin`
 has no TOTP, because wg-easy answers a TOTP account's Basic login with the same
@@ -503,26 +505,42 @@ wg-easy adds `NET_ADMIN` and `NET_RAW` alone to the engine's default set.
 **Why.** `SYS_MODULE` in the host network namespace is host root by another
 name, since it can load an arbitrary kernel module. `host-prep.sh` inserts the
 wireguard module and pins it in `/etc/modules-load.d`, so the capability bought
-nothing. It does the same for `ip_tables`, `iptable_filter` and `iptable_nat`,
-the legacy tables wg-easy's hooks write to. Nothing in the container can load
-them, as it has no `/lib/modules` either. On the Pi's first install, a kernel
-without them failed every `wg-quick up` at the `nat` table, and wg-easy exited
-at each start (docs/records.md, wg-easy's hooks on the Pi).
+nothing.
 
 wg-easy is the one service here that keeps `NET_RAW` (Every service drops
 `NET_RAW`, and three drop every capability). Its image links legacy iptables,
-which opens a raw socket for the masquerade hooks it runs, and in the host's
-namespace `NET_ADMIN` already reaches further than `NET_RAW` would. Podman's
-default set lacks it, so the stack adds it. `validate.sh` fails wg-easy without
-both: the hooks would fail, and WireGuard would come up masquerading nothing.
-That failure was read in the image's source and Podman's defaults, and has not
-run on the Pi. Dropping the rest of the set waits for a run on the Pi, since
-nothing here can bring WireGuard up in a scratch namespace (docs/gaps.md, item
-44).
+which opens a raw socket, and in the host's namespace `NET_ADMIN` already
+reaches further than `NET_RAW` would. Podman's default set lacks it, so the
+stack adds it, and `validate.sh` fails wg-easy without both. Its hooks no
+longer run iptables (wg-easy's hooks are empty, and the firewall masquerades
+peers), so `NET_RAW` may be needless now. Dropping it, and the rest of the set,
+waits for a run on the Pi, since nothing here can bring WireGuard up in a
+scratch namespace (docs/gaps.md, item 44).
 
 **What a naive change would break.** Adding `SYS_MODULE` back to "fix" a
 module-loading error hands a container the kernel. Load the module on the host
 instead. Dropping `NET_RAW` breaks every peer's way out.
+
+### wg-easy's hooks are empty, and the firewall masquerades peers (2026-12-11)
+
+`wg-easy-config.sh` empties wg-easy's four hooks, and `gateway_nat` in
+`gateway.nft` masquerades `${WG_SUBNET}` out of `${LAN_IF}`, as the seeded
+PostUp did.
+
+**Why.** wg-easy 15.5.0 seeds hooks that run legacy iptables, and the Pi's
+kernel, 6.18.65+rpt-rpi-v8, has no legacy tables: `modprobe` found none of
+`ip_tables`, `iptable_filter` and `iptable_nat`. So `wg-quick up` failed at the
+`nat` table and wg-easy exited at every start (docs/records.md, the Pi's install
+under Podman). The hooks' other rules were already the firewall's: it admits
+`${WG_PORT}` and judges what `wg0` forwards. With the firewall off, wg-easy
+calls iptables only to remove its per-client firewall's rules, and tolerates
+each failure. The hooks are emptied in the database with wg-easy stopped,
+because while they fail wg-easy exits before its API can change them.
+
+**What a naive change would break.** Putting the seeded hooks back, or adding
+one in Admin > Hooks that runs iptables, stops wg-easy at its next start on the
+Pi, and `make smoke` fails hooks that are not empty. Turning on wg-easy's
+per-client firewall does the same, since it is built on iptables.
 
 ## The firewall and the DMZ
 
@@ -746,7 +764,7 @@ On the LAN, `${PI_LAN_IP}` as a source stands for the Pi and everything it
 masquerades, so the Pi drops what it would forward to the standby's 22, 3000 and
 3443.
 
-**Why.** wg-easy's PostUp masquerades peers with no protocol match, and netavark
+**Why.** `gateway_nat` masquerades peers with no protocol match, and netavark
 masquerades every container on a bridge that is not internal. Both leave as
 `${PI_LAN_IP}`. The standby accepts SSH from `${ADMIN_SUBNET}`, and from
 `${PI_LAN_IP}` to `${STANDBY_LAN_IP}` only. It accepts AdGuard's HTTPS on 3443

@@ -262,7 +262,7 @@ table inet gateway {
     # A peer is a device away from home, its key a credential with no second
     # factor. It gets what the DMZ gets, the resolver and the routes through
     # Traefik, each chain judging it there by its own address, and the
-    # internet through the full tunnel. Nothing at home directly. wg-easy
+    # internet through the full tunnel. Nothing at home directly. gateway_nat
     # masquerades it to PI_LAN_IP, the address the VMs and Proxmox admit, so
     # anything it reached here it would reach as the Pi. Nor Squid, which sits
     # on gw_edge beside wg-easy's login, and caches for the VMs, not for a
@@ -364,5 +364,8 @@ table ip gateway_nat {
   chain postrouting {
     type nat hook postrouting priority srcnat + 10; policy accept;
     ip saddr ${DMZ_SUBNET} oifname "${LAN_IF}" masquerade comment "DMZ egress via the router"
+    # wg-easy's hooks are empty, as wg-easy-config.sh leaves them: the legacy
+    # iptables its seeded ones ran is missing from the Pi's kernel.
+    ip saddr ${WG_SUBNET} oifname "${LAN_IF}" masquerade comment "peers leave as the Pi"
   }
 }

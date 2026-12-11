@@ -43,21 +43,31 @@ its blueprints in about eight more. The vpn step then stopped: "wg-easy answered
 000 when asked for its interface settings".
 
 - systemd had started `gw-wg-easy` 292 times. At each start its `wg-quick up`
-  ran the image's legacy iptables, which could not load `ip_tables` from inside
-  the container and found no `nat` table, so wg-easy exited. Its API answered
-  for under a second at a time, which is how the step's first check passed.
-- Under Docker on the iptables backend (the Pi's first install) Docker's own
-  rules had loaded those tables. Podman's nftables rules load none of them.
-  `host-prep.sh` now loads `ip_tables`, `iptable_filter` and `iptable_nat` and
-  pins them in `/etc/modules-load.d/wg-easy.conf`, and the vpn step names this
-  cause instead of the status 000.
+  ran the seeded PostUp's legacy iptables, which found no `nat` table, so
+  wg-easy exited. Its API answered for under a second at a time, which is how
+  the step's first check passed. `modprobe` on the host found none of
+  `ip_tables`, `iptable_filter` and `iptable_nat`: this kernel has no legacy
+  iptables. Under Docker on the iptables backend (the Pi's first install) the
+  tables had been there.
+- wg-easy 15.5.0 at its pin, with its legacy iptables swapped for a stand-in
+  that fails as the Pi's did, under Podman 4.9.3 on Ubuntu 24.04.5: its first
+  start exited with the Pi's error. With its four hooks emptied in the database,
+  it started and stayed up with its account. `/api/information` answered, the
+  account's Basic login read `admin/interface` with 200 and `wg0` was up. With
+  its per-client firewall off, it ran iptables only to remove that firewall's
+  rules, each command ending in `|| true`.
+- `wg-easy-config.sh` now empties the hooks with wg-easy stopped, and
+  `gateway_nat` masquerades `${WG_SUBNET}` out of `${LAN_IF}` (docs/decisions.md,
+  wg-easy's hooks are empty, and the firewall masquerades peers). Its `--check`
+  fails hooks that are not empty, and the step names a wg-easy that keeps
+  exiting instead of the status 000.
 - sudo asked for the password again at the monitors step: Authentik's step had
   outlasted its grace of 15 minutes. Every host's setup now renews a login sudo
   holds each minute while the run lasts. With a grace of two minutes, a login
   renewed so still held after 210 seconds under sudo 1.9.15p5 and sudo-rs 0.2.2,
   and one left alone had lapsed under both.
-- Not run: the vpn step and the steps after it on the Pi, with the tables
-  loaded.
+- Not run: the vpn step and the steps after it on the Pi, and a peer's traffic
+  through `gateway_nat` there.
 
 ### The whole install under Podman (2026-11-28)
 

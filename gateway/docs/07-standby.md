@@ -424,7 +424,7 @@ it could not stop the attack that matters. Any LAN host can already claim
 risk is a LAN host that forges TTL-255 adverts from a spoofed source, which sits
 at exactly the trust level every LAN host already has.
 
-**`${PI_LAN_IP}` as a source is more than the Pi.** wg-easy masquerades every
+**`${PI_LAN_IP}` as a source is more than the Pi.** The firewall masquerades every
 VPN peer to it, and netavark masquerades every container on a non-internal
 bridge to it. The standby accepts SSH from `${PI_LAN_IP}` addressed to
 `${STANDBY_LAN_IP}` only, and AdGuard's HTTPS on :3443 from `${PI_LAN_IP}`
