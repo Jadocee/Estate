@@ -105,6 +105,24 @@ installed, without its setuid bit, since `rpi-eeprom` depends on it.
 
 Not run: on the Zero, or on arm64.
 
+### The firewall step's refusals (2026-12-11)
+
+`firewall-setup.sh`'s two refusals, the gateway's ported, ran in Debian 13
+containers on one Podman network with tmux, screen and sudo 1.9.16p2, root
+given `CAP_SYS_PTRACE` as root on a host has it:
+
+- With another container at `STANDBY_LAN_IP`, the step named its MAC and
+  changed nothing. It passed a free address, this host's own and one whose
+  holder had left with its neighbour entry still `REACHABLE`.
+- Through sudo from a login to another address on `eth0`, it refused. Inside
+  tmux and inside screen it passed, saying how to log in to
+  `STANDBY_LAN_IP` and attach.
+- It passed a login to `STANDBY_LAN_IP`, to `DNS_VIP`, to an address off
+  `LAN_IF` and from the console. With `DNS_VIP` empty, it refused a login to
+  the address that had been `DNS_VIP`.
+
+Not run: on the Zero, and the switch itself after either check.
+
 ### A clean install (2026-12-01)
 
 In the personal VM's test host, with an `sb-` container, a schedule unit and the
