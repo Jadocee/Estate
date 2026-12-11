@@ -353,7 +353,7 @@ fi
 # (uptime-kuma.sh). Absent, none of that VM's optional services is watched.
 for pair in MEDIA_PROFILES:media APPS_PROFILES:apps PERSONAL_PROFILES:personal; do
   if ! grep -qE "^[[:space:]]*${pair%%:*}=" .env; then
-    note "${pair%%:*} is not in .env, so Uptime Kuma watches no optional ${pair#*:} service: copy COMPOSE_PROFILES from ${pair#*:}/.env on that VM"
+    note "${pair%%:*} is not in .env, so Uptime Kuma watches no optional ${pair#*:} service: copy COMPOSE_PROFILES from ${pair#*:}/.env on that VM, or set it here and make vm-env carries it there"
   fi
 done
 # Sign in with Google, with Apple and with GitHub, each applied only while

@@ -218,7 +218,8 @@ GEN
   keys="$(python3 -I ../tools/sso-secret.py vm .env personal)" || rc=$?
   if (( rc == 3 )) && [[ -t 0 ]]; then
     echo "Each app here signs in through Authentik by a client of the gateway's, and both sides derive its"
-    echo "secret from one seed: PERSONAL_SSO_SEED in the gateway's .env. Copy it here once."
+    echo "secret from one seed: PERSONAL_SSO_SEED in the gateway's .env, which its make vm-env carries here"
+    echo "through make env-import (docs/02-install.md, section 3). Or paste it now."
     while :; do
       read -r -s -p "SSO_SEED: " value || { echo; return 1; }
       echo

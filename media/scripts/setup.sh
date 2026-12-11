@@ -362,8 +362,9 @@ print(m.group(1) if m else "")' "${app}")" || return 1
   keys="$(python3 -I ../tools/sso-secret.py vm .env media)" || rc=$?
   if (( rc == 3 )) && [[ -t 0 ]]; then
     echo "Jellyfin, Homarr, qui and Aurral sign in through Authentik by clients of the gateway's, and both sides"
-    echo "derive each secret from one seed: MEDIA_SSO_SEED in the gateway's .env. Copy it here once, or"
-    echo "press Enter to leave them on their own logins for now."
+    echo "derive each secret from one seed: MEDIA_SSO_SEED in the gateway's .env, which its make vm-env"
+    echo "carries here through make env-import (docs/02-install.md, section 3). Or paste it now, or press"
+    echo "Enter to leave them on their own logins for now."
     while :; do
       read -r -s -p "SSO_SEED: " value || { echo; return 1; }
       echo

@@ -274,8 +274,8 @@ for app, cid in clients.items():
              " access.yaml declares")
     secret = env.get(f"{app}_SSO_CLIENT_SECRET", "")
     if not secret and not seed:
-        fail(f"{app}_SSO_CLIENT_SECRET and SSO_SEED are both empty: copy the gateway's PERSONAL_SSO_SEED, from its"
-             " .env, into SSO_SEED here, and make reload derives the secret")
+        fail(f"{app}_SSO_CLIENT_SECRET and SSO_SEED are both empty: bring the gateway's PERSONAL_SSO_SEED here by"
+             " its make vm-env piped into make env-import, and make reload derives the secret")
     elif not secret:
         note(f"{app}_SSO_CLIENT_SECRET is empty: setup.sh's env step derives it from SSO_SEED, which make reload runs")
     elif not re.fullmatch(r"[A-Za-z0-9._~-]{32,}", secret):

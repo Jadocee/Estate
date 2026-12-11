@@ -3,7 +3,7 @@ SHELL := /bin/bash
 # them, which asks for sudo itself (../tools/stack.sh).
 STACK := ../tools/stack.sh .
 
-.PHONY: help setup purge reinstall packages reload validate up down restart pull build update logs ps smoke heal \
+.PHONY: help setup env-import purge reinstall packages reload validate up down restart pull build update logs ps smoke heal \
         backup backup-push backup-verify drill restore firewall firewall-check proxmox-firewall check-tags downloads seeding aurral jellyfin firstrun plugins sso dashboard transcode \
         storage gpu \
         dispatcharr-db tunnel-key
@@ -13,6 +13,9 @@ help:
 
 setup: ## Install or resume everything (scripts/setup.sh --list for the steps)
 	@./scripts/setup.sh
+
+env-import: ## Read the Pi's make vm-env from a pipe into .env, made from .env.example where there is none
+	@python3 -I ../tools/vm-env.py import
 
 packages: ## Podman and Debian's other packages at their floors, and age built at its pin
 	@./scripts/setup.sh --only packages

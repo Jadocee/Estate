@@ -477,15 +477,16 @@ p.write_text(s)
     step makes. WG_ADMIN_PASSWORD opens wg-easy as 'admin', and
     AUTHENTIK_BOOTSTRAP_PASSWORD opens Authentik as 'akadmin', only until
     make wg-easy-totp and make authentik-password give each account a
-    password of its own, shown once, as the end of the install says. Each
-    VM's seed goes into its .env as SSO_SEED when you install it:
-    MEDIA_SSO_SEED into media/.env and PERSONAL_SSO_SEED into personal/.env.
-    Each VM derives its OpenID clients' secrets from it, as this .env's
-    were. DOZZLE_AGENT_CERT and DOZZLE_AGENT_KEY go into media/.env as they
-    are, for its logs profile, with that VM's address and 7007 in
-    DOZZLE_REMOTE_AGENTS here (docs/03-security.md, "Dozzle's agents"). Each
-    VM's COMPOSE_PROFILES comes back here: the media VM's as MEDIA_PROFILES,
-    the apps VM's as APPS_PROFILES and the personal VM's as
+    password of its own, shown once, as the end of the install says. What
+    a VM shares with this .env reaches its .env through a pipe, from the
+    admin machine, when you install it: each VM's seed as SSO_SEED, Dozzle's
+    pair, the addresses and the rest (../tools/vm-env.py):
+      ssh <you>@<this Pi> 'cd /opt/selfhost/gateway && make vm-env VM=media' |
+        ssh <you>@<the VM> 'cd /opt/selfhost/media && make env-import'
+    For the logs profile, put that VM's address and 7007 in
+    DOZZLE_REMOTE_AGENTS here (docs/03-security.md, "Dozzle's agents"). A
+    VM's COMPOSE_PROFILES comes back here once it differs: the media VM's as
+    MEDIA_PROFILES, the apps VM's as APPS_PROFILES and the personal VM's as
     PERSONAL_PROFILES.
 
     Leave PROXMOX_HOST, each VM_*_HOST and the DMZ's two hosts empty until
@@ -516,9 +517,9 @@ step_sso() {
   echo "    made in .env: $(paste -sd' ' <<<"${made}")"
   if grep -q '_SSO_SEED$' <<<"${made}"; then
     cat <<'SEED'
-    Copy each new seed once into its VM's .env as SSO_SEED: PERSONAL_SSO_SEED
-    into personal/.env and MEDIA_SSO_SEED into media/.env. The VM's next
-    make reload derives from it every client secret its .env lacks.
+    Each new seed reaches its VM's .env as SSO_SEED, with every client
+    secret, by this Pi's make vm-env piped into that VM's make env-import
+    (../tools/vm-env.py). Then make reload there.
 SEED
   fi
 }

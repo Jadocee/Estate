@@ -57,9 +57,21 @@ Secrets and variables > Actions** as `RENOVATE_TOKEN`.
 
 ## 3. Configure and install
 
+From the admin machine, which reaches both over SSH, bring the Pi's values
+into this VM's `.env`: the addresses, `ALERT_URL`, `ADMIN_SSH_KEYS` and, once
+the Pi's `make renovate-key` has made its key, `GATEWAY_STATUS_KEY`:
+
 ```bash
-cp .env.example .env && chmod 600 .env
-nano .env          # the addresses, RENOVATE_TOKEN, ALERT_URL
+ssh <you>@<the Pi> 'cd /opt/selfhost/gateway && make vm-env VM=renovate' |
+  ssh <you>@<this VM> 'cd /opt/selfhost/renovate && make env-import'
+```
+
+`make env-import` makes `.env` from `.env.example` at mode 600 and names each
+key it set, never a value (`../tools/vm-env.py`). Before the Pi is installed,
+`cp .env.example .env && chmod 600 .env` stands in for it. Then, on the VM:
+
+```bash
+nano .env          # RENOVATE_TOKEN, and what the Pi left as the example has it
 make setup
 ```
 

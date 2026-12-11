@@ -242,6 +242,51 @@ installer.
 - Hand a VM over without the agent's check. A first boot that half failed
   would leave one with no operator, no agent or OpenSSH below its floor.
 
+### A VM's shared values come from the Pi, through a pipe (2026-12-11)
+
+Each value a VM's `.env` shares with the gateway's reaches it from the Pi:
+the gateway's `make vm-env VM=<the VM>` prints them, and the VM's
+`make env-import` writes them, the two joined by a pipe on the admin machine,
+which reaches both over SSH (`tools/vm-env.py`).
+
+- Sent as they are: the zone, the Pi's and the VM's addresses,
+  `ADMIN_SUBNET`, the time zone, `ALERT_URL`, `ADMIN_SSH_KEYS`, the backups'
+  recipient, the registry and its account, and Dozzle's pair.
+- Renamed on the way: the VM's seed as `SSO_SEED`, each client's secret as
+  `<APP>_SSO_CLIENT_SECRET` and the VM's profiles as `COMPOSE_PROFILES`.
+- Worked out: `DNS_SERVERS` from `DNS_VIP` or the Pi's address, and the
+  Renovate VM's `GATEWAY_STATUS_KEY` from `make renovate-key`'s key.
+- A key goes only where the VM's `.env.example` names it, and a value empty
+  on the Pi is not sent. `COMPOSE_PROFILES` is set only over the example's
+  value, since the VM's own is the one the Pi copies.
+
+**Why.** Each VM's install had a dozen values copied by hand from the Pi's
+`.env`, three of them secrets, and a seed mistyped by a character showed only
+as `invalid_client` at the first sign-in. The admin machine already reaches
+both hosts, and the Pi admits SSH from `ADMIN_SUBNET` alone, so the pipe opens
+nothing new. No value lands on a disk on the way, in an argument or in a
+terminal's scrollback: the export refuses a terminal, and the import reads
+standard input. The import refuses input meant for another VM, cut short or
+carrying a key the VM does not take from the Pi, and then writes nothing.
+
+**Weighed and set aside:**
+
+- The VM fetching from the Pi over SSH: a key of the VM's on the Pi, and an
+  SSH path from a VM into the boundary host, which the firewall now refuses.
+- The Pi writing to each VM: a key on the boundary host that can rewrite
+  every VM's `.env`.
+- A file copied with `scp`: the secrets would rest on the admin machine.
+- Every value sent: `HOST_REBOOT_TIME`, `BACKUP_OFFBOX_REMOTE`, the heartbeat's
+  values and `LAN_IF` differ by host on purpose, each off-box key above all.
+
+**Do not:**
+
+- Let the export write to a terminal by default.
+- Write anything when the input is incomplete, another VM's or holds a key
+  the VM's `.env.example` does not name.
+- Set a VM's own `COMPOSE_PROFILES` from the Pi's copy once it differs from
+  the example.
+
 ### One operating-system baseline for every host (2026-11-06)
 
 `tools/host-baseline.sh` runs from each `host-prep.sh`, and each `smoke.sh`

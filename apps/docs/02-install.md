@@ -91,15 +91,33 @@ monitors and profiles.
 sudo mkdir -p /opt/selfhost && sudo chown "$USER": /opt/selfhost
 git clone --filter=blob:none --sparse https://github.com/Jadocee/Estate.git /opt/selfhost
 git -C /opt/selfhost sparse-checkout set apps tools   # this VM's directory, and the scripts hosts share
+```
+
+Then, from the admin machine, which reaches both over SSH, bring the Pi's
+values into this VM's `.env`:
+
+```bash
+ssh <you>@<the Pi> 'cd /opt/selfhost/gateway && make vm-env VM=apps' |
+  ssh <you>@<this VM> 'cd /opt/selfhost/apps && make env-import'
+```
+
+`make env-import` makes `.env` from `.env.example` at mode 600, fills each
+value this VM shares with the Pi and names each key it set, never a value
+(`../tools/vm-env.py`). Run it again whenever one changes on the Pi, then
+`make reload` here. A value empty on the Pi, such as `VM_APPS_HOST`
+until it is set there, stays as `.env.example` gives it. Before the Pi is
+installed, `cp .env.example .env && chmod 600 .env` stands in for it, and
+those values are filled by hand.
+
+```bash
 cd /opt/selfhost/apps
-cp .env.example .env && chmod 600 .env
 $EDITOR .env
 ```
 
-Fill in the addresses, the paths, `COMPOSE_PROFILES` and
-`SEARXNG_CONTACT_URL`, and, if you want a copy off the VM, the backup
-section (docs/01-proxmox.md, section 4). Put your public key in
-`ADMIN_SSH_KEYS` as your `.pub` file holds it, ML-DSA-44 with Ed25519,
+Fill in `SEARXNG_CONTACT_URL`, the paths, anything the Pi left as the example
+gives it and, if you want a copy off the VM, the backup section
+(docs/01-proxmox.md, section 4). Where `ADMIN_SSH_KEYS` is still empty, put
+your public key in it as your `.pub` file holds it, ML-DSA-44 with Ed25519,
 Ed25519, ECDSA or RSA of 3072 bits or more: the `host` step adds it to your
 `authorized_keys`, then holds SSH to the estate's policy, keys alone among
 it (the gateway's docs/03-security.md, SSH on every host). Without a key

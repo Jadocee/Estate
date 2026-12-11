@@ -5,7 +5,7 @@ STACK := ../tools/stack.sh .
 
 .PHONY: help setup packages reload validate up down stop start purge reinstall restart render logs ps pull update backup restore drill \
         backup-push backup-verify check-tags cache-report schedule adguard adguard-filters vacuum-report smoke client-env \
-        inventory inventory-baseline wan \
+        inventory inventory-baseline wan vm-env \
         ban unban decisions crowdsec crowdsec-enrol dmz bouncer clean invite authentik-password wg-easy-totp monitors \
         failover handover reclaim failover-status standby-sync geo secret-files pg-upgrade renovate-key nametag nutrition
 
@@ -116,6 +116,9 @@ wg-easy-totp: ## TOTP on for wg-easy's admin, its key shown as a QR code, and a 
 
 monitors: ## Make Uptime Kuma hold exactly the monitors and status page in config/templates/uptime-kuma (CHECK=1 compares only)
 	@sudo ./scripts/uptime-kuma.sh $(if $(filter 1,$(CHECK)),--check)
+
+vm-env: ## What VM=media, apps, personal or renovate shares with this .env, for a pipe into its make env-import (SHOW=1 prints it)
+	@SHOW='$(SHOW)' python3 -I ../tools/vm-env.py export '$(VM)'
 
 wan: ## This connection's WAN address, whether a forward can reach the Pi through it, and the record WG_HOST needs [ROUTER_WAN=address]
 	@./scripts/wan.sh $(if $(ROUTER_WAN),--router-wan '$(ROUTER_WAN)')
