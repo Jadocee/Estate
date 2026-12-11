@@ -678,18 +678,22 @@ item 50).
 
 ## The household ledger
 
-### The harness against Actual 26.12.0 (2026-12-06)
+### The harness on Node 26.15.0 (2026-12-11)
 
 Under root's Podman 4.9.3, the engine the harness runs unless told another.
 
-- The image on node:26.14.0-alpine's new build, from a copy of the
-  Dockerfile differing only in its `npm ci` line, which read a cache filled
-  that day from npm's registry, `--offline`, with no network: Node v26.14.0
-  on Alpine 3.25.0, `better-sqlite3` loading its prebuilt binary, SQLite
-  3.54.1, no compiler and no npm cache, `/app` the tree's 18 files. As 2000,
-  read-only, with no capability, the job answered with its usage and
-  `up-fetch` refused for want of tokens.
+- The image on node:26.15.0-alpine, a security release with fixes in TLS,
+  HTTP/2 and undici, from a copy of the Dockerfile differing only in its
+  `npm ci` line, which read a cache filled that day from npm's registry,
+  `--offline`, with no network: Node v26.15.0 on Alpine 3.25.0, with
+  OpenSSL 3.5.10 and undici 8.14.1, `better-sqlite3` loading its prebuilt
+  binary, SQLite 3.54.1, no compiler and no npm cache, `/app` the tree's 18
+  files. As 2000, read-only, with no capability, the job answered with its
+  usage and `up-fetch` refused for want of tokens.
 - The tree as committed: 64 of 64 in 153 s through that image.
+
+The runs below were made on Node 26.14.0.
+
 - On 2026-12-02, under Docker 29.9.2, the lock, moved as
   docs/06-household.md, section 9, says, on Node 26.14.0: `@actual-app/api`
   and `@actual-app/core` to 26.12.0, and `@sqlite.org/sqlite-wasm` added,
@@ -709,7 +713,8 @@ Under root's Podman 4.9.3, the engine the harness runs unless told another.
 
 Not run: the job through Podman against a running stack. The image built on
 the VM from npm's registry (docs/gaps.md, item 5). The P4 step against an
-older release.
+older release. The tree from source on Node 26.15.0, as this host's Node is
+22.
 
 ### `make household` and 2Up (2026-12-01)
 

@@ -97,11 +97,11 @@ that name.
 | apps | changedetection | `apps-changedetection:0.71.2` | apps/images/changedetection | `docker.io/dgtlmoon/changedetection.io:0.71.2@sha256:23357234e071a2a436d5e52d2b38687d29bedb724cc2376e36ab3777e524db67` (apps/images/changedetection/Dockerfile:29) | watch |
 | apps | it-tools | `apps-it-tools:2026.11.22` | apps/images/it-tools | `docker.io/sharevb/it-tools:2026.11.22@sha256:bcbb29086ca71f1ff23c7dc061f8c9b6e50f1267b4dc704327bb29ba55a8b87d` (apps/images/it-tools/Dockerfile:11) | always |
 | apps | searxng | `apps-searxng:2026.12.6-8db8dcca1` | apps/images/searxng | `docker.io/searxng/searxng:2026.12.6-8db8dcca1@sha256:14f88ab9eea04b0ac5466d9b55bb6d8bb0cc513b016e24cc126fc095636ed583` (apps/images/searxng/Dockerfile:12) | always |
-| personal | household | `personal-household:26.12.0` | personal/tools/household | `docker.io/library/node:26.14.0-alpine@sha256:454d0b047f8c94058fee4e5c4c05c6ff84eb61989321c334cbb6f343f295a9eb` (personal/tools/household/Dockerfile:12) | jobs |
+| personal | household | `personal-household:26.12.0` | personal/tools/household | `docker.io/library/node:26.15.0-alpine@sha256:86e5f875d14818ce8131f24a3e8936c20694140045b8f03b645e60534852424e` (personal/tools/household/Dockerfile:12) | jobs |
 | personal | inbox-zero | `personal-inbox-zero:2.30.0` | personal/tools/inbox-zero | `ghcr.io/elie222/inbox-zero:2.30.0@sha256:e9970c499a79b8a15bbab21363d1b87ea247c75b2721f036c7cee0e2c78d1fcc` (personal/tools/inbox-zero/Dockerfile:20) | inbox |
 | personal | inbox-zero-kv | `personal-inbox-zero:2.30.0` | personal/tools/inbox-zero | `ghcr.io/elie222/inbox-zero:2.30.0@sha256:e9970c499a79b8a15bbab21363d1b87ea247c75b2721f036c7cee0e2c78d1fcc` (personal/tools/inbox-zero/Dockerfile:20) | inbox |
 | personal | inbox-zero-relay | `personal-inbox-zero:2.30.0` | personal/tools/inbox-zero | `ghcr.io/elie222/inbox-zero:2.30.0@sha256:e9970c499a79b8a15bbab21363d1b87ea247c75b2721f036c7cee0e2c78d1fcc` (personal/tools/inbox-zero/Dockerfile:20) | inbox |
-| personal | up-fetch | `personal-household:26.12.0` | personal/tools/household | `docker.io/library/node:26.14.0-alpine@sha256:454d0b047f8c94058fee4e5c4c05c6ff84eb61989321c334cbb6f343f295a9eb` (personal/tools/household/Dockerfile:12) | jobs |
+| personal | up-fetch | `personal-household:26.12.0` | personal/tools/household | `docker.io/library/node:26.15.0-alpine@sha256:86e5f875d14818ce8131f24a3e8936c20694140045b8f03b645e60534852424e` (personal/tools/household/Dockerfile:12) | jobs |
 | personal | wallos | `personal-wallos:6.1.0` | personal/tools/wallos | `docker.io/bellamy/wallos:6.1.0@sha256:f8094cd32183a16d0578e1312bc7af3226e47f253430bf048ce4d43976389617` (personal/tools/wallos/Dockerfile:14) | always |
 
 ## Packages on each host
