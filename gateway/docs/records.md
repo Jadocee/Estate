@@ -1540,17 +1540,22 @@ rendered unit carries the check at upstream's timings.
   back.
 - Not run: on the Pi, in Safari or against real targets.
 
-### Homepage v2.9.1 (2026-12-04)
+### Homepage v2.10.0 (2026-12-11)
 
-Beside v2.9.0 on the rendered configuration, v2.9.1 was healthy in 2 seconds,
+Beside v2.9.1 on the rendered configuration, v2.10.0 was healthy in 2 seconds,
 with "Gateway" the title after a start, a restart and a kill. A foreign `Host`
 was refused with 400 on the page, `/api/healthcheck` and `/api/services`, and
 the CrowdSec tile was served through the service proxy under
 `Content-Security-Policy: sandbox; default-src 'none'`. The custom stylesheet
 was served whole, and Tailwind v4.3.3 still sets the cascade layers it relies
-on. The release's one change sends an icon dashboard-icons dropped to
-selfh.st's, through the same jsDelivr, and no tile here names an icon.
+on. Every answer matched v2.9.1's. The release's changes are to widgets no
+tile here uses (Glances, Minecraft and RomM), the quick launch's search, and
+the revert of v2.9.1's fallback to selfh.st's icons. The icon bases are still
+jsDelivr's, and no tile here names an icon.
 
+- Podman 4.9.3 on the test host takes no `uid=` on a tmpfs, so the cache was
+  mounted with its `U` option, which gives it to the same user.
+- Its tag was taken before the three days the estate waits for a release.
 - The liquid glass, on 2026-11-30 at v2.8.0, with stand-ins for every tile: in
   Chromium, light and dark, wide and as an iPhone 14, every pane drew in glass
   with rows of equal height. Less transparency, more contrast and less motion

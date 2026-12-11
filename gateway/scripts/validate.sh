@@ -1520,7 +1520,7 @@ for f, doc in sorted(docs.items()):
         problems.append("homepage/%s holds %s, named for a credential" % (f, ", ".join(named)))
     # Homepage turns an icon's name, mdi-, si-, sh- or a dashboard-icons file,
     # into a cdn.jsdelivr.net address the browser fetches (the resolved-icon
-    # bases in .next/static/chunks/pages/index-*.js at v2.9.1), and no browser
+    # bases in .next/static/chunks/pages/index-*.js at v2.10.0), and no browser
     # here reaches jsDelivr.
     icons = sorted(p for p, k in keys(doc) if str(k).lower() == "icon")
     if icons:
