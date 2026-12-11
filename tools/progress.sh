@@ -14,6 +14,9 @@
 # is UTF-8, and the heading bold unless NO_COLOR is set. Anywhere else, a log
 # or a pipe, it is ASCII with no escape sequence.
 #
+# While the run lasts, sudo's login is kept fresh, so a step that outlasts
+# sudo's grace of 15 minutes leaves the next step waiting at no prompt.
+#
 #   progress_start TOTAL        before the first step
 #   progress_step NAME [TEXT]   as each step begins
 #   progress_end TEXT           the run ends with this step done
@@ -27,7 +30,21 @@ PROGRESS_PLAIN=""
 PROGRESS_FULL="#"
 PROGRESS_EMPTY="."
 
+# Each minute, sudo -n -v renews a login sudo or sudo-rs already holds. It
+# asks for nothing: with none held, it fails quietly and the next sudo asks as
+# before. It stops within a minute of the run that started it.
+progress_keep_sudo() {
+  [[ ${EUID} -ne 0 ]] && command -v sudo >/dev/null || return 0
+  (
+    while sleep 60; do
+      kill -0 "$$" 2>/dev/null || exit 0
+      sudo -n -v
+    done
+  ) </dev/null >/dev/null 2>&1 &
+}
+
 progress_start() {
+  progress_keep_sudo
   PROGRESS_TOTAL="$1" PROGRESS_STEP=0 PROGRESS_SINCE="${SECONDS}"
   PROGRESS_BOLD="" PROGRESS_PLAIN="" PROGRESS_FULL="#" PROGRESS_EMPTY="."
   [[ -t 1 && "${TERM:-dumb}" != dumb ]] || return 0
