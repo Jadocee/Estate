@@ -1445,6 +1445,9 @@ its entrypoint. The box held Authentik as setup made it from empty: 241 tables,
   only from `TRUSTED_PROXY_CIDRS`, which holds Traefik's address alone
   (`packages/ak-axum/src/extract/host.rs`), so the check now sends the host in
   `Host` as well, and all 36 were sent to sign in.
+- On 2026-12-11 the tag's index moved to `sha256:5ff02674c0b2` for a riscv64
+  rebuild alone. Its amd64 and arm64 images are the ones above, the amd64 one
+  the same files, layers and creation time, so nothing run here changed.
 
 Not run: the Pi, a memory limit under cgroup v2, which this machine's cgroups
 do not give a container, or a database larger than the box's.
@@ -1496,16 +1499,16 @@ archived, the limit `docker_logs` has.
   archive once for each of Vector's repeated asks: 85 times at 0.59.0, 128 at
   0.60.0 and 69 in the run that proved the fix. With it, once.
 
-### Squid (2026-12-09)
+### Squid (2026-12-11)
 
-- The tag's build of 2026-12-09 against the pin's of 2026-12-07, under Podman
+- The tag's build of 2026-12-11 against the pin's of 2026-12-09, under Podman
   4.9.3, taken before the three days the estate waits: Squid 7.7 in both. Of
-  4,763 files, 28 differ. They are Ubuntu's security builds of glibc
-  (2.43-2ubuntu2.8), libzstd1 (1.5.7+dfsg-3ubuntu0.1) and libdbi-perl
-  (1.647-1ubuntu0.26.04.6), Pebble v1.33.4 for v1.33.3, the chisel manifest
-  and `.rock/metadata.yaml`. `squid-gnutls -k parse` read the rendered
-  `gateway.conf` in each and exited 0, and under Pebble, with
-  `PEBBLE_VERBOSE`, the new build started Squid.
+  4,750 files, 7 differ. They are Ubuntu's build of OpenLDAP's libraries,
+  `libldap2` 2.6.13+dfsg-0ubuntu0.26.04.1 for 2.6.10+dfsg-1ubuntu5, the chisel
+  manifest, the package list and `.rock/metadata.yaml`. `squid-gnutls -k parse`
+  read the rendered `gateway.conf` in each, exited 0 and printed the same five
+  warnings, and under Pebble, with `PEBBLE_VERBOSE`, the new build started
+  Squid.
 - On 2026-12-02, with its logs on stderr, on Docker 29.9.2, each request's line
   reached the container's log once and Pebble's restart repeated none. Squid's
   stop lines arrived once. `cache-report.sh` read its copy.

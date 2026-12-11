@@ -396,7 +396,9 @@ image against it under Podman 4.9.3.
   table of 20,000 rows, each name with a non-ASCII letter, and its index
   read back whole, the index's check with `amcheck` clean and no
   collation warning. openNutrition 0.3.1 applied its 19 migrations on it
-  (openNutrition, below).
+  (openNutrition, below). On 2026-12-11 the tag's index moved to
+  `sha256:5ff02674c0b2` for a riscv64 rebuild alone, and its amd64 image is
+  the same files, layers and creation time.
 
 Not run: on the VM, or a dump from 18 restored into 19.
 

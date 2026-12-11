@@ -391,6 +391,14 @@ set, its data and logs bound from an empty directory:
   shutdown.
 - Trivy 0.77.0 over that build: 11 CRITICAL and 50 HIGH findings with a
   fix, every one in the controller's Java libraries (section 7, item 33).
+- On 2026-12-11, the tag's rebuild (`sha256:22ec0c53363d` in
+  `sha256:09226ee2ed2c`'s place), taken before the three days the estate
+  waits, repeats the build with no change to its source: the same
+  packages, controller libraries, web archive and trusted certificates.
+  Its 10 differing files of 4,507 are logs, caches, an account's date and
+  the keystore made again from the same certificates. Run as above with no
+  network, `/api/info` answered 200 with 6.3.0.112 in 25 seconds,
+  `configured` false, and `CapEff` read 0 as the account 1000.
 
 Not run: on this VM or under its units, Podman 5.4.2's rootless relay, a
 device's adoption, the Backup Schedule writing `autobackup`, a restore, a
