@@ -12,7 +12,7 @@ linux/amd64 docker.io/aquasec/trivy:0.77.0@sha256:6c905f47039ccead7e05e9c452b9a8
 linux/amd64 docker.io/bellamy/wallos:6.0.1@sha256:af83c14e0c39f7c71b7ebdb409d387d817f901a1de76f69bc9df59aefe611f56 personal/wallos's build
 linux/amd64 docker.io/bentopdfteam/bentopdf-simple:2.8.12@sha256:f96da8c4a347880b891d66aa2ebfa6b63f76277dafcfcdfa40c8e6b92c59ef44 apps/bentopdf's build
 linux/amd64 docker.io/c4illin/convertx:v0.20.0@sha256:6259e0c1e063120b1ddbc6937372a83be58182b2c9dc82264f58e100907b3e51 apps/convertx
-linux/amd64 docker.io/dgtlmoon/changedetection.io:0.71.1@sha256:abac7e59b7dd891e25b4f9aba264335fc382c4bfd0fea57c33b0aca336784351 apps/changedetection's build
+linux/amd64 docker.io/dgtlmoon/changedetection.io:0.71.2@sha256:23357234e071a2a436d5e52d2b38687d29bedb724cc2376e36ab3777e524db67 apps/changedetection's build
 linux/amd64 docker.io/ghostfolio/ghostfolio:3.103.0@sha256:1c4609aa9f44d8fc7f0b41d5a7ecc462c257edc96c711e39060c60dc9ff16d89 personal/ghostfolio
 linux/amd64 docker.io/library/alpine:3.25.0@sha256:69447917796609cfd4bc55d0e4989e311549510ca3c5ee4eb768e25dce5f78bc media/config-render
 linux/amd64 docker.io/library/node:26.14.0-alpine@sha256:454d0b047f8c94058fee4e5c4c05c6ff84eb61989321c334cbb6f343f295a9eb personal/household's build, personal/up-fetch's build

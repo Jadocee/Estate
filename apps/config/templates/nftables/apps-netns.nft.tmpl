@@ -50,16 +50,16 @@ table inet apps_netns {
     # Direct egress is the web and never the LAN. SearXNG's image proxy
     # fetches whatever image URL a search result names, following redirects,
     # and checks none of them for a private address. changedetection.io
-    # fetches whatever page a member asks it to watch. 0.71.1 checks the
-    # address the watch names and each redirect before it connects
-    # (content_fetchers/requests.py), but it looks the name up again to
-    # connect, and its next release may check less. This is the check that
-    # holds whatever a DNS answer, a parser or a release does. So nothing on
-    # direct reaches the router at its LAN address, the NAS or Proxmox. The
-    # router's own public address is public to this set, as to Proxmox's:
-    # what refuses the VM there is the router's admin interface, which
-    # answers ADMIN_SUBNET alone (the gateway's docs/05-router.md, section
-    # 11). DNS reaches the resolvers and no other LAN host.
+    # fetches whatever page a member asks it to watch. 0.71.2 checks the
+    # address the watch names, each redirect and the answer each connection's
+    # own lookup gives (content_fetchers/requests.py and
+    # restricted_address_guard.py), but its next release may check less. This
+    # is the check that holds whatever SearXNG, a parser or a release does. So
+    # nothing on direct reaches the router at its LAN address, the NAS or
+    # Proxmox. The router's own public address is public to this set, as to
+    # Proxmox's: what refuses the VM there is the router's admin interface,
+    # which answers ADMIN_SUBNET alone (the gateway's docs/05-router.md,
+    # section 11). DNS reaches the resolvers and no other LAN host.
     iifname "apps-direct" ip daddr @resolvers meta l4proto { tcp, udp } th dport 53 accept comment "DNS through the Pi"
     iifname "apps-direct" ip daddr @private counter drop comment "direct egress is internet only"
     iifname "apps-direct" tcp dport { 80, 443 } accept comment "the web"
