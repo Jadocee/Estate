@@ -748,12 +748,14 @@ OpenSSH running and root's `authorized_keys` a link into `/etc/pve`: 108 of
   The files follow Proxmox's own writer (proxmox-section-config), which
   writes each property as a tab, its name and its value, in order of name.
 
-### The LAN VMs' script (2026-12-10)
+### The LAN VMs' script (2026-12-11)
 
 `tests/proxmox-vm.sh` ran `scripts/proxmox-vm.sh` against stand-ins for `qm`,
 `pvesh` and `pvesm` that booted the pinned cloud image,
-debian-13-generic-amd64-20261208-2686, under QEMU on q35 with OVMF and Secure
-Boot's keys enrolled, but for the media VM with its card: 146 of 146.
+debian-13-generic-amd64-20261209-2687, under QEMU on q35 with OVMF and Secure
+Boot's keys enrolled, but for the media VM with its card: 146 of 146. By
+Debian's manifests, the image differs from 20261208-2686 in dbus 1.16.6 and
+glibc's 2.41-12+deb13u6 alone, its kernel the same.
 
 - Refused before anything was touched: an unknown VM, root as the operator,
   `--convert` for the media VM, an address past 255, a /31, a default route
@@ -779,7 +781,7 @@ Boot's keys enrolled, but for the media VM with its card: 146 of 146.
 - `--render` for the media VM with NVIDIA's card: the user data kept nouveau off
   the card from the first boot, `blacklist nouveau` and `modeset=0`. With
   Intel's card or none it left nouveau alone.
-- The apps VM was made in 3 minutes as apps/docs/01-proxmox.md sizes it, with
+- The apps VM was made in 2 minutes as apps/docs/01-proxmox.md sizes it, with
   every line of its config the script sets. The script returned once it had
   started the VM again, and sshd answered 35 seconds later. A first run on this
   image, which logged in at once, had every login reset by the guest before sshd
@@ -800,7 +802,7 @@ Boot's keys enrolled, but for the media VM with its card: 146 of 146.
   a stand-in in the host's config alone: VM 102 was made in 4 minutes as
   media/docs/01-proxmox.md sizes it, with EFI and no keys enrolled, the card as
   `hostpci0` with PCI Express, the disk as `scsi1` out of backups with its own
-  I/O thread and Start at boot off until the card is proven. sshd answered 30
+  I/O thread and Start at boot off until the card is proven. sshd answered 35
   seconds after the script returned. Inside, `blacklist nouveau` was in the
   initramfs the VM booted, Secure Boot was off and the disk was a `/dev/sd`
   device. media's `scripts/storage.sh` partitioned it, mounted `media` at
