@@ -254,8 +254,9 @@ only when it differs.
 
 **Why.** The account is the estate's, made for the stack, so its settings
 hold nothing of the operator's to keep: the resolvers, `ping_group_range`
-and the unprivileged port floor in each container, the journal for logs and
-netavark's nftables driver (AGENTS.md section 3, invariant 6). A registry
+and the unprivileged port floor in each container, the journal for logs with
+no event in it for each health check run (the estate's docs/decisions.md)
+and netavark's nftables driver (AGENTS.md section 3, invariant 6). A registry
 mirror, which an operator keeps under Docker Hub's pull limit, sits in
 `registries.conf.d`, which nothing here writes. Written only when it
 differs, the file restarts nothing on a run that changes nothing.

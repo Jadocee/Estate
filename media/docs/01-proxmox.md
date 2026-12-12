@@ -38,7 +38,7 @@ each ready in the VM (sections 2 and 3).
 | Memory | 6 GiB, all of it pinned once the card is passed through (section 3) | below |
 | OS disk | Debian 13's cloud image, grown to 64 GiB, SCSI controller VirtIO SCSI single, Discard, IO thread and SSD emulation on, on SSD storage | images (about 15 GB), `CONFIG_ROOT` and Jellyfin's metadata. The databases want low latency |
 | Network | VirtIO on `vmbr0`, the LAN bridge, VLAN Tag `1`, *Firewall* ticked | Proxmox filters the VM from outside it once section 6 gives it rules. Until then the tick passes everything. With no tag the VM's port joins every VLAN the bridge carries, the DMZ's included, and Proxmox's firewall checks a tagged frame's source MAC alone (the gateway's docs/08-proxmox.md, section 5) |
-| Options | Qemu Agent on. **Start at boot** left off by the script, and set in the VM's Options, or by `qm set <vmid> --onboot 1`, once section 3's passthrough is proven (the host back from a reboot with the card on `vfio-pci`, `nvidia-smi` naming it in the VM and `make transcode` passing) | clean shutdowns from the host, and the VM's address shown in the web UI. This VM takes the card the host boots on: started by hand, a passthrough that misbehaves fails one start you are watching, not every boot of a host whose screen is dark |
+| Options | Qemu Agent on. **Start at boot** left off by the script, and set in the VM's Options, or by `qm set <vmid> --onboot 1`, once section 3's passthrough is proven (the host back from a reboot with the card on `vfio-pci`, `nvidia-smi` naming it in the VM and `make transcode` passing). **Use tablet for pointer** off, which the script sets | clean shutdowns from the host, and the VM's address shown in the web UI. No USB pointer for the host to keep up while the VM idles (the estate's docs/decisions.md, The LAN VMs made by script). This VM takes the card the host boots on: started by hand, a passthrough that misbehaves fails one start you are watching, not every boot of a host whose screen is dark |
 
 **Memory.** This VM gets 6 GiB, and once the card is passed through all of
 it is pinned for the card's use, so none of it goes back to the host while
@@ -423,7 +423,8 @@ its frames reach GPU memory, and HDR10 must be decoded, tone-mapped and
 encoded on the card. VC-1 alone is taken on trust, as FFmpeg has no encoder to
 make a sample of it, and the step and `make smoke` say so. Any other codec it
 cannot make a sample of fails. The step then sets Jellyfin's Dashboard,
-Playback, Transcoding page to NVENC with exactly those codecs. It names
+Playback, Transcoding page to NVENC with exactly those codecs, and trickplay
+to decode on the card from key frames alone (docs/decisions.md). It names
 anything the card cannot do and sets nothing until the list is corrected,
 because Jellyfin fails every stream in a codec it believes the card decodes
 when the card cannot. `make smoke` repeats the proof daily, so a kernel or

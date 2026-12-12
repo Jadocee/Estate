@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # The operating system under each host's stack: security updates applied
-# unattended, sudo-rs as sudo, and SSH by key alone, hardened
-# (docs/decisions.md). The containers are pinned and read
-# release by release. This is what is under them, which until 2026-11-06 was
-# patched when someone remembered.
+# unattended, sudo-rs as sudo, su for its group alone and SSH by key alone,
+# hardened (docs/decisions.md). The containers are pinned and read release by
+# release. This is what is under them, which until 2026-11-06 was patched when
+# someone remembered.
 #
 #   tools/host-baseline.sh <dir>            apply. Each host-prep.sh runs it
 #   tools/host-baseline.sh <dir> --check    report. Each smoke.sh reads it
@@ -26,6 +26,9 @@
 #     (tools/sudo-rs.sh, 2026-11-23). It is switched only once sudo-rs reads
 #     the host's policy cleanly and lets every account that can sudo do so.
 #     Until then the original stays, the step goes on, and --check fails.
+#   - su for the group sudo alone, as sudo is: /usr/bin/su root's, of the
+#     group sudo and mode 4750, under a dpkg-statoverride, which dpkg applies
+#     to the su each upgrade of util-linux unpacks (2026-12-12).
 #   - the kernel's settings in tools/kernel-hardening.conf, written to
 #     /etc/sysctl.d/60-selfhost-hardening.conf and applied at once by
 #     systemd-sysctl, which applies the file at every boot (2026-12-11).
@@ -69,6 +72,9 @@ STAMP=/var/lib/apt/periodic/upgrade-stamp
 SSHD=/usr/sbin/sshd
 KERNEL_CONF=/etc/sysctl.d/60-selfhost-hardening.conf
 SYSCTL_APPLY=/usr/lib/systemd/systemd-sysctl
+SU=/usr/bin/su
+# As dpkg-statoverride --list prints it.
+SU_OVERRIDE="root sudo 4750 ${SU}"
 
 # The SSH policy's choices, which the drop-in sets and --check reads back.
 # Every key exchange is a hybrid of a post-quantum one with X25519: ML-KEM,
@@ -191,6 +197,12 @@ keyed_account() {
     fi
   done
   return 1
+}
+
+# Whether su is for the group sudo alone, and held there through upgrades.
+su_held() {
+  [[ "$(dpkg-statoverride --list "${SU}")" == "${SU_OVERRIDE}" &&
+     "$(stat -c '%U %G %a' "${SU}" 2>/dev/null)" == "root sudo 4750" ]]
 }
 
 # Whether the policy's AllowGroups admits an account.
@@ -531,6 +543,11 @@ if [[ "${mode}" == --check ]]; then
   fi
 
   "${TOOLS}/sudo-rs.sh" --check
+  if su_held; then
+    ok "su runs for the group sudo alone, and dpkg keeps it so through util-linux's upgrades (dpkg-statoverride)"
+  else
+    bad "su is $(stat -c '%U %G %a' "${SU}" 2>/dev/null), not root sudo 4750 under a dpkg-statoverride, so an account outside sudo, a service's among them, can try another's password through it: make reload holds it to the group sudo"
+  fi
   exit 0
 fi
 
@@ -588,6 +605,19 @@ case $? in
   1) echo "WARNING: make smoke fails until sudo is sudo-rs and reads the policy cleanly." >&2 ;;
   *) exit 1 ;;
 esac
+
+# --- su ------------------------------------------------------------------------
+# For the group sudo alone. The override replaces any other on su, and sets
+# the file as it is added.
+if ! su_held; then
+  dpkg-statoverride --remove "${SU}" >/dev/null 2>&1
+  dpkg-statoverride --update --add root sudo 4750 "${SU}"
+fi
+if su_held; then
+  echo "su: for the group sudo alone (dpkg-statoverride)."
+else
+  echo "WARNING: su still runs for every account, and make smoke fails until it does not: dpkg-statoverride says why." >&2
+fi
 
 # --- the kernel ----------------------------------------------------------------
 # tools/kernel-hardening.conf where a boot applies it, and applied now by the

@@ -264,6 +264,12 @@ password is the way back in through Proxmox's console when sudo or SSH fails.
   advertisement.
 - Secure Boot is on, with Microsoft's keys enrolled in the EFI disk, as
   Proxmox's wizard sets it.
+- No USB tablet (`--tablet 0`). It places a pointer on a graphical console,
+  and the VMs have none, only a text console whose keyboard stays. Proxmox
+  names the gain: a host of console-only guests saves "some context
+  switches" (`qm(1)`, `tablet`). `qm set <vmid> --tablet 0` takes it out of
+  a VM made before, at once where USB hotplug is on, as Proxmox has it by
+  default.
 
 **Why.** The clean install is run again and again until the estate is stable,
 and the installer was the part of it done at a console by hand, a screen at a
@@ -351,7 +357,8 @@ reads it with `--check`. It sets:
   firmware
 - a reboot at `HOST_REBOOT_TIME`: 01:30 on the Zero and the VMs, the
   operator's choice on the Pi
-- the SSH policy, sudo-rs and the kernel's settings, each a section below
+- the SSH policy, sudo-rs, su for the group `sudo` and the kernel's settings,
+  each a section below
 
 **Why.** The containers were pinned and read release by release, while the
 systems under them were patched when someone remembered. On 2026-11-05 an
@@ -527,6 +534,40 @@ the standby's `make setup`.
 - Count on `sudoedit`, `--askpass` or I/O logging. sudo-rs 0.2.5 has none of
   them.
 
+### su for the group sudo alone (2026-12-12)
+
+The baseline makes `/usr/bin/su` root's, of the group `sudo` and mode 4750,
+under a `dpkg-statoverride`. Only root and the group `sudo` can run it, and
+dpkg gives the su each upgrade of util-linux unpacks the same owner and mode.
+`make smoke` fails a su that any other account can run, or one no override
+holds. The Proxmox host is run as root alone and takes no baseline, so its su
+is as Proxmox ships it.
+
+**Why.**
+
+- A compromised service holds an unprivileged account: its container's, or on
+  the apps, personal and Renovate VMs, rootless Podman's service account. su
+  let that account try the operator's password, which guards sudo, with no
+  limit but PAM's two-second pause after each failure. Now it cannot start su.
+- The operator loses nothing. Every account that can sudo is in the group,
+  and root passes any mode.
+- How To Secure A Linux Server asks for the same (below).
+
+**Weighed and set aside:**
+
+- `pam_wheel` in `/etc/pam.d/su`, as the guide does it. The file is one of
+  util-linux's configuration files, so once it is edited, an upgrade that
+  changes it asks which to keep. unattended-upgrades leaves such a package for
+  a person, and su's security updates would wait.
+- Removing su. util-linux is essential to Debian, and root's own use of su is
+  harmless.
+
+**Do not:**
+
+- Edit `/etc/pam.d/su` to the same end, for the reason above.
+- Set su's owner or mode by hand. The next host step puts the override's back,
+  and so does dpkg at util-linux's next upgrade.
+
 ### SSH hardened on every host, and installed where it is not (2026-12-02)
 
 The baseline's SSH policy:
@@ -701,6 +742,67 @@ and the tests' containers neither write nor read the settings.
 - Change the file without the Proxmox host's copy in `kernel_text`, or the
   copy without the file. `tools/estate.py check` fails until both agree.
 
+### What was not taken from How To Secure A Linux Server (2026-12-12)
+
+The baseline was read against How To Secure A Linux Server
+(`https://github.com/imthenachoman/How-To-Secure-A-Linux-Server`) on
+2026-12-12. su held to the group `sudo` came of it (above). The rest was in
+place already: SSH by key for two groups alone, sudo for its group, security
+updates unattended, which `make smoke` fails once they stop, a firewall that
+drops by default on every host, CrowdSec, timesyncd and the kernel's settings.
+The Pi's forward chain holds the ports its containers publish, which the
+guide's Docker section asks of UFW. OpenSSH's `PerSourcePenalties`, on by
+default since 9.8, does Fail2Ban's part for SSH. Each host's alerts do
+logwatch's and MSMTP's.
+
+**Weighed and set aside:**
+
+- A TOTP code at each SSH login. It needs keyboard-interactive logins, which
+  the policy refuses, and would stop renovate-status's forced command and
+  every script that logs in by key. A FIDO2 key (`sk-ssh-ed25519@openssh.com`)
+  is a second factor without PAM, and the policy takes one already.
+- Short Diffie-Hellman moduli removed. The policy offers no key exchange that
+  reads `/etc/ssh/moduli`.
+- The guide's `UseDNS yes`, `Compression yes`, `MaxSessions 2` and
+  `TCPKeepAlive no`. A reverse lookup at each login lets whoever answers it
+  name the client in the log. Compression is refused for the reason in the
+  policy. Two sessions would cut short a connection several logins share.
+  `ClientAliveInterval` already ends a dead connection.
+- `hidepid` on `/proc`, declined in gateway/docs/decisions.md for
+  systemd-logind and polkitd.
+- pwquality. Passwords here guard sudo alone, after a key has logged in. The
+  VMs' are generated, and the Pi's is chosen as its card is written, where
+  pwquality never sees it.
+- A umask of 027 for every account. Debian 13 makes each home 0700
+  (`HOME_MODE`), and every script that writes a secret sets 077 itself.
+- FireJail. No host runs a desktop program, and each service runs in a
+  container or under the units' sandbox.
+- PSAD. The router forwards WireGuard's port alone, and WireGuard says nothing
+  to a scan.
+- AIDE, rkhunter, chkrootkit and OSSEC. Each keeps its database or signatures
+  on the host it guards, where root, the account it would catch, can rewrite
+  them. Every night's upgrades would also raise AIDE the next morning. dpkg's
+  own checksums, read each week, do AIDE's part for the programs (below).
+- ClamAV. Its daemon holds over a gigabyte of signatures in memory, and the
+  files here are the household's own.
+- A GRUB password. The Pis have no GRUB, and a VM's console is reached through
+  Proxmox, whose administrator can change the VM's disk regardless.
+- The guide's `accept_source_route` 0. It is the kernel's default for `all`
+  already, and a source route needs `all` and the interface both.
+- The guide's `log_martians` 1. It reports what reverse-path filtering finds,
+  and the Pi's firewall does that filtering instead (the kernel section).
+- The guide's `kernel.sysrq` 0. The keys work from a console alone: a Pi's
+  keyboard or serial line, or a VM's console in Proxmox, each of which gives
+  its holder the machine already.
+
+**Do not:**
+
+- Take the guide's kernel list whole. Its `net.ipv4.ip_forward` 0 stops the
+  Pi routing and Podman's networks. Its `tcp_sack` 0 and `tcp_window_scaling`
+  0 slow every transfer. Its `icmp_echo_ignore_all` 1 hides each host from a
+  ping, its `accept_ra` 0 refuses the router's IPv6 advertisements and its
+  `vm.mmap_min_addr` 4096 lowers Debian's 65536.
+
 ### The scheduled units that run no container are sandboxed (2026-12-11)
 
 Each scheduled unit that runs no container carries `tools/unit-sandbox.conf`
@@ -802,6 +904,45 @@ The media, apps and personal VMs' fail one that reads starting at all.
 - Drop `start_interval`. The service then reads starting for two minutes after
   each start, and what waits on it waits too.
 
+### Health checks write nothing to the journal (2026-12-12)
+
+The estate's Podman settings set `healthcheck_events = false` under `[engine]`
+on every host, rootful and rootless (`stack_containers_conf`,
+`tools/podman.sh`). Podman then logs no `health_status` event for each check it
+runs. Each result is kept as before, in the container's state, which
+`podman inspect`, `podman wait --condition=healthy` and each host's `make smoke`
+read.
+
+**Why.**
+
+- Each check run wrote one line to the journal, and only that (observed on
+  Podman 5.4.2: seven lines in 20 seconds at a 2-second interval with the
+  events on, none with them off). At two minutes, the media VM's 22 checks
+  wrote some 15,800 lines a day, the personal VM's 17 some 12,200 and the Pi's
+  11 some 7,900. The journal keeps each on disk, and on the Pi each takes room
+  under its 512 MB cap from the containers' own logs.
+- Nothing reads them. Dozzle, the one reader of Podman's events here, takes a
+  container's health only from Docker's `health_status: healthy` or
+  `health_status: unhealthy` (Dozzle 11.6.2, `store_events.go`), and Podman's
+  Docker-compatible API names each one `health_status` alone (observed). Vector
+  asks for starts, deaths, pauses and resumes alone (Vector 0.63.0,
+  `src/sources/docker_logs/mod.rs`).
+- `podman wait --condition=healthy`, which each unit that waits on another runs
+  (`tools/quadlet.py`), reads the container's state, not the events. With them
+  off it returned as the container turned healthy, and timed out on one that
+  never did, as before (observed).
+
+**Weighed and set aside:**
+
+- `events_logger = "none"`. It drops every event, the starts, stops and deaths
+  that Dozzle and Vector follow among them.
+- Longer intervals. The section above weighs what a check costs against how
+  soon a failure shows.
+
+**Do not:** turn the events back on to watch health from `podman events`.
+`podman inspect` holds each container's last results, and `make smoke` reads
+them.
+
 ### Resources checked every five minutes on every host (2026-11-06)
 
 `tools/host-health.sh` runs from each host's `<host>-health.timer` and alerts
@@ -829,6 +970,49 @@ can read them.
 - Give each resource its own timer. It is five times the units for one
   decision.
 - Alert at the first breach. A library scan would page the household.
+
+### Every file dpkg installed under /usr read each week (2026-12-12)
+
+`tools/host-health.sh` reads each package's files under `/usr` with
+`dpkg --verify`, against the checksums dpkg recorded as it installed them.
+Each run of `<host>-health.timer` reads packages in order for about 20
+seconds and keeps its place in `/var/lib/selfhost-health/packages`, so a
+sweep ends within a few hours of its start, and the next starts a week after.
+A file whose checksum differs fails the unit, which alerts as any breach does,
+naming the file, its package and the reinstall that puts it back. The package
+is read again at every run, so the breach stands until then. `make smoke`
+reads the last result without reading a package. The Proxmox host runs no
+health check, so its files go unread.
+
+**Why.**
+
+- Nothing checked that a host's programs were still the ones Debian shipped.
+  A program an intruder altered, or a library a failing card corrupted, ran
+  on unnoticed.
+- dpkg brings its checksums up to date at every upgrade, so the read needs no
+  database of its own and raises nothing after the nightly upgrades.
+- A few packages a run keep the health unit inside its two minutes, the Zero
+  included, and need no unit of their own on any host.
+- How To Secure A Linux Server asks for AIDE to this end (above).
+
+**Weighed and set aside:**
+
+- AIDE. Its database needs rebuilding after each night's upgrades, or it
+  raises them every morning.
+- Every package in one run, or a weekly unit of its own. The first could
+  outlast the health unit's two minutes on the Zero. The second is a unit on
+  six hosts for one read.
+- `/etc`, `/var` and `/boot`. A host's configuration and state live there and
+  change on purpose. Debian keeps `/usr` read-only.
+- Missing files. dpkg's path-exclude leaves files out by design, and a program
+  that lacks one fails where it is used.
+
+**Do not:**
+
+- Count on it against an intruder who holds root and knows of it. Root can
+  rewrite dpkg's checksums as well.
+- Raise `SWEEP_BUDGET` past a minute. The rest of the check and one large
+  package share the unit's two minutes.
 
 ### Each off-box copy read back twice a month (2026-11-06)
 

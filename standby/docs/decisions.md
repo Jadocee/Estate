@@ -444,7 +444,8 @@ at the gateway's values, and only when it differs.
 estate's keys need no file of the operator's, and the operator's own settings
 sit in files nothing here writes. The keys are the gateway's: the containers'
 resolvers, `ping_group_range` and the unprivileged port floor inside each
-container, the journal for logs and netavark's nftables driver. Written only
+container, the journal for logs with no event in it for each health check run
+(the estate's docs/decisions.md) and netavark's nftables driver. Written only
 when it differs, it restarts nothing on a run that changes nothing, which would
 take this host's DNS down. A file of the operator's read after it could undo a
 key, and nothing refuses one (the gateway's docs/gaps.md).

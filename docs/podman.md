@@ -76,7 +76,9 @@ Debian 13's Podman under systemd.
 - **A tmpfs starts empty**, as Docker's did. Podman would otherwise copy into
   it what the image holds at that path, with the image's owners.
 - **Logs go to the journal**, each line tagged with its container's name. The
-  Pi's journal is capped at 512 MB.
+  Pi's journal is capped at 512 MB. A health check's run writes nothing there:
+  its result stays in the container's state, which `podman inspect` reads
+  ([decisions.md](decisions.md), Health checks write nothing to the journal).
 
 ### Networks
 

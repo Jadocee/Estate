@@ -30,7 +30,7 @@ docs/08-proxmox.md, section 10). The web UI shows them under the VM's
 | Memory | 1.5 GiB (1536 MiB), *Ballooning Device* ticked, *Minimum memory* 512 MiB | lookups of the whole repository peaked at up to 732 MiB in Renovate's container, and Debian and Podman take some 300 MiB more. Idle, it needs a fraction of that, and the balloon gives the rest back when the host runs short. Section 2 |
 | OS disk | Debian 13's cloud image, grown to 16 GiB, SCSI controller VirtIO SCSI single, Discard, IO thread and SSD emulation on, on `local-lvm` | Debian, Podman, the two pinned images and Renovate's cache, and for each weekly scan Trivy's databases. Discard hands their blocks back when the scan ends. Section 2 |
 | Network | VirtIO on `vmbr0`, the LAN bridge, VLAN Tag `1`, *Firewall* ticked | as the other VMs: Proxmox filters it from outside once section 5 gives it rules, and an untagged port would join every VLAN the bridge carries |
-| Options | Qemu Agent on. **Start at boot** yes, which the script sets once the first boot has passed its checks | clean shutdowns from the host and the VM's address in the web UI. A VM that stays off misses its Monday |
+| Options | Qemu Agent on. **Start at boot** yes, which the script sets once the first boot has passed its checks. **Use tablet for pointer** off, which the script sets | clean shutdowns from the host and the VM's address in the web UI. A VM that stays off misses its Monday. No USB pointer for the host to keep up while the VM idles (the estate's docs/decisions.md, The LAN VMs made by script) |
 
 From the admin machine's checkout, in `gateway/`:
 

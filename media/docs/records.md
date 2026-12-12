@@ -581,6 +581,26 @@ wrapper around jellyfin-ffmpeg that answers NVENC and CUDA calls.
 
 Not run: a card (docs/gaps.md, item 5).
 
+### Trickplay's settings, against Jellyfin 12.4 (2026-12-12)
+
+`jellyfin-transcode.sh`'s API part run against the pinned
+`version-12.4ubu2604` image (12.4.0), its first run done through the API,
+with no card and no library.
+
+- `--check` failed both the transcoding and trickplay's two settings,
+  which 12.4 leaves off. A converge set both and said so. `--check` and a
+  second converge then passed, changing nothing.
+- With trickplay's two settings put back off by hand, a converge turned
+  them on. Every other key of the server's configuration, and of
+  `TrickplayOptions`, read the same before and after.
+- `system.xml` held both settings, and after a restart `--check` passed.
+- Against a stand-in API: a server that does not keep trickplay's settings
+  failed the run, naming them. One that does not keep the transcoding was
+  failed, and trickplay was left as it was.
+
+Not run: trickplay's task on a card, so neither the time saved nor the
+pictures themselves were seen (docs/gaps.md, item 5).
+
 ### Jellyfin moved across a release (2026-10-08)
 
 10.11.11 moved to 12.2 on its own tree of six accounts, the provider's links

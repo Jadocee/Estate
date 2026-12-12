@@ -402,9 +402,11 @@ balloon_opt=(--balloon "${balloon}")
 keys_enrolled=1
 [[ -z "${slot}" ]] || keys_enrolled=0
 echo "Creating VM ${vmid}, ${vm}: ${cores} cores, ${memory} MiB, a ${disk} GiB disk on ${storage}."
+# No USB tablet, which a console-only guest has no use for and which costs the
+# host context switches while the guest idles (qm(1), tablet).
 qm create "${vmid}" --name "${vm}" --ostype l26 --machine q35 --bios ovmf \
   --efidisk0 "${storage}:1,efitype=4m,pre-enrolled-keys=${keys_enrolled}" \
-  --cpu host --cores "${cores}" --memory "${memory}" "${balloon_opt[@]}" \
+  --cpu host --cores "${cores}" --memory "${memory}" "${balloon_opt[@]}" --tablet 0 \
   --scsihw virtio-scsi-single \
   --scsi0 "${storage}:0,import-from=${image},discard=on,iothread=1,ssd=1" \
   --net0 "virtio,bridge=${BRIDGE},tag=${VLAN_TAG},firewall=1" \

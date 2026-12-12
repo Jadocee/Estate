@@ -354,6 +354,53 @@ on the build machine's kernel, 6.18, which lacks Yama, kexec and IPv6.
 - Not run: on the Pi, the standby or a VM. Raspberry Pi's kernel may lack
   some settings, which `--check` then notes rather than fails.
 
+### su for the group sudo alone (2026-12-12)
+
+`tests/sudo-rs.sh` in its Debian 13 container, util-linux 2.41 from Debian's
+archive that day: 94 of 94.
+
+- After the baseline's apply, `/usr/bin/su` was root's, of the group `sudo`
+  and 4750, under the override, and `--check` passed it.
+- An account outside `sudo` was refused su with "Permission denied", before
+  any password was asked. The operator ran it, and root still switched to
+  another account through it.
+- With util-linux reinstalled, su came back as held.
+- With the override removed and su set to 4755, `--check` failed it by name,
+  and the account outside `sudo` ran su again. The override put back without
+  the file failed `--check` too. The next apply set the file and said so.
+  `--check` then passed.
+- `tests/ssh.sh`, whose applies take the su step: 123 of 123.
+- `tests/sandbox.sh fresh media standby --steps packages,host`: 20 steps of
+  20. Both applies on each box said su was held, and both checks passed it.
+- `tests/sandbox.sh check`: every host passed.
+- Not run: on the Pi, the standby or a VM.
+
+### Every package's files read each week (2026-12-12)
+
+`tests/host-health.sh` in a Debian 13 container with dpkg 1.22.22 and 79
+packages: 29 of 29.
+
+- The first run read every package once, finished the sweep and passed.
+  The next run read none.
+- A byte added to `/usr/bin/tac` went unseen until a sweep was due. The
+  sweep then failed the run, naming the file, coreutils and the reinstall.
+  `--check` failed it without reading a package, and each later run read
+  coreutils again and nothing else. A second file, in `less`, made the
+  message "2 files", each with its package.
+- With coreutils reinstalled and `less` removed, the next run passed, with
+  nothing held.
+- A changed configuration file, a changed file under `/etc` and a missing
+  file under `/usr` passed, while `dpkg --verify` named all three.
+- With each read slowed to half a second, the first run stopped at its 20
+  seconds, having read packages in order, and kept the next one's name. Later
+  runs went on from there and finished the sweep, each package read once.
+- In a box of the media VM, with every package `tools/host-packages.txt`
+  names, 254 packages and 564 MB under `/usr`: the first run read them all in
+  2 seconds and passed. After the packages and host steps, sudo-rs's
+  diversions and the su override among them, a sweep made due passed too.
+- Not run: on the Pi, the standby or a VM, where a card reads far slower than
+  the build machine's disk.
+
 ### age built from source (2026-12-07)
 
 `tests/age.sh` built age and age-keygen with `tools/go/Containerfile` at the
@@ -497,6 +544,34 @@ a stand-in that listed no volumes, on a host routed by `eth0` on a /24.
 - Not run: the VMs' and the standby's stacks under the new units, for which the
   gateway's timings below stand, and the radios' overlays on a Pi 4, as the
   sandbox's box has no `config.txt`.
+
+### Health checks kept out of the journal (2026-12-12)
+
+An isolated box of the media VM on Podman 5.4.2, with a container of Debian
+13's image whose check ran every 2 seconds, first under Podman's defaults and
+then with `healthcheck_events = false` in a drop-in under `[engine]`.
+
+- Under the defaults, the journal took seven lines in 20 seconds, each a
+  `health_status` event of `podman`'s and nothing else. With the events off it
+  took none, the container still read healthy and `systemctl` still listed
+  its check's timer.
+- `podman wait --condition=healthy` returned 0 within one interval of the
+  check's file appearing at 8 seconds: at 9 with the events on and 10 with
+  them off. On a container whose check always failed, it ran until its
+  20-second `timeout` stopped it (124), reading unhealthy.
+- Podman's Docker-compatible API, read as Dozzle reads it, sent each check as
+  `Action` `health_status` with the result in a `HealthStatus` field of
+  Podman's own, never Docker's `health_status: healthy`, which Dozzle 11.6.2
+  waits for (`internal/container/store_events.go`). Vector 0.63.0's
+  `docker_logs` asks for `start`, `die`, `pause` and `unpause` alone
+  (`src/sources/docker_logs/mod.rs`).
+- `tests/sandbox.sh fresh media --steps packages,host` passed, its host step
+  writing the file. `stack_conf_refuse_undone` refused a later drop-in that
+  set `healthcheck_events = true`, naming it, and left be one that set it
+  false beside a key of its own.
+- Not run: a host's whole stack under the new file, the apps VM's rootless
+  host step, which the sandbox skips on this machine's kernel, and any real
+  host.
 
 ### Health checks at two minutes (2026-12-09)
 
@@ -853,12 +928,12 @@ name its address in `/etc/hosts`: 141 of 141.
   The files follow Proxmox's own writer (proxmox-section-config), which
   writes each property as a tab, its name and its value, in order of name.
 
-### The LAN VMs' script (2026-12-11)
+### The LAN VMs' script (2026-12-12)
 
 `tests/proxmox-vm.sh` ran `scripts/proxmox-vm.sh` against stand-ins for `qm`,
 `pvesh` and `pvesm` that booted the pinned cloud image,
 debian-13-generic-amd64-20261209-2687, under QEMU on q35 with OVMF and Secure
-Boot's keys enrolled, but for the media VM with its card: 146 of 146. By
+Boot's keys enrolled, but for the media VM with its card: 148 of 148. By
 Debian's manifests, the image differs from 20261208-2686 in dbus 1.16.6 and
 glibc's 2.41-12+deb13u6 alone, its kernel the same.
 
@@ -887,12 +962,12 @@ glibc's 2.41-12+deb13u6 alone, its kernel the same.
   the card from the first boot, `blacklist nouveau` and `modeset=0`. With
   Intel's card or none it left nouveau alone.
 - The apps VM was made in 2 minutes as apps/docs/01-proxmox.md sizes it, with
-  every line of its config the script sets. The script returned once it had
-  started the VM again, and sshd answered 35 seconds later. A first run on this
-  image, which logged in at once, had every login reset by the guest before sshd
-  listened, so the test now waits for sshd's banner. cloud-init was then off,
-  its drive and snippets were gone and Start at boot was on. The script printed
-  the ML-DSA-44 and Ed25519 host keys.
+  every line of its config the script sets, `tablet: 0` among them. The script
+  returned once it had started the VM again, and sshd answered 31 seconds
+  later. A first run on this image, which logged in at once, had every login
+  reset by the guest before sshd listened, so the test now waits for sshd's
+  banner. cloud-init was then off, its drive and snippets were gone and Start
+  at boot was on. The script printed the ML-DSA-44 and Ed25519 host keys.
 - The operator logged in with the ML-DSA-44 key over ML-KEM, the VM signing with
   ML-DSA-44. Inside were the hostname, the fixed address, its route and
   resolver, cloud-init off by its marker, no debian account, a UEFI boot and
@@ -904,15 +979,18 @@ glibc's 2.41-12+deb13u6 alone, its kernel the same.
   left the VM stopped with its drive and snippets, Start at boot off, and showed
   no password.
 - The media VM with NVIDIA's card at `01:00` and a 20 GiB library disk, the card
-  a stand-in in the host's config alone: VM 102 was made in 4 minutes as
+  a stand-in in the host's config alone: VM 102 was made in 3 minutes as
   media/docs/01-proxmox.md sizes it, with EFI and no keys enrolled, the card as
   `hostpci0` with PCI Express, the disk as `scsi1` out of backups with its own
-  I/O thread and Start at boot off until the card is proven. sshd answered 35
+  I/O thread and Start at boot off until the card is proven. sshd answered 30
   seconds after the script returned. Inside, `blacklist nouveau` was in the
   initramfs the VM booted, Secure Boot was off and the disk was a `/dev/sd`
   device. media's `scripts/storage.sh` partitioned it, mounted `media` at
   `DATA_ROOT` and `backup` at `BACKUP_DEST`'s parent, both ext4, and its check
-  passed. After a reboot, `fstab` mounted both again.
+  passed. After a reboot, `fstab` mounted both again. A first run, on a
+  machine busy with other work, failed there: the old boot's sshd answered
+  the wait, and the login after it met the shutdown. The test now waits for a
+  login to another boot ID.
 - Not run: on a Proxmox host (docs/gaps.md, item 56), or with a card passed
   through.
 

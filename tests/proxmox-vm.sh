@@ -242,7 +242,8 @@ STATE = "/var/lib/fakepve"
 VZ = "/var/lib/vz"
 OVMF = "/usr/share/OVMF"
 KNOWN = {"name", "ostype", "machine", "bios", "efidisk0", "cpu", "cores", "memory", "balloon", "scsihw",
-         "scsi0", "net0", "agent", "ide2", "boot", "onboot", "description", "cicustom", "hostpci0", "scsi1"}
+         "scsi0", "net0", "agent", "ide2", "boot", "onboot", "description", "cicustom", "hostpci0", "scsi1",
+         "tablet"}
 
 
 def die(msg, code=255):
@@ -726,7 +727,7 @@ expect "... VM 100, sized as apps/docs/01-proxmox.md says" has "${out}" "Creatin
 expect "... done, cloud-init off and its drive gone" has "${out}" "VM 100, apps, runs Debian 13 at 10.0.2.15, with cloud-init off and its drive gone."
 conf="$(qm config 100)"
 for want in "machine: q35" "bios: ovmf" "cpu: host" "cores: 2" "memory: 2048" "balloon: 1024" "scsihw: virtio-scsi-single" \
-            "agent: enabled=1" "onboot: 1" "boot: order=scsi0" "ostype: l26"; do
+            "agent: enabled=1" "onboot: 1" "boot: order=scsi0" "ostype: l26" "tablet: 0"; do
   expect "config: ${want}" grep -qxF "${want}" <<<"${conf}"
 done
 expect "config: the disk 32G with discard, iothread and ssd" grep -qE '^scsi0: local-lvm:vm-100-disk-1,discard=on,iothread=1,ssd=1,size=32G$' <<<"${conf}"
@@ -840,9 +841,14 @@ expect "the storage step partitions and mounts the blank disk" has "${out}" "Par
 expect "... media at DATA_ROOT, ext4" grep -qxE '/dev/sd[a-z]2 /srv/media/data ext4' <<<"${out}"
 expect "... backup at BACKUP_DEST's parent" grep -qxE '/dev/sd[a-z]1 /srv/backup ext4' <<<"${out}"
 expect "... its check passing" bash -c 'grep -q "^OK    .*labelled media, is mounted at /srv/media/data" <<<"$1" && ! grep -q "^FAIL" <<<"$1"' _ "${out}"
+boot="$(vm_ssh 102 alex@127.0.0.1 cat /proc/sys/kernel/random/boot_id)"
 printf '%s\n' "${media_pw}" | vm_ssh 102 alex@127.0.0.1 'sudo -S -p "" reboot' >/dev/null
+# The old boot's sshd answers for as long as the guest takes to stop, so the
+# wait is for a login to the next boot.
 start=${SECONDS}
-until (( SECONDS - start >= 30 )) && [[ "$(banner "${port}")" == SSH- ]] || (( SECONDS - start >= 600 )); do sleep 5; done
+until now="$(vm_ssh 102 -o ConnectTimeout=10 alex@127.0.0.1 cat /proc/sys/kernel/random/boot_id)" &&
+      [[ "${now}" =~ ^[0-9a-f-]{36}$ && "${now}" != "${boot}" ]] || (( SECONDS - start >= 600 )); do sleep 5; done
+expect "the media VM booted again within ten minutes" test "${now}" != "${boot}"
 out="$(vm_ssh 102 alex@127.0.0.1 'findmnt -nro TARGET -M /srv/media/data; findmnt -nro TARGET -M /srv/backup')"
 expect "both mounted again by fstab after a reboot" test "$(paste -sd ' ' <<<"${out}")" = "/srv/media/data /srv/backup"
 qm shutdown 102 --timeout 300

@@ -25,7 +25,8 @@ holds for all of them.
 | `tests/sandbox.sh` | each host as a box of Debian 13 under systemd, with Podman inside ([docs/sandbox.md](docs/sandbox.md)) | to run a change on a host's stacks before a host does |
 | `tests/sandbox.sh check` | `tests/validate.sh --strict` in a box | where this machine's Podman is older than the hosts' |
 | `tests/sandbox.sh fresh` | each host's install from nothing in a new box, a line for each step | when a setup step, a purge or the baseline changes |
-| `tests/sudo-rs.sh` | `tools/sudo-rs.sh` through its checks, in a Debian 13 container | when the script or sudo-rs's floor changes |
+| `tests/sudo-rs.sh` | `tools/sudo-rs.sh` through its checks, then the baseline's su, in a Debian 13 container | when either, or sudo-rs's floor, changes |
+| `tests/host-health.sh` | the health check's weekly read of every package's files under `/usr`, in a Debian 13 container | when that read changes |
 | `tests/ssh.sh` | the baseline's SSH part, with logins tried against the policy | when that part or openssh-server's floor changes |
 | `tests/proxmox-host.sh` | `gateway/scripts/proxmox-host.sh` in a container dressed as a Proxmox VE 9 host, `--gpu` against a sysfs of stand-in devices | when the script, `tools/kernel-hardening.conf` or openssh-server's floor changes |
 | `tests/proxmox-vm.sh` | `gateway/scripts/proxmox-vm.sh` against a stand-in for Proxmox, booting the pinned cloud image under QEMU and logging in over SSH, the media VM with a library disk and its `storage` step. `--quick` checks its refusals and cloud-init's files alone | when the script, its image or openssh-server's floor changes |
@@ -43,9 +44,9 @@ holds for all of them.
 | `tools/images.sh` | pulls the images made here where CI built them from the same files, and builds them otherwise | when an image is made |
 | `tools/host-packages.sh` | installs the host's packages at the versions `tools/host-packages.txt` gives, with Debian's backports as a source pinned to what the list takes from it, and builds its Go commands, age, at their pins with `tools/go/Containerfile`. `--check` reports them, `--sources` writes the sources alone | each `setup.sh`'s first step and every `make reload`. Each `smoke.sh` reads it. `tests/ssh.sh` and the sandbox's image run `--sources` |
 | `tools/age_recipient.py` | holds `BACKUP_AGE_RECIPIENT` to age's post-quantum recipient, checked to its checksum, and says why another is refused | each `validate.sh` that backs up |
-| `tools/host-baseline.sh` | sets the system under each stack: unattended-upgrades, sudo-rs, the kernel's settings in `tools/kernel-hardening.conf` and SSH. `--check` reports it, `--keys` prints the host keys | each `host-prep.sh`. Each `smoke.sh` reads it |
+| `tools/host-baseline.sh` | sets the system under each stack: unattended-upgrades, sudo-rs, su for the group `sudo`, the kernel's settings in `tools/kernel-hardening.conf` and SSH. `--check` reports it, `--keys` prints the host keys | each `host-prep.sh`. Each `smoke.sh` reads it |
 | `tools/sudo-rs.sh` | puts sudo-rs in sudo's place, and the original back at any failure | `tools/host-baseline.sh` |
-| `tools/host-health.sh` | checks a host's disks, memory, PID limits and a Pi's temperature against `.env` | each `<host>-health.timer`, every five minutes |
+| `tools/host-health.sh` | checks a host's disks, memory, PID limits and a Pi's temperature against `.env`, and reads every package's files under `/usr` against dpkg's checksums each week | each `<host>-health.timer`, every five minutes |
 | `tools/unit-sandbox.conf` | the systemd sandbox of each scheduled unit that runs no container: no device, no kernel setting, no new privilege and five capabilities ([docs/decisions.md](docs/decisions.md)) | each `schedule.sh`, for the alert handlers, the Pi's log prune, the standby's heartbeat and the VMs' off-box push and read-back |
 | `tools/offbox-verify.sh` | reads the newest off-box copy back against what its push recorded | each `<host>-offbox-verify.timer`, twice a month |
 | `tools/progress.sh` | draws each `setup.sh`'s progress bar | every `setup.sh` |
