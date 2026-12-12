@@ -904,6 +904,45 @@ The media, apps and personal VMs' fail one that reads starting at all.
 - Drop `start_interval`. The service then reads starting for two minutes after
   each start, and what waits on it waits too.
 
+### Health checks write nothing to the journal (2026-12-12)
+
+The estate's Podman settings set `healthcheck_events = false` under `[engine]`
+on every host, rootful and rootless (`stack_containers_conf`,
+`tools/podman.sh`). Podman then logs no `health_status` event for each check it
+runs. Each result is kept as before, in the container's state, which
+`podman inspect`, `podman wait --condition=healthy` and each host's `make smoke`
+read.
+
+**Why.**
+
+- Each check run wrote one line to the journal, and only that (observed on
+  Podman 5.4.2: seven lines in 20 seconds at a 2-second interval with the
+  events on, none with them off). At two minutes, the media VM's 22 checks
+  wrote some 15,800 lines a day, the personal VM's 17 some 12,200 and the Pi's
+  11 some 7,900. The journal keeps each on disk, and on the Pi each takes room
+  under its 512 MB cap from the containers' own logs.
+- Nothing reads them. Dozzle, the one reader of Podman's events here, takes a
+  container's health only from Docker's `health_status: healthy` or
+  `health_status: unhealthy` (Dozzle 11.6.2, `store_events.go`), and Podman's
+  Docker-compatible API names each one `health_status` alone (observed). Vector
+  asks for starts, deaths, pauses and resumes alone (Vector 0.63.0,
+  `src/sources/docker_logs/mod.rs`).
+- `podman wait --condition=healthy`, which each unit that waits on another runs
+  (`tools/quadlet.py`), reads the container's state, not the events. With them
+  off it returned as the container turned healthy, and timed out on one that
+  never did, as before (observed).
+
+**Weighed and set aside:**
+
+- `events_logger = "none"`. It drops every event, the starts, stops and deaths
+  that Dozzle and Vector follow among them.
+- Longer intervals. The section above weighs what a check costs against how
+  soon a failure shows.
+
+**Do not:** turn the events back on to watch health from `podman events`.
+`podman inspect` holds each container's last results, and `make smoke` reads
+them.
+
 ### Resources checked every five minutes on every host (2026-11-06)
 
 `tools/host-health.sh` runs from each host's `<host>-health.timer` and alerts

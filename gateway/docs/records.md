@@ -545,6 +545,34 @@ a stand-in that listed no volumes, on a host routed by `eth0` on a /24.
   gateway's timings below stand, and the radios' overlays on a Pi 4, as the
   sandbox's box has no `config.txt`.
 
+### Health checks kept out of the journal (2026-12-12)
+
+An isolated box of the media VM on Podman 5.4.2, with a container of Debian
+13's image whose check ran every 2 seconds, first under Podman's defaults and
+then with `healthcheck_events = false` in a drop-in under `[engine]`.
+
+- Under the defaults, the journal took seven lines in 20 seconds, each a
+  `health_status` event of `podman`'s and nothing else. With the events off it
+  took none, the container still read healthy and `systemctl` still listed
+  its check's timer.
+- `podman wait --condition=healthy` returned 0 within one interval of the
+  check's file appearing at 8 seconds: at 9 with the events on and 10 with
+  them off. On a container whose check always failed, it ran until its
+  20-second `timeout` stopped it (124), reading unhealthy.
+- Podman's Docker-compatible API, read as Dozzle reads it, sent each check as
+  `Action` `health_status` with the result in a `HealthStatus` field of
+  Podman's own, never Docker's `health_status: healthy`, which Dozzle 11.6.2
+  waits for (`internal/container/store_events.go`). Vector 0.63.0's
+  `docker_logs` asks for `start`, `die`, `pause` and `unpause` alone
+  (`src/sources/docker_logs/mod.rs`).
+- `tests/sandbox.sh fresh media --steps packages,host` passed, its host step
+  writing the file. `stack_conf_refuse_undone` refused a later drop-in that
+  set `healthcheck_events = true`, naming it, and left be one that set it
+  false beside a key of its own.
+- Not run: a host's whole stack under the new file, the apps VM's rootless
+  host step, which the sandbox skips on this machine's kernel, and any real
+  host.
+
 ### Health checks at two minutes (2026-12-09)
 
 The gateway's stack in an isolated sandbox box with 4 vCPUs on Podman 5.4.2,

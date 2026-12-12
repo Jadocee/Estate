@@ -774,7 +774,8 @@ writes. Its keys are this stack's (section 3, invariant 6):
 
 - the resolvers, `ping_group_range` and the unprivileged port floor in each
   container
-- the journal for logs
+- the journal for logs, with no event in it for each health check run (the
+  estate's docs/decisions.md)
 - netavark's nftables driver.
 
 Written only when it differs, it restarts nothing on a run that changes

@@ -6500,7 +6500,8 @@ the design's:
   `1.1.1.1`, then `9.9.9.9`)
 - `ping_group_range` and `ip_unprivileged_port_start` inside each container's
   own namespace (The LAPI is published on `127.0.0.1:808` alone)
-- the journal for logs
+- the journal for logs, and no event in it for each health check run (the
+  estate's docs/decisions.md, Health checks write nothing to the journal)
 - netavark's nftables driver (The Pi runs netavark's nftables driver).
 
 Written only when it differs, the file restarts nothing on a run that changes

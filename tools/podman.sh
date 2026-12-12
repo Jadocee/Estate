@@ -646,7 +646,8 @@ stack_account_prepare() {
 }
 
 # Podman's settings as the estate gives them: the containers' resolvers,
-# logs to journald, and netavark's rules as nftables, beside the estate's.
+# logs to journald, no event for each health check run and netavark's rules
+# as nftables, beside the estate's (docs/decisions.md).
 # The resolvers are DNS_SERVERS, or STACK_DNS_SERVERS where a host fixes its
 # own, with STACK_DNS_OPTIONS' resolver options, each a comma-separated list.
 # And in each container's own network namespace, any account may bind a port
@@ -680,6 +681,7 @@ stack_containers_conf() {
   printf 'default_sysctls = ["net.ipv4.ping_group_range=0 0", "net.ipv4.ip_unprivileged_port_start=0"]\n'
   printf 'log_driver = "journald"\n'
   printf 'http_proxy = false\n'
+  printf '\n[engine]\nhealthcheck_events = false\n'
   printf '\n[network]\nfirewall_driver = "nftables"\n'
 }
 
@@ -699,12 +701,13 @@ stack_host_prepare() {
 # Podman reads each .conf in a containers.conf.d in byte order, after the
 # file beside it, and a later one wins key by key: one sorting after the
 # estate's could undo the firewall driver, the containers' resolvers, their
-# sysctls, the journal for logs or the proxy kept out, and nothing would say
-# so, as Docker's daemon.json once refused a key that contradicted the
-# design. The host step refuses each such key, naming its file. One that
-# sets a key to the estate's own value, or sets a key the estate leaves
-# alone, is left be. Rootful, the drop-ins after 50-selfhost.conf. Rootless,
-# every drop-in of the account's, read after its containers.conf.
+# sysctls, the journal for logs, the health checks kept out of it or the
+# proxy kept out, and nothing would say so, as Docker's daemon.json once
+# refused a key that contradicted the design. The host step refuses each such
+# key, naming its file. One that sets a key to the estate's own value, or sets
+# a key the estate leaves alone, is left be. Rootful, the drop-ins after
+# 50-selfhost.conf. Rootless, every drop-in of the account's, read after its
+# containers.conf.
 #   stack_conf_refuse_undone <the estate's file> <drop-in directory> <the estate's name there, or "">
 stack_conf_refuse_undone() {
   local undone
