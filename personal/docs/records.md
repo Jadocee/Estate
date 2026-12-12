@@ -244,17 +244,29 @@ OpenID provider.
 Not run: a disabled user's key and a switched login method, which were read.
 On this VM.
 
-### Ghostfolio 3.104.0 (2026-12-11)
+### Ghostfolio (2026-12-12)
 
-On this test host's Podman 4.9.3, as root rather than under the account's
-systemd: Ghostfolio, its Postgres 19.0 and its Valkey 9.2.2 with the
-stack's flags, addresses and settings, from the fixture's `.env`, and
-`scripts/wealth.sh` and `smoke.sh`'s Ghostfolio checks from this tree,
-their helpers pointed at root's Podman and the script's restart at
-`podman restart`. A stand-in for Authentik answered its three endpoints at
-`auth.${DOMAIN}` over TLS under a test CA, given to Ghostfolio alone
-through `NODE_EXTRA_CA_CERTS`, and a client in Python played the browser,
-asking port 3333 where the gateway would. Ghostfolio reached nothing else.
+3.105.0, on 2026-12-12 and taken before the three days the estate waits,
+adds consent for MCP's OAuth clients behind its experimental switch, and
+changes none of the files the gateway and the stack cite. On Podman 4.9.3,
+in a pod with Postgres 19.0 and Valkey 9.2.2 at their pins, as 1000:1000
+on a read-only root, with the stack's database address and its OIDC
+settings naming an issuer that does not resolve: it migrated and seeded an
+empty database, and its health answered 200. With MCP off,
+`/api/v1/oauth/authorize`, `/.well-known/oauth-authorization-server` and
+`/api/v1/mcp` answered 404. Neither the sign-in nor `wealth.sh` was run
+again.
+
+3.104.0, on 2026-12-11, on this test host's Podman 4.9.3, as root rather
+than under the account's systemd: Ghostfolio, its Postgres 19.0 and its
+Valkey 9.2.2 with the stack's flags, addresses and settings, from the
+fixture's `.env`, and `scripts/wealth.sh` and `smoke.sh`'s Ghostfolio checks
+from this tree, their helpers pointed at root's Podman and the script's
+restart at `podman restart`. A stand-in for Authentik answered its three
+endpoints at `auth.${DOMAIN}` over TLS under a test CA, given to Ghostfolio
+alone through `NODE_EXTRA_CA_CERTS`, and a client in Python played the
+browser, asking port 3333 where the gateway would. Ghostfolio reached
+nothing else.
 
 - 3.103.0 from empty, with 134 migrations: `wealth.sh` added AUD and
   restarted Ghostfolio, and a second run changed nothing. A sign-in through

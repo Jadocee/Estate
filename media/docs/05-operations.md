@@ -121,7 +121,7 @@ for Seerr's setup and `SEERR_API_KEY`. Bazarr's integration waits for
 `BAZARR_API_KEY`. The `jellyfin` and `firstrun` steps make each before the
 `downloads` step, which otherwise says what it waits for.
 
-qui's instance, qBittorrent by its API key with Local Filesystem Access,
+qui's instance, qBittorrent by its API key with Local file access,
 and its orphan scan's grace and Auto-cleanup, are `make downloads`'s too,
 under `qui:`, so a change to them in qui's Settings fails `make smoke`
 until `make downloads` puts it back. Everything else in qui is the
@@ -376,7 +376,7 @@ stacks hang in their start.
 | qui's password is lost | `sudo podman exec -it media-qui qui change-password --config-dir /etc/qui/config.toml --username <name>`, which asks for the new one. Without `--config-dir` it writes a configuration of its own into `/config`, which qui never reads |
 | qui's Settings, Logs, will not save a change | Intended: its configuration file is the repository's, read-only, and the stack file sets the level |
 | qui cannot reach qBittorrent | `make downloads CHECK=1` names what in qui's instance differs from `downloads.yaml`, or that its test fails and why, and `make downloads` puts it back, a changed `QBITTORRENT_API_KEY` among it. Otherwise qBittorrent is down, or gluetun, which carries its name, is restarting |
-| qui's orphan scan, MediaInfo or file downloads say Local Filesystem Access is off | Someone turned it off in Settings, Instances, which `make smoke` fails: `make downloads` turns it on again. qui sees `/data/torrents` as qBittorrent does |
+| qui's orphan scan, MediaInfo or file downloads say Local file access is off | Someone turned it off in Settings, Instances, which `make smoke` fails: `make downloads` turns it on again. qui sees `/data/torrents` as qBittorrent does |
 | An \*arr finds an extract gone before it imports it | qui's orphan scan deleted it: Unpackerr's extracts sit beside their archive, named by no torrent, until imported. `make downloads` keeps its Auto-cleanup off and its grace period at 1440 minutes, and `make smoke` fails either changed. Read each preview before confirming it |
 | `make downloads` or `make smoke` notes that qui keeps its own password, not `QUI_PASSWORD` | qui's password was changed in qui, and `.env` holds the old one, so qui's instance is neither compared nor converged. Put the new one in `.env` as `QUI_PASSWORD`, then `make downloads` |
 | `qbit.${DOMAIN}` shows qBittorrent's own sign-in page, not qui | Intended while qui does not answer: the gateway's Traefik asks qui's `/health` every 10 seconds and sends `qbit.${DOMAIN}` to qBittorrent's WebUI until qui answers again, within seconds. qui's journal says why it stopped. With the `qui` profile off, qBittorrent's page is the one there is |

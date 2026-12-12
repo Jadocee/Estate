@@ -234,23 +234,23 @@ services:
     # gluetun alias with qBittorrent's API key, which make downloads gives it
     # (scripts/downloads.sh), and Authentik on the Pi's 443 to sign people
     # in, and nothing else: what it would fetch from the internet is off.
-    image: ghcr.io/autobrr/qui:v1.37.0@sha256:73e662791712a01dd1f7565b21792a406e3478f7257937e9e0bb110614cc4075
+    image: ghcr.io/autobrr/qui:v1.38.0@sha256:d982e001610d0f9ba71e77b3b60e609fa249273e4bb60dcc61711c4ecf9c392e
     container_name: media-qui
     profiles: [qui]
     # As the stack's account, its entrypoint runs the binary itself: no
-    # su-exec, no chown (distrib/docker/entrypoint.sh at v1.37.0).
+    # su-exec, no chown (distrib/docker/entrypoint.sh at v1.38.0).
     user: ${PUID}:${PGID}
     read_only: true
     cap_drop:
       - ALL
     # Where it unpacks a backup it is asked to import
-    # (internal/api/handlers/backups.go at v1.37.0).
+    # (internal/api/handlers/backups.go at v1.38.0).
     tmpfs:
       - /tmp:size=256m,uid=${PUID},gid=${PGID},mode=0700,noexec,nosuid,nodev
     # Its configuration file is the repository's, read-only, and its database
     # stays in /config. It writes the file only when it is missing, and here
     # saves nothing to it but a log setting changed in its UI, which fails
-    # (internal/config/persist.go at v1.37.0).
+    # (internal/config/persist.go at v1.38.0).
     command: ["serve", "--config-dir", "/etc/qui/config.toml"]
     environment:
       TZ: ${TZ}
@@ -261,7 +261,7 @@ services:
       # qBittorrent's API key among them, is encrypted with. Read from the
       # file host-prep.sh writes from .env, never from the environment, which
       # inspect hands to whoever reads the API (bindOrReadFromFile,
-      # internal/config/config.go at v1.37.0).
+      # internal/config/config.go at v1.38.0).
       QUI__SESSION_SECRET_FILE: /run/secrets/qui_session_secret
       QUI__HOST: 0.0.0.0
       QUI__PORT: "7476"
@@ -273,11 +273,6 @@ services:
       QUI__DISABLE_SELF_UPDATE: "true"
       # Each tracker's icon would be fetched from the tracker's own site.
       QUI__TRACKER_ICONS_FETCH_ENABLED: "false"
-      # Its Report a problem sends a report, logs and all, to
-      # bin.getqui.com at a click, once an experimental switch is on. Off,
-      # every report route answers 403 (internal/api/handlers/
-      # problem_reports.go at v1.37.0).
-      QUI__PROBLEM_REPORTS: "false"
       # Served through the gateway's HTTPS, so its cookie travels over HTTPS
       # alone.
       QUI__SESSION_COOKIE_SECURE: "true"
@@ -289,7 +284,7 @@ services:
       # once its secret is copied here as QUI_SSO_CLIENT_SECRET. Its password
       # form is hidden then: every way to qui passes qbit.DOMAIN's forward
       # auth first, which needs Authentik anyway, and the form only hides
-      # (internal/api/handlers/oidc.go at v1.37.0), so make downloads still
+      # (internal/api/handlers/oidc.go at v1.38.0), so make downloads still
       # signs in with QUI_PASSWORD. Until then, that password alone.
       QUI__OIDC_ENABLED: ${QUI_SSO_CLIENT_SECRET:+true}
       QUI__OIDC_ISSUER: https://auth.${DOMAIN}/application/o/qui/

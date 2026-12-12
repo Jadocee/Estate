@@ -1290,14 +1290,20 @@ with the fixture's `.env` and Authentik's own blueprints alone:
 
 ## Traefik and the routes
 
-### Traefik v3.8.2 (2026-12-11)
+### Traefik v3.8.2 (2026-12-12)
 
-Beside v3.8.1, on the rendered configuration with the test's own routes, it
-built the same 59 routers, 48 services and 27 middlewares, each enabled, and the
-API's raw data matched in full. Under Yaegi v2.0.2 it loaded the CrowdSec
-plugin. Both agreed X25519MLKEM768 over TLS 1.3 with OpenSSL 3.5.10 and still
-took a TLS 1.2 client. Its rewritten servers transports and their new TLS
-options touch no setting here. The runs below it were made on v3.8.1.
+On 2026-12-12 the tag's rebuild, `sha256:2726607832a1`, taken before the three
+days the estate waits: Go 1.27.5's build of 2026-12-10, the same release.
+`images/traefik/Dockerfile` built on it with the plugin's archive copied in
+and checked against its sum, and the image named v3.8.2 and held the plugin at
+`/plugins-local`. Nothing below was run again on it.
+
+On 2026-12-11, beside v3.8.1, on the rendered configuration with the test's own
+routes, it built the same 59 routers, 48 services and 27 middlewares, each
+enabled, and the API's raw data matched in full. Under Yaegi v2.0.2 it loaded
+the CrowdSec plugin. Both agreed X25519MLKEM768 over TLS 1.3 with OpenSSL 3.5.10
+and still took a TLS 1.2 client. Its rewritten servers transports and their new
+TLS options touch no setting here. The runs below it were made on v3.8.1.
 
 - Its new warnings named the `default` TLS options and the `default@internal`
   and `insecure@file` servers transports as able to agree a key exchange that

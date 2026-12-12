@@ -3633,7 +3633,7 @@ partner could sign in as the other, around the account's own sign-in through
 Authentik, wherever a token was made. The other three routes make one. The
 anonymous sign-up, `POST /api/v1/user`, makes an account and hands back its
 token, and the two `access-token` routes issue an account a new one, its own
-and, for an administrator, any account's (`user.controller.ts` at 3.104.0).
+and, for an administrator, any account's (`user.controller.ts` at 3.105.0).
 Sign-up stays on in Ghostfolio, since its OpenID sign-in makes a partner's
 account only while it is (personal/docs/decisions.md), so with the anonymous
 sign-up refused here, a first sign-in through Authentik is the one way an
@@ -3861,14 +3861,14 @@ itself, through Authentik or its one local account, and its apps and Subsonic
 players reach `/rest` with Aurral's credentials, which forward auth would
 refuse. Its onboarding makes an administrator of whoever completes it while
 Aurral has none, and links Aurral to an aurral.org account
-(`backend/routes/onboarding.ts` at v3.3.0). The media VM completes it on
+(`backend/routes/onboarding.ts` at v3.4.0). The media VM completes it on
 Aurral's own port before Aurral serves, so no page here needs it, and a database
 reset there never offers it through the gateway. A Subsonic player signs every
 call with its password in the query, as `p=` in the clear or `enc:` and its hex,
 or as `t=`, its MD5 with the salt in `s=`, so an access log would hold it once
 for each song and cover, in the log, its archive and Vector's copies. A wrong
 password answers 200 with the error in the body (`backend/routes/subsonic.ts` at
-v3.3.0), so CrowdSec could not tell a guess from a song in those lines anyway.
+v3.4.0), so CrowdSec could not tell a guess from a song in those lines anyway.
 
 **What a naive change would break.** Dropping `aurral-refused`: a reset Aurral
 hands its administration, every source's key with it, to the first visitor. A
@@ -3890,7 +3890,7 @@ Its application, in the Media group, is bound to `jellyfin-users`,
 
 **Why.** Aurral asks for `openid` and `profile` with PKCE and a nonce, sends its
 secret by HTTP Basic and reads the groups claim again at each sign-in
-(`backend/services/oidcAuth.ts` at v3.3.0). It needs no address, so it gets no
+(`backend/services/oidcAuth.ts` at v3.4.0). It needs no address, so it gets no
 e-mail scope. It admits the household's media groups, as its own
 `OIDC_ALLOWED_GROUPS` does, and makes `gateway-admins` its administrators, who
 read every source's key in its settings. It keys an account on the issuer and
