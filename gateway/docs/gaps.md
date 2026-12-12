@@ -309,3 +309,13 @@ with `import-from`, the cloud-init drive it builds from the snippets,
 card have not been seen taking these arguments. The first VM made on the host is
 the proof: the script ends with its host keys and passwords, or names what
 failed and leaves the VM to look into (docs/08-proxmox.md §10).
+
+### 57. proxmox-host.sh --firewall has not run on a Proxmox host
+
+`tests/proxmox-host.sh` checked the `cluster.fw` the script writes against the
+format in Proxmox's firewall documentation, and its stand-in `pve-firewall`
+read nothing (docs/records.md, the Proxmox host's script). Proxmox VE 9's own
+parser has not read the file, nor its daemon applied it. The first run on the
+host is the proof: `pve-firewall compile >/dev/null` prints nothing about
+`cluster.fw`, `pve-firewall localnet` reports `local_network` as user defined,
+and the rest of docs/08-proxmox.md §8, step 3, holds.

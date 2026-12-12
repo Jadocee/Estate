@@ -7036,6 +7036,34 @@ whole LAN, the TV and the vacuum included, to the login page. Dropping
 `${PI_LAN_IP}` takes away the monitor and the route, which is the one way in
 from away.
 
+### The host is set up over SSH, its firewall by its script (2026-12-12)
+
+Every step after the installer is a command over SSH from a machine in
+`${ADMIN_SUBNET}`, and `scripts/proxmox-host.sh --firewall` writes the
+firewall above. The web UI keeps the first login and the second factor, which
+need a browser and a code to scan (docs/08-proxmox.md).
+
+**Why.**
+
+- **A command can be read, repeated and checked.** A step in the web UI leaves
+  no record of what was clicked, and a reinstall repeats it from memory. A
+  command is the same each time, and `--check` reads back what the script
+  wrote.
+- **The firewall is the step where a mistake costs most.** A wrong set or
+  alias locks the admin out, and once the media VM holds the card the host's
+  screen is dark. Before it writes anything, the script refuses an entry that
+  holds the host's own address, which makes the set the LAN, and a session
+  from an address the set would not admit.
+- **`--check` fails the alias gone or widened**, the change that silently
+  readmits the whole LAN.
+
+**What a naive change would break.** Writing `cluster.fw` whole drops the
+operator's own rules, groups and aliases: the script rewrites the option, the
+alias and the set alone. Comparing the file byte for byte rewrites it after
+every save from the web UI, which sorts it: the script compares what the three
+say. Without the session check, a run from outside the set ends the admin's
+access at the next login.
+
 ### Every guest on `vmbr0` but the DMZ's takes VLAN tag 1 (2026-10-07)
 
 Every guest on `vmbr0` but the DMZ's takes VLAN tag 1, never no tag.
