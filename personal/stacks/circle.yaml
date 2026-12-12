@@ -105,7 +105,8 @@ services:
     # 200 only while its database answers (app/api/health at 0.69.0).
     healthcheck:
       test: ["CMD", "wget", "-qO", "/dev/null", "http://127.0.0.1:3000/api/health"]
-      interval: 30s
+      interval: 120s
+      start_interval: 5s
       timeout: 10s
       retries: 3
       start_period: 180s
@@ -146,7 +147,8 @@ services:
         ipv4_address: 172.29.8.10
     healthcheck:
       test: ["CMD", "pg_isready", "-U", "nametag", "-d", "nametag"]
-      interval: 30s
+      interval: 120s
+      start_interval: 5s
       timeout: 10s
       retries: 5
       start_period: 30s

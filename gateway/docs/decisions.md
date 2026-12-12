@@ -6529,14 +6529,32 @@ both.
 out of `inet netavark` into iptables-nft's tables, and changes what the firewall
 step was proven beside.
 
+### Wi-Fi and Bluetooth off on the Pi (2026-12-12)
+
+The host step writes `dtoverlay=disable-wifi` and `disable-bt` into
+`/boot/firmware/config.txt`, under an explicit `[all]`, and says to reboot.
+`make smoke` fails while `wlan0` is up. The standby does the same
+(standby/docs/decisions.md, Wi-Fi and Bluetooth off).
+
+**Why.** The Pi serves the LAN by its cable, `LAN_IF`, alone. The Imager offers
+to set up Wi-Fi, and a second interface in `LAN_SUBNET` would answer ARP for the
+Pi's addresses, `DNS_VIP` among them, where `gateway.nft`, which grants by
+interface, admits nothing. Bluetooth has no job here. Both radios draw power
+while idle, all day.
+
+**What a naive change would break.** Wi-Fi turned back on "as a spare link" puts
+the Pi's addresses on an interface no rule describes, and clients whose ARP
+lands there lose DNS.
+
 ### Health checks start fast, then run every two minutes (2026-12-09)
 
 Every service's health check runs every 120 seconds, with a `start_interval` of
 5 seconds. `tools/quadlet.py` writes `start_interval` as Podman's startup check:
 the same command, run every 5 seconds from the start until it first passes,
 which marks the container healthy and hands over to the regular check.
-`validate.sh` fails a check without a `start_interval` from 1 to 10 seconds, or
-with an interval no slower than it.
+Every other host follows the same pace, and `tools/estate.py check` holds each
+to it (../../docs/decisions.md, Every host's health checks run every two
+minutes).
 
 **Why.** Each run is a `podman healthcheck run`, a process of Podman's and an
 exec into the container, and it took about 100 ms of CPU on a test host

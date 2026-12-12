@@ -73,7 +73,8 @@ services:
     # (searx/botdetection/trusted_proxies.py).
     healthcheck:
       test: ["CMD", "wget", "-q", "-O", "/dev/null", "--header", "X-Real-IP: 127.0.0.1", "http://127.0.0.1:8080/healthz"]
-      interval: 30s
+      interval: 120s
+      start_interval: 5s
       timeout: 10s
       retries: 3
       start_period: 30s

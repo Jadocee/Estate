@@ -23,6 +23,10 @@
                                       through start.sh with its share of the
                                       host's memory, or a host whose shares
                                       add up past half of it
+    tools/estate.py health            fail a health check, on any host,
+                                      without a start-up check of 1 to 10
+                                      seconds, or run more often than every
+                                      two minutes
     tools/estate.py diagrams          fail a mermaid block outside the six
                                       directories that GitHub cannot render
     tools/estate.py digests           fail an image pulled, or an upstream
@@ -786,6 +790,7 @@ POSTGRES_IMAGE = "docker.io/library/postgres:"
 POSTGRES_START = "config/static/postgres/start.sh"
 POSTGRES_ENTRY = ["/bin/sh", "/estate/start.sh"]
 POSTGRES_SHARES = 50
+HEALTH_EVERY = 120
 
 
 def cmd_postgres():
@@ -831,6 +836,52 @@ def cmd_postgres():
                    "past the %d%% that leaves the most to the rest" % (sum(shares), POSTGRES_SHARES))
     if not found:
         print("OK    %d Postgres servers start through start.sh, each with its share of its host's memory" % total)
+
+
+def duration(text):
+    """Seconds in a Compose duration such as 2m or 120s, or None."""
+    parts = re.fullmatch(r"(?:(\d+)h)?(?:(\d+)m(?!s))?(?:(\d+)s)?", str(text or ""))
+    if not parts or not any(parts.groups()):
+        return None
+    h, m, s = (int(p or 0) for p in parts.groups())
+    return h * 3600 + m * 60 + s
+
+
+def cmd_health():
+    """Each run of a check is a process of Podman's and an exec into the
+    container, so the regular check runs every two minutes, and a start-up
+    check at most 10 seconds apart marks the container healthy as soon as it
+    is (docs/decisions.md, Every host's health checks run every two minutes)."""
+    try:
+        import yaml
+    except ImportError:
+        report("error", "tools/estate.py", 1, "PyYAML is missing, and the health check reads the stacks with it")
+        return
+    found = total = 0
+    for d in DIRS:
+        for f in compose_files(d):
+            rel = str(f.relative_to(ROOT))
+            text = f.read_text(encoding="utf-8")
+            model = yaml.safe_load(text) or {}
+            for name, svc in (model.get("services") or {}).items():
+                hc = (svc or {}).get("healthcheck") or {}
+                test = hc.get("test") or []
+                first = test[0] if isinstance(test, list) and test else test
+                if hc.get("disable") or not test or str(first).upper() == "NONE":
+                    continue
+                total += 1
+                every, start = duration(hc.get("interval") or "30s"), duration(hc.get("start_interval"))
+                why = None
+                if start is None or not 0 < start <= 10:
+                    why = "has no start_interval from 1s to 10s, so it reads starting for a whole interval after each start"
+                elif every is None or every < HEALTH_EVERY:
+                    why = "runs every %s, more often than every %d seconds" % (hc.get("interval") or "30s", HEALTH_EVERY)
+                if why:
+                    found += 1
+                    at = re.search(r"^  %s:" % re.escape(name), text, re.M)
+                    report("error", rel, text.count("\n", 0, at.start()) + 1 if at else 1, "%s's health check %s" % (name, why))
+    if not found:
+        print("OK    %d health checks start within 10 seconds, then run every %d seconds or less often" % (total, HEALTH_EVERY))
 
 
 def cmd_sync_local_tags():
@@ -1522,7 +1573,7 @@ def cmd_floors(write, as_json, cache):
 
 
 def main(argv):
-    if not argv or argv[0] not in ("facts", "citations", "links", "typography", "parity", "postgres", "diagrams",
+    if not argv or argv[0] not in ("facts", "citations", "links", "typography", "parity", "postgres", "health", "diagrams",
                                    "digests", "packages", "schedules", "workflows", "sync-local-tags", "floors",
                                    "vm-image", "check"):
         print(__doc__.strip(), file=sys.stderr)
@@ -1540,6 +1591,8 @@ def main(argv):
         cmd_parity()
     if cmd in ("postgres", "check"):
         cmd_postgres()
+    if cmd in ("health", "check"):
+        cmd_health()
     if cmd in ("diagrams", "check"):
         cmd_diagrams()
     if cmd in ("digests", "check"):

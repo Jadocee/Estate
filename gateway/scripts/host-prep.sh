@@ -307,6 +307,30 @@ systemctl restart systemd-timesyncd 2>/dev/null || true
 modprobe wireguard || true
 echo wireguard >/etc/modules-load.d/wireguard.conf
 
+# --- the radios ---------------------------------------------------------------
+# The Pi serves the LAN by its cable, LAN_IF, alone. Wi-Fi, which the Imager
+# offers to set up, would put a second interface in LAN_SUBNET that answers ARP
+# for the Pi's addresses where gateway.nft grants nothing, and Bluetooth has no
+# job here. Both draw power at idle. Under an explicit [all], as an overlay
+# after a model filter such as [cm5] applies to that model alone.
+CONFIG=/boot/firmware/config.txt
+if [[ "${LAN_IF}" == wl* ]]; then
+  echo "note: LAN_IF is ${LAN_IF}, the Wi-Fi, so the radios are left on."
+elif [[ -f "${CONFIG}" ]]; then
+  radios=()
+  for overlay in dtoverlay=disable-wifi dtoverlay=disable-bt; do
+    grep -qx "${overlay}" "${CONFIG}" || radios+=("${overlay}")
+  done
+  if (( ${#radios[@]} > 0 )); then
+    cp "${CONFIG}" "${CONFIG}.$(date +%Y%m%d%H%M%S).bak"
+    printf '\n[all]\n' >>"${CONFIG}"
+    printf '%s\n' "${radios[@]}" >>"${CONFIG}"
+    echo "Wi-Fi and Bluetooth go off at the Pi's next boot (${CONFIG}). Reboot it when the household can spare DNS for a minute."
+  fi
+else
+  echo "note: there is no ${CONFIG}, so Wi-Fi and Bluetooth are left as they are."
+fi
+
 # --- the operating system ----------------------------------------------------
 # Security updates applied unattended, sudo-rs as sudo, and SSH installed if
 # it is not, hardened, and by key alone once an account that can sudo holds

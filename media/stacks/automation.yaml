@@ -357,7 +357,8 @@ services:
     # first. Loopback's GET of /health passes the Host allowlist.
     healthcheck:
       test: ["CMD", "wget", "--no-verbose", "--tries=1", "--spider", "http://127.0.0.1:7476/health"]
-      interval: 30s
+      interval: 120s
+      start_interval: 5s
       timeout: 5s
       retries: 3
       start_period: 10s
@@ -390,7 +391,8 @@ services:
         ipv4_address: 172.30.3.17
     healthcheck:
       test: ["CMD-SHELL", "wget -T5 -qO- http://localhost:8081/health | grep -q UP"]
-      interval: 30s
+      interval: 120s
+      start_interval: 5s
       timeout: 10s
       retries: 3
       start_period: 60s

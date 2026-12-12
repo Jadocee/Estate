@@ -758,6 +758,50 @@ home and the network. It takes away:
   out of that unit in the same change.
 - Widen the set for one unit. Leave that unit out instead, and say why here.
 
+### Every host's health checks run every two minutes (2026-12-12)
+
+Every container's health check, on every host, runs every 120 seconds, with a
+`start_interval` of 5 seconds. `tools/quadlet.py` writes `start_interval` as
+Podman's startup check: the same command, run every 5 seconds from the start
+until it first passes, which marks the container healthy and hands over to the
+regular check. The gateway set this first (gateway/docs/decisions.md, Health
+checks start fast, then run every two minutes), and the VMs and the standby
+follow it.
+
+`tools/estate.py check` fails a check without a `start_interval` from 1 to 10
+seconds, or one run more often than every 120 seconds. A check that never
+passes holds its container at starting, never unhealthy, so each host's
+`make smoke` fails a container that reads starting 15 minutes after its start.
+The media, apps and personal VMs' fail one that reads starting at all.
+
+**Why.**
+
+- Each run is a `podman healthcheck run`, a process of Podman's and an exec into
+  the container, which took 91 to 118 ms of CPU on four x86 cores however
+  small the command (gateway/docs/records.md, Health checks at two minutes).
+- The VMs and the standby ran 47 checks, 43 of them every 30 seconds and
+  gluetun's every 5: about 1.7 runs a second, some 170 ms of CPU each second,
+  all day, each run waking the host's cores. At 120 seconds it is 0.4 runs, or
+  some 40 ms.
+- The startup check marks a service healthy within seconds of its start rather
+  than a whole interval later, so a unit that waits for another, such as each
+  of gluetun's members, starts sooner.
+
+**Weighed and set aside:**
+
+- The VMs at 30 seconds, as x86 cores make each run cheaper than the Pi's.
+  The runs still cost the CPU above, and gluetun's alone ran 17,280 times a day.
+- No health checks on the VMs. Units wait on them, gluetun's members and each
+  Postgres's clients among them, and `make smoke` reads them.
+
+**Do not:**
+
+- Shorten an interval to notice a failure sooner. Nothing restarts a container
+  on the label. A failure that needs telling at once belongs in Uptime Kuma or
+  the host's own resources check.
+- Drop `start_interval`. The service then reads starting for two minutes after
+  each start, and what waits on it waits too.
+
 ### Resources checked every five minutes on every host (2026-11-06)
 
 `tools/host-health.sh` runs from each host's `<host>-health.timer` and alerts

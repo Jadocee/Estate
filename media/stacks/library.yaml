@@ -67,7 +67,8 @@ services:
       - "aurral:172.30.3.21"
     healthcheck:
       test: ["CMD", "curl", "-fsS", "-o", "/dev/null", "http://localhost:8096/health"]
-      interval: 30s
+      interval: 120s
+      start_interval: 5s
       timeout: 10s
       retries: 3
       start_period: 90s
@@ -196,7 +197,8 @@ services:
       - "aurral:172.30.3.21"
     healthcheck:
       test: ["CMD", "node", "-e", "fetch('http://localhost:3001/api/health/live').then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))"]
-      interval: 30s
+      interval: 120s
+      start_interval: 5s
       timeout: 10s
       retries: 3
       start_period: 60s

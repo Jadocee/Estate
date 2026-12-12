@@ -484,6 +484,20 @@ a stand-in that listed no volumes, on a host routed by `eth0` on a /24.
 - Not run: on a Pi, where `timedatectl` gives the zone, or through `make setup`
   to its end.
 
+### Every host's health checks at two minutes, and the Pi's radios (2026-12-12)
+
+- `tools/estate.py check` read 60 health checks across the six directories,
+  each with a startup check every 5 seconds and run every 120 seconds. A
+  `start_interval` of 30 seconds and an interval of 60 seconds, each planted in
+  the standby's Unbound, were failed by name.
+- `tools/quadlet.py units` rendered the media VM's `vpn` profile from
+  `tests/fixtures/media.env`. Each of its six containers carried
+  `HealthInterval=2m0s` and a startup check every 5 seconds, gluetun's among
+  them, and gluetun's unit still waits for it to read healthy.
+- Not run: the VMs' and the standby's stacks under the new units, for which the
+  gateway's timings below stand, and the radios' overlays on a Pi 4, as the
+  sandbox's box has no `config.txt`.
+
 ### Health checks at two minutes (2026-12-09)
 
 The gateway's stack in an isolated sandbox box with 4 vCPUs on Podman 5.4.2,

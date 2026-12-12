@@ -64,11 +64,12 @@ services:
     <<: *hardening
     image: ghcr.io/qdm12/gluetun:v3.41.3@sha256:fa19cc76b2af13d57a8d3dc3066f2ada061b1c761b8aecf989b3877c0486e027
     container_name: media-gluetun
-    # The image's own check, its config's at v3.41.3, written out so that
+    # The image's own check, its command at v3.41.3, written out so that
     # the members' units wait for the tunnel as Compose waited for it.
     healthcheck:
       test: ["CMD-SHELL", "/gluetun-entrypoint healthcheck"]
-      interval: 5s
+      interval: 120s
+      start_interval: 5s
       timeout: 5s
       start_period: 10s
       retries: 3
@@ -200,7 +201,8 @@ services:
       - ${DATA_ROOT:?DATA_ROOT must be set in .env}/torrents:/data/torrents
     healthcheck:
       test: ["CMD", "curl", "-fsS", "-o", "/dev/null", "http://localhost:8080/"]
-      interval: 30s
+      interval: 120s
+      start_interval: 5s
       timeout: 10s
       retries: 3
       start_period: 60s
@@ -224,7 +226,8 @@ services:
     # The version needs no key (sabnzbd/interface.py, check_apikey, at 5.1.3).
     healthcheck:
       test: ["CMD", "curl", "-fsS", "-o", "/dev/null", "http://localhost:8085/api?mode=version"]
-      interval: 30s
+      interval: 120s
+      start_interval: 5s
       timeout: 10s
       retries: 3
       start_period: 60s
@@ -267,7 +270,8 @@ services:
     # The image's own check, on the port the template gives the web server.
     healthcheck:
       test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://localhost:5030/health"]
-      interval: 30s
+      interval: 120s
+      start_interval: 5s
       timeout: 10s
       retries: 3
       start_period: 60s
@@ -292,7 +296,8 @@ services:
       - ../config/static/prowlarr:/config/Definitions/Custom:ro
     healthcheck:
       test: ["CMD", "curl", "-fsS", "-o", "/dev/null", "http://localhost:9696/ping"]
-      interval: 30s
+      interval: 120s
+      start_interval: 5s
       timeout: 10s
       retries: 3
       start_period: 60s
@@ -318,7 +323,8 @@ services:
       LOG_LEVEL: info
     healthcheck:
       test: ["CMD", "curl", "-fsS", "-o", "/dev/null", "http://localhost:8191/health"]
-      interval: 60s
+      interval: 120s
+      start_interval: 5s
       timeout: 10s
       retries: 3
       start_period: 60s
@@ -339,7 +345,8 @@ services:
       - ${DATA_ROOT}:/data
     healthcheck:
       test: ["CMD", "curl", "-fsS", "-o", "/dev/null", "http://localhost:8989/ping"]
-      interval: 30s
+      interval: 120s
+      start_interval: 5s
       timeout: 10s
       retries: 3
       start_period: 60s
@@ -358,7 +365,8 @@ services:
       - ${DATA_ROOT}:/data
     healthcheck:
       test: ["CMD", "curl", "-fsS", "-o", "/dev/null", "http://localhost:7878/ping"]
-      interval: 30s
+      interval: 120s
+      start_interval: 5s
       timeout: 10s
       retries: 3
       start_period: 60s
@@ -387,7 +395,8 @@ services:
       - ${CONFIG_ROOT}/.empty:/config/plugins:ro
     healthcheck:
       test: ["CMD", "curl", "-fsS", "-o", "/dev/null", "http://localhost:8686/ping"]
-      interval: 30s
+      interval: 120s
+      start_interval: 5s
       timeout: 10s
       retries: 3
       start_period: 60s
@@ -409,7 +418,8 @@ services:
       - ${DATA_ROOT}:/data
     healthcheck:
       test: ["CMD", "curl", "-fsS", "-o", "/dev/null", "http://localhost:8787/ping"]
-      interval: 30s
+      interval: 120s
+      start_interval: 5s
       timeout: 10s
       retries: 3
       start_period: 60s
@@ -436,7 +446,8 @@ services:
     # with 401. Under Form or none, with 200 (bazarr/app/ui.py at v1.6.2).
     healthcheck:
       test: ["CMD-SHELL", "curl -sS -o /dev/null -w '%{http_code}' http://localhost:6767/ | grep -qxE '200|401'"]
-      interval: 30s
+      interval: 120s
+      start_interval: 5s
       timeout: 10s
       retries: 3
       start_period: 60s
@@ -459,7 +470,8 @@ services:
       - ${CONFIG_ROOT}/autobrr:/config
     healthcheck:
       test: ["CMD", "curl", "-fsS", "-o", "/dev/null", "http://localhost:7474/api/healthz/liveness"]
-      interval: 30s
+      interval: 120s
+      start_interval: 5s
       timeout: 10s
       retries: 3
       start_period: 30s
@@ -584,7 +596,8 @@ services:
     # listens on, so only the real server passes.
     healthcheck:
       test: ["CMD", "pg_isready", "-q", "-h", "127.0.0.1", "-U", "dispatch", "-d", "dispatcharr"]
-      interval: 30s
+      interval: 120s
+      start_interval: 5s
       timeout: 10s
       retries: 5
       start_period: 30s
@@ -619,7 +632,8 @@ services:
       REDISCLI_AUTH: ${DISPATCHARR_REDIS_PASSWORD}
     healthcheck:
       test: ["CMD-SHELL", "valkey-cli ping | grep -qx PONG"]
-      interval: 30s
+      interval: 120s
+      start_interval: 5s
       timeout: 10s
       retries: 3
       start_period: 10s
