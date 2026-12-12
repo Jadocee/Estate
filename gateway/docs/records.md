@@ -354,6 +354,27 @@ on the build machine's kernel, 6.18, which lacks Yama, kexec and IPv6.
 - Not run: on the Pi, the standby or a VM. Raspberry Pi's kernel may lack
   some settings, which `--check` then notes rather than fails.
 
+### su for the group sudo alone (2026-12-12)
+
+`tests/sudo-rs.sh` in its Debian 13 container, util-linux 2.41 from Debian's
+archive that day: 94 of 94.
+
+- After the baseline's apply, `/usr/bin/su` was root's, of the group `sudo`
+  and 4750, under the override, and `--check` passed it.
+- An account outside `sudo` was refused su with "Permission denied", before
+  any password was asked. The operator ran it, and root still switched to
+  another account through it.
+- With util-linux reinstalled, su came back as held.
+- With the override removed and su set to 4755, `--check` failed it by name,
+  and the account outside `sudo` ran su again. The override put back without
+  the file failed `--check` too. The next apply set the file and said so.
+  `--check` then passed.
+- `tests/ssh.sh`, whose applies take the su step: 123 of 123.
+- `tests/sandbox.sh fresh media standby --steps packages,host`: 20 steps of
+  20. Both applies on each box said su was held, and both checks passed it.
+- `tests/sandbox.sh check`: every host passed.
+- Not run: on the Pi, the standby or a VM.
+
 ### age built from source (2026-12-07)
 
 `tests/age.sh` built age and age-keygen with `tools/go/Containerfile` at the

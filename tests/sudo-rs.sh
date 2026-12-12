@@ -2,11 +2,12 @@
 # shellcheck disable=SC2016  # expanded in the operator's shell, not here
 # tools/sudo-rs.sh run in a Debian 13 container, as a host takes it: applied
 # through the original sudo, used, upgraded under, refused, rolled back,
-# undone and released, then through tools/host-baseline.sh. Each case states
-# what it expects, and the run exits 1 if any does not hold. sudo and sudo-rs
-# come from Debian's archive as it is that day, so a run tests what the hosts
-# would install. Run it when tools/sudo-rs.sh changes or sudo-rs's floor
-# moves (the estate's AGENTS.md, section 6).
+# undone and released, then through tools/host-baseline.sh, with su held to
+# the group sudo. Each case states what it expects, and the run exits 1 if any
+# does not hold. sudo and sudo-rs come from Debian's archive as it is that
+# day, so a run tests what the hosts would install. Run it when
+# tools/sudo-rs.sh or the baseline's su part changes, or sudo-rs's floor moves
+# (the estate's AGENTS.md, section 6).
 #
 #   tests/sudo-rs.sh             needs Podman, or Docker, and Debian's archive
 #                                over HTTP
@@ -258,6 +259,29 @@ expect "... and --check fails" has "$("${T}/host-baseline.sh" /work/media --chec
 rm -f /etc/sudoers.d/zz-unknown
 SUDO_USER=owner "${T}/host-baseline.sh" /work/media >/dev/null 2>&1
 expect "put right: the next run switches" switched
+
+section "20. su, for the group sudo alone"
+su_is() { stat -c '%U %G %a' /usr/bin/su; }
+held() { has "$("${T}/host-baseline.sh" /work/media --check 2>&1)" "OK    su runs for the group sudo alone"; }
+expect "su is root's, of the group sudo and 4750" test "$(su_is)" = "root sudo 4750"
+expect "... under the override" test "$(dpkg-statoverride --list /usr/bin/su)" = "root sudo 4750 /usr/bin/su"
+expect "--check passes it" held
+expect "guest, outside sudo, cannot run su" eval '! runuser -u guest -- su --version >/dev/null 2>&1'
+expect "... refused before any password" has "$(runuser -u guest -- su -c id owner 2>&1)" "Permission denied"
+expect "the operator runs it" eval 'runuser -u owner -- su --version >/dev/null 2>&1'
+expect "root still switches through it" test "$(su -s /bin/sh guest -c 'id -un' 2>/dev/null)" = guest
+apt-get install -y -qq --reinstall util-linux >/dev/null 2>&1
+expect "util-linux reinstalled: su as held" test "$(su_is)" = "root sudo 4750"
+dpkg-statoverride --remove /usr/bin/su >/dev/null 2>&1
+chown root:root /usr/bin/su && chmod 4755 /usr/bin/su
+out="$("${T}/host-baseline.sh" /work/media --check 2>&1)"
+expect "override gone, su 4755: --check fails" has "${out}" "FAIL  su is root root 4755, not root sudo 4750"
+expect "... and guest runs it again" eval 'runuser -u guest -- su --version >/dev/null 2>&1'
+chmod 4755 /usr/bin/su && dpkg-statoverride --add root sudo 4750 /usr/bin/su
+expect "override back, file not: --check fails" eval '! held'
+out="$(SUDO_USER=owner "${T}/host-baseline.sh" /work/media 2>&1)"
+expect "the next apply says su is held" has "${out}" "su: for the group sudo alone"
+expect "... and it is" held
 
 printf '\n%d passed, %d failed\n' "${passed}" "${failed}"
 (( failed == 0 ))

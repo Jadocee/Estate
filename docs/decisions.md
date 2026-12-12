@@ -351,7 +351,8 @@ reads it with `--check`. It sets:
   firmware
 - a reboot at `HOST_REBOOT_TIME`: 01:30 on the Zero and the VMs, the
   operator's choice on the Pi
-- the SSH policy, sudo-rs and the kernel's settings, each a section below
+- the SSH policy, sudo-rs, su for the group `sudo` and the kernel's settings,
+  each a section below
 
 **Why.** The containers were pinned and read release by release, while the
 systems under them were patched when someone remembered. On 2026-11-05 an
@@ -527,6 +528,40 @@ the standby's `make setup`.
 - Count on `sudoedit`, `--askpass` or I/O logging. sudo-rs 0.2.5 has none of
   them.
 
+### su for the group sudo alone (2026-12-12)
+
+The baseline makes `/usr/bin/su` root's, of the group `sudo` and mode 4750,
+under a `dpkg-statoverride`. Only root and the group `sudo` can run it, and
+dpkg gives the su each upgrade of util-linux unpacks the same owner and mode.
+`make smoke` fails a su that any other account can run, or one no override
+holds. The Proxmox host is run as root alone and takes no baseline, so its su
+is as Proxmox ships it.
+
+**Why.**
+
+- A compromised service holds an unprivileged account: its container's, or on
+  the apps, personal and Renovate VMs, rootless Podman's service account. su
+  let that account try the operator's password, which guards sudo, with no
+  limit but PAM's two-second pause after each failure. Now it cannot start su.
+- The operator loses nothing. Every account that can sudo is in the group,
+  and root passes any mode.
+- How To Secure A Linux Server asks for the same (below).
+
+**Weighed and set aside:**
+
+- `pam_wheel` in `/etc/pam.d/su`, as the guide does it. The file is one of
+  util-linux's configuration files, so once it is edited, an upgrade that
+  changes it asks which to keep. unattended-upgrades leaves such a package for
+  a person, and su's security updates would wait.
+- Removing su. util-linux is essential to Debian, and root's own use of su is
+  harmless.
+
+**Do not:**
+
+- Edit `/etc/pam.d/su` to the same end, for the reason above.
+- Set su's owner or mode by hand. The next host step puts the override's back,
+  and so does dpkg at util-linux's next upgrade.
+
 ### SSH hardened on every host, and installed where it is not (2026-12-02)
 
 The baseline's SSH policy:
@@ -700,6 +735,66 @@ and the tests' containers neither write nor read the settings.
   kexec settings hold there until that machine's next boot.
 - Change the file without the Proxmox host's copy in `kernel_text`, or the
   copy without the file. `tools/estate.py check` fails until both agree.
+
+### What was not taken from How To Secure A Linux Server (2026-12-12)
+
+The baseline was read against How To Secure A Linux Server
+(`https://github.com/imthenachoman/How-To-Secure-A-Linux-Server`) on
+2026-12-12. su held to the group `sudo` came of it (above). The rest was in
+place already: SSH by key for two groups alone, sudo for its group, security
+updates unattended, which `make smoke` fails once they stop, a firewall that
+drops by default on every host, CrowdSec, timesyncd and the kernel's settings.
+The Pi's forward chain holds the ports its containers publish, which the
+guide's Docker section asks of UFW. OpenSSH's `PerSourcePenalties`, on by
+default since 9.8, does Fail2Ban's part for SSH. Each host's alerts do
+logwatch's and MSMTP's.
+
+**Weighed and set aside:**
+
+- A TOTP code at each SSH login. It needs keyboard-interactive logins, which
+  the policy refuses, and would stop renovate-status's forced command and
+  every script that logs in by key. A FIDO2 key (`sk-ssh-ed25519@openssh.com`)
+  is a second factor without PAM, and the policy takes one already.
+- Short Diffie-Hellman moduli removed. The policy offers no key exchange that
+  reads `/etc/ssh/moduli`.
+- The guide's `UseDNS yes`, `Compression yes`, `MaxSessions 2` and
+  `TCPKeepAlive no`. A reverse lookup at each login lets whoever answers it
+  name the client in the log. Compression is refused for the reason in the
+  policy. Two sessions would cut short a connection several logins share.
+  `ClientAliveInterval` already ends a dead connection.
+- `hidepid` on `/proc`, declined in gateway/docs/decisions.md for
+  systemd-logind and polkitd.
+- pwquality. Passwords here guard sudo alone, after a key has logged in. The
+  VMs' are generated, and the Pi's is chosen as its card is written, where
+  pwquality never sees it.
+- A umask of 027 for every account. Debian 13 makes each home 0700
+  (`HOME_MODE`), and every script that writes a secret sets 077 itself.
+- FireJail. No host runs a desktop program, and each service runs in a
+  container or under the units' sandbox.
+- PSAD. The router forwards WireGuard's port alone, and WireGuard says nothing
+  to a scan.
+- AIDE, rkhunter, chkrootkit and OSSEC. Each keeps its database or signatures
+  on the host it guards, where root, the account it would catch, can rewrite
+  them. Every night's upgrades would also raise AIDE the next morning.
+- ClamAV. Its daemon holds over a gigabyte of signatures in memory, and the
+  files here are the household's own.
+- A GRUB password. The Pis have no GRUB, and a VM's console is reached through
+  Proxmox, whose administrator can change the VM's disk regardless.
+- The guide's `accept_source_route` 0. It is the kernel's default for `all`
+  already, and a source route needs `all` and the interface both.
+- The guide's `log_martians` 1. It reports what reverse-path filtering finds,
+  and the Pi's firewall does that filtering instead (the kernel section).
+- The guide's `kernel.sysrq` 0. The keys work from a console alone: a Pi's
+  keyboard or serial line, or a VM's console in Proxmox, each of which gives
+  its holder the machine already.
+
+**Do not:**
+
+- Take the guide's kernel list whole. Its `net.ipv4.ip_forward` 0 stops the
+  Pi routing and Podman's networks. Its `tcp_sack` 0 and `tcp_window_scaling`
+  0 slow every transfer. Its `icmp_echo_ignore_all` 1 hides each host from a
+  ping, its `accept_ra` 0 refuses the router's IPv6 advertisements and its
+  `vm.mmap_min_addr` 4096 lowers Debian's 65536.
 
 ### The scheduled units that run no container are sandboxed (2026-12-11)
 
