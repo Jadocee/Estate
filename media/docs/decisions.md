@@ -1576,6 +1576,38 @@ and the next `make reload` puts `.env`'s list back anyway. Trusting the list
 unproven turns a driver update that took the card into films that fail to
 play, not a smoke failure.
 
+### Trickplay on the card, from key frames alone (2026-12-12)
+
+`jellyfin-transcode.sh` turns on `EnableHwAcceleration` and
+`EnableKeyFrameOnlyExtraction` in Jellyfin's `TrickplayOptions`, once the
+card has done every codec (the section above). `make smoke` fails a server
+that differs. It takes effect in a library with trickplay's images turned
+on. The libraries `make jellyfin` adds have them off, as an empty
+`LibraryOptions` leaves `EnableTrickplayImageExtraction` false
+(`LibraryOptions.cs`).
+
+**Why.** Trickplay's task, daily at 03:00, decodes each film for a picture
+every ten seconds, by default on the CPU (`TrickplayOptions.cs`). With both
+on, NVDEC decodes, and FFmpeg skips every frame but the key frames
+(`-skip_frame nokey`), so most of each film is never decoded at all.
+Jellyfin 12.4 takes key frames alone on the card for NVENC with the
+enhanced NVDEC decoder, which the section above sets. A file that fails that
+way is extracted again the standard way, with a warning (`MediaEncoder.cs`).
+Each picture is then a key frame near its moment, not the moment itself,
+which a scrubbing preview does not need.
+
+`EnableHwEncoding` stays off. It asks for MJPEG on the card, which Jellyfin
+has for VA-API, QSV, VideoToolbox and RKMPP, not NVENC. Transcode
+throttling stays off too: it pauses a transcode that runs ahead of playback,
+which saves work only when playback stops early, and Jellyfin's own help
+warns that some clients play badly with it.
+
+**What a naive change would break.** Turning off the enhanced NVDEC
+decoder, which the section above sets, takes trickplay off the card
+altogether: Jellyfin then decodes key frames alone on the CPU
+(`MediaEncoder.cs`). Turning key frames alone off, for pictures at their
+exact moments, decodes every frame of every film again.
+
 ### Debian's own NVIDIA driver, 550 in trixie, on trixie's own kernel (2026-10-08)
 
 The `gpu` step installs it without a desktop's packages:

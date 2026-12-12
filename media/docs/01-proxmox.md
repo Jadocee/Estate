@@ -423,7 +423,8 @@ its frames reach GPU memory, and HDR10 must be decoded, tone-mapped and
 encoded on the card. VC-1 alone is taken on trust, as FFmpeg has no encoder to
 make a sample of it, and the step and `make smoke` say so. Any other codec it
 cannot make a sample of fails. The step then sets Jellyfin's Dashboard,
-Playback, Transcoding page to NVENC with exactly those codecs. It names
+Playback, Transcoding page to NVENC with exactly those codecs, and trickplay
+to decode on the card from key frames alone (docs/decisions.md). It names
 anything the card cannot do and sets nothing until the list is corrected,
 because Jellyfin fails every stream in a codec it believes the card decodes
 when the card cannot. `make smoke` repeats the proof daily, so a kernel or
