@@ -264,6 +264,12 @@ password is the way back in through Proxmox's console when sudo or SSH fails.
   advertisement.
 - Secure Boot is on, with Microsoft's keys enrolled in the EFI disk, as
   Proxmox's wizard sets it.
+- No USB tablet (`--tablet 0`). It places a pointer on a graphical console,
+  and the VMs have none, only a text console whose keyboard stays. Proxmox
+  names the gain: a host of console-only guests saves "some context
+  switches" (`qm(1)`, `tablet`). `qm set <vmid> --tablet 0` takes it out of
+  a VM made before, at once where USB hotplug is on, as Proxmox has it by
+  default.
 
 **Why.** The clean install is run again and again until the estate is stable,
 and the installer was the part of it done at a console by hand, a screen at a

@@ -900,12 +900,12 @@ name its address in `/etc/hosts`: 141 of 141.
   The files follow Proxmox's own writer (proxmox-section-config), which
   writes each property as a tab, its name and its value, in order of name.
 
-### The LAN VMs' script (2026-12-11)
+### The LAN VMs' script (2026-12-12)
 
 `tests/proxmox-vm.sh` ran `scripts/proxmox-vm.sh` against stand-ins for `qm`,
 `pvesh` and `pvesm` that booted the pinned cloud image,
 debian-13-generic-amd64-20261209-2687, under QEMU on q35 with OVMF and Secure
-Boot's keys enrolled, but for the media VM with its card: 146 of 146. By
+Boot's keys enrolled, but for the media VM with its card: 148 of 148. By
 Debian's manifests, the image differs from 20261208-2686 in dbus 1.16.6 and
 glibc's 2.41-12+deb13u6 alone, its kernel the same.
 
@@ -934,12 +934,12 @@ glibc's 2.41-12+deb13u6 alone, its kernel the same.
   the card from the first boot, `blacklist nouveau` and `modeset=0`. With
   Intel's card or none it left nouveau alone.
 - The apps VM was made in 2 minutes as apps/docs/01-proxmox.md sizes it, with
-  every line of its config the script sets. The script returned once it had
-  started the VM again, and sshd answered 35 seconds later. A first run on this
-  image, which logged in at once, had every login reset by the guest before sshd
-  listened, so the test now waits for sshd's banner. cloud-init was then off,
-  its drive and snippets were gone and Start at boot was on. The script printed
-  the ML-DSA-44 and Ed25519 host keys.
+  every line of its config the script sets, `tablet: 0` among them. The script
+  returned once it had started the VM again, and sshd answered 31 seconds
+  later. A first run on this image, which logged in at once, had every login
+  reset by the guest before sshd listened, so the test now waits for sshd's
+  banner. cloud-init was then off, its drive and snippets were gone and Start
+  at boot was on. The script printed the ML-DSA-44 and Ed25519 host keys.
 - The operator logged in with the ML-DSA-44 key over ML-KEM, the VM signing with
   ML-DSA-44. Inside were the hostname, the fixed address, its route and
   resolver, cloud-init off by its marker, no debian account, a UEFI boot and
@@ -951,15 +951,18 @@ glibc's 2.41-12+deb13u6 alone, its kernel the same.
   left the VM stopped with its drive and snippets, Start at boot off, and showed
   no password.
 - The media VM with NVIDIA's card at `01:00` and a 20 GiB library disk, the card
-  a stand-in in the host's config alone: VM 102 was made in 4 minutes as
+  a stand-in in the host's config alone: VM 102 was made in 3 minutes as
   media/docs/01-proxmox.md sizes it, with EFI and no keys enrolled, the card as
   `hostpci0` with PCI Express, the disk as `scsi1` out of backups with its own
-  I/O thread and Start at boot off until the card is proven. sshd answered 35
+  I/O thread and Start at boot off until the card is proven. sshd answered 30
   seconds after the script returned. Inside, `blacklist nouveau` was in the
   initramfs the VM booted, Secure Boot was off and the disk was a `/dev/sd`
   device. media's `scripts/storage.sh` partitioned it, mounted `media` at
   `DATA_ROOT` and `backup` at `BACKUP_DEST`'s parent, both ext4, and its check
-  passed. After a reboot, `fstab` mounted both again.
+  passed. After a reboot, `fstab` mounted both again. A first run, on a
+  machine busy with other work, failed there: the old boot's sshd answered
+  the wait, and the login after it met the shutdown. The test now waits for a
+  login to another boot ID.
 - Not run: on a Proxmox host (docs/gaps.md, item 56), or with a card passed
   through.
 
