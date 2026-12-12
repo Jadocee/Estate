@@ -775,7 +775,8 @@ logwatch's and MSMTP's.
   to a scan.
 - AIDE, rkhunter, chkrootkit and OSSEC. Each keeps its database or signatures
   on the host it guards, where root, the account it would catch, can rewrite
-  them. Every night's upgrades would also raise AIDE the next morning.
+  them. Every night's upgrades would also raise AIDE the next morning. dpkg's
+  own checksums, read each week, do AIDE's part for the programs (below).
 - ClamAV. Its daemon holds over a gigabyte of signatures in memory, and the
   files here are the household's own.
 - A GRUB password. The Pis have no GRUB, and a VM's console is reached through
@@ -924,6 +925,49 @@ can read them.
 - Give each resource its own timer. It is five times the units for one
   decision.
 - Alert at the first breach. A library scan would page the household.
+
+### Every file dpkg installed under /usr read each week (2026-12-12)
+
+`tools/host-health.sh` reads each package's files under `/usr` with
+`dpkg --verify`, against the checksums dpkg recorded as it installed them.
+Each run of `<host>-health.timer` reads packages in order for about 20
+seconds and keeps its place in `/var/lib/selfhost-health/packages`, so a
+sweep ends within a few hours of its start, and the next starts a week after.
+A file whose checksum differs fails the unit, which alerts as any breach does,
+naming the file, its package and the reinstall that puts it back. The package
+is read again at every run, so the breach stands until then. `make smoke`
+reads the last result without reading a package. The Proxmox host runs no
+health check, so its files go unread.
+
+**Why.**
+
+- Nothing checked that a host's programs were still the ones Debian shipped.
+  A program an intruder altered, or a library a failing card corrupted, ran
+  on unnoticed.
+- dpkg brings its checksums up to date at every upgrade, so the read needs no
+  database of its own and raises nothing after the nightly upgrades.
+- A few packages a run keep the health unit inside its two minutes, the Zero
+  included, and need no unit of their own on any host.
+- How To Secure A Linux Server asks for AIDE to this end (above).
+
+**Weighed and set aside:**
+
+- AIDE. Its database needs rebuilding after each night's upgrades, or it
+  raises them every morning.
+- Every package in one run, or a weekly unit of its own. The first could
+  outlast the health unit's two minutes on the Zero. The second is a unit on
+  six hosts for one read.
+- `/etc`, `/var` and `/boot`. A host's configuration and state live there and
+  change on purpose. Debian keeps `/usr` read-only.
+- Missing files. dpkg's path-exclude leaves files out by design, and a program
+  that lacks one fails where it is used.
+
+**Do not:**
+
+- Count on it against an intruder who holds root and knows of it. Root can
+  rewrite dpkg's checksums as well.
+- Raise `SWEEP_BUDGET` past a minute. The rest of the check and one large
+  package share the unit's two minutes.
 
 ### Each off-box copy read back twice a month (2026-11-06)
 

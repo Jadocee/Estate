@@ -375,6 +375,32 @@ archive that day: 94 of 94.
 - `tests/sandbox.sh check`: every host passed.
 - Not run: on the Pi, the standby or a VM.
 
+### Every package's files read each week (2026-12-12)
+
+`tests/host-health.sh` in a Debian 13 container with dpkg 1.22.22 and 79
+packages: 29 of 29.
+
+- The first run read every package once, finished the sweep and passed.
+  The next run read none.
+- A byte added to `/usr/bin/tac` went unseen until a sweep was due. The
+  sweep then failed the run, naming the file, coreutils and the reinstall.
+  `--check` failed it without reading a package, and each later run read
+  coreutils again and nothing else. A second file, in `less`, made the
+  message "2 files", each with its package.
+- With coreutils reinstalled and `less` removed, the next run passed, with
+  nothing held.
+- A changed configuration file, a changed file under `/etc` and a missing
+  file under `/usr` passed, while `dpkg --verify` named all three.
+- With each read slowed to half a second, the first run stopped at its 20
+  seconds, having read packages in order, and kept the next one's name. Later
+  runs went on from there and finished the sweep, each package read once.
+- In a box of the media VM, with every package `tools/host-packages.txt`
+  names, 254 packages and 564 MB under `/usr`: the first run read them all in
+  2 seconds and passed. After the packages and host steps, sudo-rs's
+  diversions and the su override among them, a sweep made due passed too.
+- Not run: on the Pi, the standby or a VM, where a card reads far slower than
+  the build machine's disk.
+
 ### age built from source (2026-12-07)
 
 `tests/age.sh` built age and age-keygen with `tools/go/Containerfile` at the
