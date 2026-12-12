@@ -14,9 +14,12 @@ The host is optional, and the Pi is whole without it. What the Pi leaves out
 until the host is there, and how to add it later, are in §13.
 
 Only the installer runs on the machine's own screen and keyboard. Everything
-after it is done in the web UI at `https://${PROXMOX_HOST}:8006`. The few steps
-that need a shell use the node's **Shell** (the node, then Shell), a terminal
-in the browser.
+after it is done over SSH from a machine in `${ADMIN_SUBNET}`, as `root`, the
+host's one account. The scripts of §6 and §10 travel that way from the checkout,
+and every other step is a command. The node's **Shell** in the web UI (the node,
+then Shell) is the same root terminal in the browser, for before SSH holds your
+key and should the key be lost. The web UI is needed for the first login and the
+second factor alone (§4 and §7), and shows what each command set.
 
 It is written against Proxmox VE 9.2, on Debian 13. Menu labels move between
 releases, so each step says what it must achieve.
@@ -54,9 +57,10 @@ Each step is a section below, and each ends in a state the next one needs.
    router's reservation (§5).
 6. From the checkout's `gateway/`, `ssh-copy-id root@${PROXMOX_HOST}`, then
    `ssh root@${PROXMOX_HOST} bash -s < scripts/proxmox-host.sh`. Upgrade and
-   reboot under **Updates** (§6).
+   reboot (§6).
 7. TOTP for `root@pam` (§7).
-8. The firewall, the web UI to `${ADMIN_SUBNET}` and the Pi alone (§8).
+8. The firewall, the same script given `--firewall`: the web UI and SSH to
+   `${ADMIN_SUBNET}` and the Pi alone (§8).
 9. Notifications, which step 6 has already set when given `ALERT_URL` (§9).
 10. The guests, each from its own docs/01-proxmox.md (§10). The media VM's
     card comes first, by `--gpu` (§6).
@@ -228,9 +232,9 @@ memory, some 1.6 GiB of 16, which §10 has already given to the guests. With
 After the reboot, the console shows the address to open,
 `https://192.168.0.10:8006/`. Nothing more is done at the machine.
 
-**Whether the firmware's settings took**, in the node's **Shell** once §4 is
-done. The card's settings matter only for the media VM, but they are cheapest
-to correct now, before any guest depends on the host:
+**Whether the firmware's settings took**, over SSH or in the node's **Shell**
+once §4 is done. The card's settings matter only for the media VM, but they are
+cheapest to correct now, before any guest depends on the host:
 
 ```bash
 ls /dev/kvm                             # present: SVM is on. Missing, every VM refuses to start
@@ -270,9 +274,10 @@ From a machine in `${ADMIN_SUBNET}`, open `https://${PROXMOX_HOST}:8006`.
 
 ## 5. The host's own settings
 
-On the node, under **System**:
+Over SSH, `ssh root@${PROXMOX_HOST}` with the installer's password until §6
+puts your key there. The node's **System** pages show the same settings.
 
-**Time.** Set the time zone to `${TZ}`. Chrony already keeps the clock.
+**Time.** `timedatectl set-timezone ${TZ}`. Chrony already keeps the clock.
 
 **DNS.**
 
@@ -282,6 +287,10 @@ On the node, under **System**:
 | DNS server 1 | `${PI_LAN_IP}`, or `${DNS_VIP}` with failover on |
 | DNS server 2 | `1.1.1.1` |
 | DNS server 3 | empty |
+
+```bash
+pvesh set /nodes/$(hostname)/dns --search home.arpa --dns1 ${PI_LAN_IP} --dns2 1.1.1.1
+```
 
 The second server breaks the rule docs/05-router.md §2 sets for the LAN. The
 difference is the reason:
@@ -300,18 +309,30 @@ difference is the reason:
 If the router ever denies outbound DNS to everything but the Pi
 (docs/05-router.md §2), the fallback goes with it, and nothing else changes.
 
-**Hosts.** The list holds `${PROXMOX_HOST} pve.home.arpa pve`. If it shows
-`127.0.1.1` instead, correct it: the web UI's services look up the node's name
-there.
+**Hosts.** `/etc/hosts` holds `${PROXMOX_HOST} pve.home.arpa pve`, and
+`getent ahostsv4 pve` prints `${PROXMOX_HOST}` first. If it prints `127.0.1.1`,
+correct the file: the web UI's services look up the node's name there, and
+`proxmox-host.sh --check` (§6) fails it.
 
-**Network.** Edit `vmbr0`:
+**Network.** `vmbr0`'s stanza in `/etc/network/interfaces` keeps the
+installer's address, gateway and port, and gains the last two lines, which the
+web UI's **VLAN aware** tick writes:
 
-- IPv4/CIDR `${PROXMOX_HOST}/24` and Gateway `${ROUTER_IP}`, as the installer
-  set them.
-- Bridge ports `nic0`.
-- **VLAN aware** ticked.
+```text
+auto vmbr0
+iface vmbr0 inet static
+	address 192.168.0.10/24
+	gateway 192.168.0.1
+	bridge-ports nic0
+	bridge-stp off
+	bridge-fd 0
+	bridge-vlan-aware yes
+	bridge-vids 2-4094
+```
 
-Then click **Apply Configuration**.
+`ifreload -a` applies it, as **Apply Configuration** does, and the host keeps
+its address throughout. Keep the host's own screen within reach all the same:
+a mistake in the file can take the address away, and with it the session.
 
 The VLAN-aware bridge carries VLAN `${DMZ_VLAN_ID}` to the DMZ's VMs. Each of
 them takes VLAN Tag `${DMZ_VLAN_ID}` on its network device (docs/05-router.md
@@ -332,7 +353,7 @@ without passing the Pi.
 
 **The reservation.** Now reserve `${PROXMOX_HOST}` on the router, to the MAC
 the router shows for that address. That is `vmbr0`'s MAC:
-`ip -br link show vmbr0` in the Shell prints it.
+`ip -br link show vmbr0` prints it.
 
 ## 6. Packages and SSH
 
@@ -365,9 +386,9 @@ compares alone, exiting 1 on any difference. It:
    host ([../../docs/decisions.md](../../docs/decisions.md#openssh-from-debians-backports-pinned-to-it-alone-2026-12-07)).
 3. Installs unattended-upgrades for Debian's security suite, its point
    releases and the backports' OpenSSH. Proxmox's repository is not among
-   them. An upgrade of `pve-manager`, QEMU or the kernel stays **Updates >
-   Upgrade**, done by hand when the guests can stop. So does every reboot,
-   which stops all of them.
+   them. An upgrade of `pve-manager`, QEMU or the kernel stays the upgrade
+   below, done by hand when the guests can stop. So does every reboot, which
+   stops all of them.
 4. Has the daily update job tell of pending updates, as §9 sets out, and
    with `ALERT_URL` sends every notification there.
 5. Makes the post-quantum host key and writes the estate's SSH policy
@@ -391,6 +412,8 @@ compares alone, exiting 1 on any difference. It:
    card. It refuses, with nothing changed, while the IOMMU is off or another
    device shares the card's IOMMU group. A run without `--gpu` leaves a card
    handed over before as it is (media/docs/01-proxmox.md §3).
+8. With `--firewall`, turns the host's firewall on (§8). A run without it
+   leaves the firewall as it is.
 
 It ends by printing the host keys as a `known_hosts` file takes them. Log in
 afresh from another terminal before closing this one, as a reload spares the
@@ -403,11 +426,16 @@ installed but not yet booted. With a card handed over, it fails one whose
 functions are not yet `vfio-pci`'s, or a kernel started without the options
 `--gpu` wrote: reboot the host after `--gpu`, then check.
 
-Then, under **Updates**:
+Then upgrade, as **Updates > Upgrade** would. `-t` gives the upgrade a
+terminal, for a question about a changed configuration file:
 
-1. **Refresh**.
-2. **Upgrade**, which runs the upgrade in a console window.
-3. If the upgrade installed a new kernel, **Reboot** the node (top right).
+```bash
+ssh -t root@${PROXMOX_HOST} 'apt-get update && apt-get dist-upgrade'
+```
+
+`dist-upgrade`, never `upgrade`, which holds back a package a new release of
+Proxmox depends on. If it installed a new kernel, `--check` notes it: reboot,
+`ssh root@${PROXMOX_HOST} reboot`.
 
 **Optional: cache downloads through the Pi.** Set **Datacenter > Options >
 HTTP proxy** to `http://${PI_LAN_IP}:3128`. The host's downloads then go
@@ -430,14 +458,21 @@ and store them with the password.
 
 **Optional: an account of your own for day-to-day work.**
 
-1. **Datacenter > Permissions > Users > Add**, realm *Proxmox VE
-   authentication server*.
-2. **Permissions > Add > User Permission**: path `/`, role `Administrator`.
-3. Give it a TOTP of its own.
+1. Make it, in realm *Proxmox VE authentication server*, with the role
+   `Administrator` on `/`. `pveum passwd` asks for the password, so the
+   session needs `ssh -t`:
+
+   ```bash
+   pveum user add <you>@pve
+   pveum passwd <you>@pve
+   pveum acl modify / --users <you>@pve --roles Administrator
+   ```
+
+2. Give it a TOTP of its own, as above.
 
 `root@pam` then stays for the console and for recovery.
 
-## 8. The firewall: the web UI for the admin range and the Pi only
+## 8. The firewall: the web UI and SSH for the admin range and the Pi only
 
 The gateway's `chain-admin` restricts the route `pve.${DOMAIN}`. A LAN device
 connecting to `${PROXMOX_HOST}:8006` directly, though, is switched traffic the
@@ -448,37 +483,48 @@ its `management` set. It also adds the whole local network to that set,
 unless an alias named `local_network` says otherwise. So:
 
 1. **Prepare.** Work from a machine in `${ADMIN_SUBNET}`. Keep the host's own
-   screen and keyboard within reach until step 5 passes.
-2. **Narrow the local network.** **Datacenter > Firewall > Alias > Add**: Name
-   `local_network`, IP/CIDR `${PROXMOX_HOST}/32`. This replaces the LAN-wide
-   value Proxmox computes, as its documentation recommends for a single host
-   on a public network, which is what a LAN shared with the household's
-   devices is to this host.
-3. **Create the management set.** **Datacenter > Firewall > IPSet > Create**:
-   Name `management`. Select it and **Add** two entries:
-   - `${ADMIN_SUBNET}`.
-   - `${PI_LAN_IP}`, as which Traefik, Uptime Kuma and the admin dashboard's
-     status arrive, and with them every request through `pve.${DOMAIN}`. A
-     WireGuard peer is dropped on the Pi before it reaches the host
+   screen and keyboard within reach until step 3 passes.
+2. **Turn it on**, from the checkout's `gateway/`:
+
+   ```bash
+   ssh root@${PROXMOX_HOST} bash -s -- --firewall ${ADMIN_SUBNET},${PI_LAN_IP} < scripts/proxmox-host.sh
+   ```
+
+   It writes `/etc/pve/firewall/cluster.fw`, keeping whatever else the file
+   holds, and `pve-firewall` applies it within 10 seconds:
+   - **The alias** `local_network` is `${PROXMOX_HOST}/32`, the host alone.
+     This replaces the LAN-wide value Proxmox computes, as its documentation
+     recommends for a single host on a public network, which is what a LAN
+     shared with the household's devices is to this host.
+   - **The set** `management` holds the two entries. `${PI_LAN_IP}` is the
+     address as which Traefik, Uptime Kuma and the admin dashboard's status
+     arrive, and with them every request through `pve.${DOMAIN}`. A WireGuard
+     peer is dropped on the Pi before it reaches the host
      (docs/02-networking.md).
-4. **Turn the firewall on.** **Datacenter > Firewall > Options**: Firewall
-   **Yes**.
-   - The input policy stays DROP.
-   - The node's own Firewall option is already Yes.
-   - The VMs are unaffected: each VM's firewall is a separate switch, off until
-     its guest asks for one. Each VM asks once it runs: its
-     `make proxmox-firewall` prints the file (docs/01-proxmox.md §6 in media/,
-     apps/ and personal/, §5 in renovate/).
-5. **Prove it:**
-   - in the Shell, `pve-firewall localnet` reports `local_network` as user
+   - **The firewall** is on. The input policy stays DROP, and the node's own
+     Firewall option is already Yes. The VMs are unaffected: each VM's
+     firewall is a separate switch, off until its guest asks for one. Each VM
+     asks once it runs: its `make proxmox-firewall` prints the file
+     (docs/01-proxmox.md §6 in media/, apps/ and personal/, §5 in renovate/).
+
+   It refuses, with nothing changed, an entry that holds the host's own
+   address, which makes it the LAN, and a session that comes from an address
+   neither entry holds, as the firewall would refuse your next login. A later
+   run without `--firewall` leaves the firewall as it is. `--check` notes a
+   firewall that is off and fails one on whose alias is missing or wider than
+   the host, and `--check --firewall` compares it to the entries.
+   **Datacenter > Firewall** shows the alias, the set and the option.
+3. **Prove it:**
+   - over SSH, `pve-firewall localnet` reports `local_network` as user
      defined.
    - the UI keeps working from the admin machine, and so does
      `https://pve.${DOMAIN}`.
+   - a new SSH login from the admin machine succeeds.
    - Uptime Kuma's *Proxmox VE* monitor stays up.
    - from a phone on the household Wi-Fi, outside `${ADMIN_SUBNET}`,
      `https://${PROXMOX_HOST}:8006` no longer loads.
 
-If the UI stops answering you, recover at the host's own console:
+If the UI or SSH stops answering you, recover at the host's own console:
 `pve-firewall stop`, correct the alias or the set, then `pve-firewall start`.
 Once the media VM holds the GTX 1070 Ti, that screen is dark from the moment the
 kernel starts (§2). A mistake made then, at a re-check after an upgrade (§11)
@@ -509,7 +555,8 @@ then sends a test notification. A run without the URL keeps a target written
 before, and a run with a new one replaces the secret.
 
 **Datacenter > Notifications** shows both. Change them through the script, as
-its next run given the URL puts back what it writes.
+its next run given the URL puts back what it writes. To send a test again:
+`pvesh create /cluster/notifications/targets/selfhost-alert/test`.
 
 ## 10. Then the guests
 
@@ -660,7 +707,7 @@ host as it takes the card hangs it at every boot.
 look into from its Console, and prints how to remove it. A first boot that
 cannot start the guest agent, most often one that never reached Debian's
 mirror, powers itself off: check the gateway, the resolver and VLAN 1 from its
-address, then start it from the web UI and read
+address, then start it, `qm start <vmid>`, and read
 `/var/log/cloud-init-output.log` at its Console. Then remove it and run the
 script again:
 
@@ -677,7 +724,7 @@ docs/05-router.md §4, step 6, says. Nothing here makes them.
 
 ## 11. Verify
 
-In the Shell:
+`proxmox-host.sh --check` (§6) checks most of what follows. Over SSH:
 
 ```bash
 hostname -f                          # pve.home.arpa
@@ -702,7 +749,7 @@ From the admin machine:
 - `https://pve.${DOMAIN}` reaches it too, after Authentik.
 
 On the gateway, Uptime Kuma's *Proxmox VE* monitor is up. With `ALERT_URL`
-given, **Datacenter > Notifications > selfhost-alert > Test** arrives there.
+given, the test of §9 arrives there.
 
 Re-check §5 and §8 after a reinstall or a major upgrade:
 
@@ -710,7 +757,8 @@ Re-check §5 and §8 after a reinstall or a major upgrade:
   included.
 - the resolvers.
 - the `local_network` alias, which is the part that silently readmits the
-  whole LAN if it goes missing.
+  whole LAN if it goes missing. `--check` fails it missing or wider than the
+  host.
 
 ## 12. Whole-VM backups
 
@@ -722,24 +770,43 @@ VM's system disk makes that a restore instead.
 
 **The storage has to be off the SSD.** `local` is on the disk these would
 protect, and the HDD is passed whole to the media VM, so the host cannot
-write to it. Use a NAS share or a USB disk of the host's own:
+write to it. Use a NAS share or a USB disk of the host's own, over SSH:
 
-- **A NAS:** **Datacenter > Storage > Add > NFS** (or **SMB/CIFS**), ID
-  `vmbackup`, Content `Backup` and the share the NAS exports to
-  `${PROXMOX_HOST}` alone.
-- **A USB disk:** formatted `ext4` with the label `vmbackup`, and mounted at
-  `/mnt/vmbackup` with `nofail` by a systemd mount unit or an `/etc/fstab` line.
-  Then **Datacenter > Storage > Add > Directory**: ID `vmbackup`, Directory
-  `/mnt/vmbackup`, Content `Backup` and **Is Mountpoint** ticked, so a missing
-  disk fails the job rather than filling the SSD.
+- **A NAS** share over NFS, exported to `${PROXMOX_HOST}` alone:
 
-**The job.** **Datacenter > Backup > Add**:
+  ```bash
+  pvesm add nfs vmbackup --server <nas> --export <the share's path> --content backup
+  ```
 
-| Field | Value |
+  An SMB/CIFS share takes a password, which belongs on no command line: add
+  it under **Datacenter > Storage > Add > SMB/CIFS**, ID `vmbackup`, Content
+  `Backup`.
+- **A USB disk**, formatted `ext4` with the label `vmbackup` and mounted at
+  `/mnt/vmbackup` with `nofail`, so that the host boots without it.
+  `--is_mountpoint yes` then fails the job while the disk is missing, rather
+  than filling the SSD:
+
+  ```bash
+  mkdir -p /mnt/vmbackup
+  echo 'LABEL=vmbackup /mnt/vmbackup ext4 defaults,nofail 0 2' >> /etc/fstab
+  systemctl daemon-reload && mount /mnt/vmbackup
+  pvesm add dir vmbackup --path /mnt/vmbackup --content backup --is_mountpoint yes
+  ```
+
+**The job**, given the VMs' IDs, which `qm list` prints. **Datacenter >
+Backup** shows it:
+
+```bash
+pvesh create /cluster/backup --id selfhost-weekly --storage vmbackup --schedule 'sat 23:30' \
+  --vmid <the IDs, separated by commas> --mode snapshot --compress zstd \
+  --prune-backups keep-last=2,keep-weekly=4,keep-monthly=3 --notification-mode notification-system
+```
+
+| Setting | Value |
 |---|---|
 | Storage | `vmbackup` |
 | Schedule | `sat 23:30`, clear of every VM's nightly backup and push (02:00 to 04:35) |
-| Selection mode | Include selected VMs: the media and apps VMs, and the DMZ's. The personal VM too, but only to the USB disk, never a NAS share |
+| VMs | the media and apps VMs, and the DMZ's. The personal VM too, but only to the USB disk, never a NAS share |
 | Mode | Snapshot: the VM keeps running, and QEMU copies its disk as it stood |
 | Compression | ZSTD |
 | Retention | Keep Last 2, Keep Weekly 4, Keep Monthly 3 |
@@ -756,10 +823,16 @@ stays out too: it holds nothing to keep (renovate/docs/01-proxmox.md §3).
 A disk marked `backup=0` is left out of the dump: the media VM's library HDD is
 (media/docs/01-proxmox.md §2), and so must be any other passed-through disk.
 `qm config <vmid> | grep -E '^(scsi|sata|virtio)'` shows each disk and its
-flags. **Run now** once, and check that each VM's dump is there and its size is
-the system disk's, not the library's: the job's log names `exclude disk 'scsi1'`
-for the media VM. Snapshot mode is QEMU's own copy of a running VM, which
-neither the passed-through card nor that disk stops.
+flags. Run the job's dumps once now, by hand:
+
+```bash
+vzdump <the IDs, separated by spaces> --storage vmbackup --mode snapshot --compress zstd
+```
+
+Then check that each VM's dump is there and its size is the system disk's, not
+the library's: the log names `exclude disk 'scsi1'` for the media VM. Snapshot
+mode is QEMU's own copy of a running VM, which neither the passed-through card
+nor that disk stops.
 
 **Restore one each quarter, to a scratch ID.** A dump that has never been
 restored is not yet a backup. The copy must never meet the LAN: it carries
@@ -794,7 +867,7 @@ VM's `docs/records.md`: that is the number a lost SSD will cost.
 1. Install the host again, §2 to §9, the firewall's `local_network` alias and
    `management` set among them.
 2. Add the `vmbackup` storage again, as above: the same NAS share, or the
-   same USB disk, with **Is Mountpoint**.
+   same USB disk, with `--is_mountpoint yes`.
 3. Before the media VM, hand the card to `vfio-pci` again:
    `proxmox-host.sh --gpu 01:00` (§6), a reboot, then `--check`. Its dump
    keeps `hostpci0`, which would fail on a host that does not yet give the

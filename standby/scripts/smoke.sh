@@ -114,7 +114,15 @@ for name in "${CONTAINERS[@]}"; do
   case "${health}" in
     healthy)   pass "${name} is running and healthy" ;;
     unhealthy) bad "${name} is running but unhealthy: sudo podman inspect ${name} shows the failing check" ;;
-    starting)  skip "${name}'s health: its first healthcheck has not finished. Re-run in a minute" ;;
+    starting)
+      # A startup check holds a container at starting until it first passes,
+      # so one that never passes reads starting, never unhealthy.
+      started="$("${podq[@]}" inspect -f '{{.State.StartedAt.Unix}}' "${name}" 2>/dev/null)"
+      if [[ "${started}" =~ ^[0-9]+$ ]] && (( $(date +%s) - started > 900 )); then
+        bad "${name} has read starting for $(( ($(date +%s) - started) / 60 )) min, so its health check has never passed: sudo podman inspect ${name}"
+      else
+        skip "${name}'s health: its startup check has not passed yet. Re-run in a minute"
+      fi ;;
     *)         skip "${name}'s health: it has no healthcheck, so running is all that can be said" ;;
   esac
   before="${seen_count["${name}|${unit}"]:-}"

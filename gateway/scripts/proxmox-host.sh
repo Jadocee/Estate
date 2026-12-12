@@ -42,16 +42,24 @@
 #   nothing changed, while the IOMMU is off or another device shares the
 #   card's IOMMU group. A run without it leaves a card handed over before as
 #   it is (media/docs/01-proxmox.md section 3).
-# --check also notes, without failing, the upgrades waiting and a kernel
-# installed that has not booted, and checks a card handed over, if any.
+# - With --firewall <address or CIDR>[,...], the host's firewall on, its web
+#   UI, SSH and consoles answering those alone: the local_network alias the
+#   host's own address, so that the LAN is no management network, and the
+#   management set the entries given. Refused, with nothing changed, for an
+#   entry that holds the host's own address, and over SSH from an address
+#   none of them holds. A run without it leaves the firewall as it is.
+# --check also notes, without failing, the upgrades waiting, a kernel
+# installed that has not booted and a firewall that is off. It checks a card
+# handed over and a firewall that is on, if any, and the node's own address.
 set -euo pipefail
 
-usage() { echo "usage: proxmox-host.sh [--check] [--gpu <address>]" >&2; exit 2; }
-mode=apply gpu=""
+usage() { echo "usage: proxmox-host.sh [--check] [--gpu <address>] [--firewall <address or CIDR>[,...]]" >&2; exit 2; }
+mode=apply gpu="" firewall=""
 while (( $# )); do
   case "$1" in
     --check) mode=check; shift ;;
     --gpu) [[ $# -ge 2 && -n "$2" ]] || usage; gpu="$2"; shift 2 ;;
+    --firewall) [[ $# -ge 2 && -n "$2" ]] || usage; firewall="$2"; shift 2 ;;
     *) usage ;;
   esac
 done
@@ -104,6 +112,7 @@ failed=0
 ok() { printf 'OK    %s\n' "$*"; }
 bad() { printf 'FAIL  %s\n' "$*"; failed=1; }
 note() { printf 'NOTE  %s\n' "$*"; }
+refuse() { printf '%s\n' "$@" "Nothing was changed." >&2; exit 1; }
 
 debian_keyring() {
   local k=/usr/share/keyrings/debian-archive-keyring
@@ -457,6 +466,128 @@ kernel_waiting() {
   return 0
 }
 
+# --- the host's firewall ------------------------------------------------------
+CLUSTER_FW=/etc/pve/firewall/cluster.fw
+
+ip4_ok() {
+  [[ "$1" =~ ^([0-9]{1,3})\.([0-9]{1,3})\.([0-9]{1,3})\.([0-9]{1,3})(/([0-9]{1,2}))?$ ]] || return 1
+  (( 10#${BASH_REMATCH[1]} < 256 && 10#${BASH_REMATCH[2]} < 256 && 10#${BASH_REMATCH[3]} < 256 &&
+     10#${BASH_REMATCH[4]} < 256 && 10#${BASH_REMATCH[6]:-32} <= 32 ))
+}
+ip4_int() { local a b c d; IFS=. read -r a b c d <<<"${1%/*}"; echo $(( (10#$a << 24) | (10#$b << 16) | (10#$c << 8) | 10#$d )); }
+# Whether the address $1 is inside $2, an address or a CIDR.
+ip4_in() {
+  local bits=32 mask
+  [[ "$2" == */* ]] && bits=$((10#${2#*/}))
+  mask=$(( bits == 0 ? 0 : (0xFFFFFFFF << (32 - bits)) & 0xFFFFFFFF ))
+  (( ($(ip4_int "$1") & mask) == ($(ip4_int "$2") & mask) ))
+}
+
+# The node's address as Proxmox finds its own: its name, looked up.
+node_ip() { getent ahostsv4 "$(hostname)" 2>/dev/null | awk 'NR == 1 {print $1}'; }
+
+manage=()
+host_ip=""
+fw_plan() {
+  local e client
+  IFS=, read -ra manage <<<"${firewall}"
+  (( ${#manage[@]} > 0 )) || usage
+  for e in "${manage[@]}"; do
+    ip4_ok "${e}" || refuse "'${e}' is no IPv4 address or CIDR. --firewall takes them separated by commas."
+    ip4_in "${host_ip}" "${e}" &&
+      refuse "${e} holds the host's own address, ${host_ip}, so it is the LAN, which the management set keeps out."
+  done
+  client="${SSH_CONNECTION:-}"
+  client="${client%% *}"
+  if [[ "${mode}" == apply && -n "${client}" ]]; then
+    for e in "${manage[@]}"; do ip4_ok "${client}" && ip4_in "${client}" "${e}" && return 0; done
+    refuse "This session comes from ${client}, which ${firewall} does not hold, so the firewall would refuse your" \
+      "next login. Run it from a machine in ADMIN_SUBNET."
+  fi
+  return 0
+}
+
+# What cluster.fw says of the three things --firewall sets, a line each,
+# sorted: whether the firewall is on, the local_network alias and each entry
+# of the management set.
+fw_state() {
+  { cat "${CLUSTER_FW}" 2>/dev/null || true; } | awk '
+    /^\[/ {
+      k = tolower($0)
+      sec = k ~ /^\[options\][ \t]*$/ ? "o" : k ~ /^\[aliases\][ \t]*$/ ? "a" : k ~ /^\[ipset[ \t]+management\]/ ? "m" : ""
+      next
+    }
+    /^[ \t]*(#|$)/ { next }
+    sec == "o" && $1 == "enable:" { on = $2 }
+    sec == "a" && tolower($1) == "local_network" { print "local_network " $2 }
+    sec == "m" { print "management " $1 }
+    END { print "enable " (on == "1" ? 1 : 0) }' | LC_ALL=C sort
+}
+
+fw_wanted() { { echo "enable 1"; echo "local_network ${host_ip}/32"; printf 'management %s\n' "${manage[@]}"; } | LC_ALL=C sort; }
+
+# cluster.fw with the three as --firewall sets them, first and as Proxmox
+# writes them, and every other section and line as it was.
+fw_text() {
+  { cat "${CLUSTER_FW}" 2>/dev/null || true; } | awk -v ip="${host_ip}/32" -v set="$(IFS=,; echo "${manage[*]}")" '
+    /^\[/ {
+      k = tolower($0)
+      sec = k ~ /^\[options\][ \t]*$/ ? "o" : k ~ /^\[aliases\][ \t]*$/ ? "a" : k ~ /^\[ipset[ \t]+management\]/ ? "m" : "x"
+      if (sec == "x") rest[++nr] = $0
+      next
+    }
+    sec == "o" { if ($0 !~ /^[ \t]*$/ && $1 != "enable:") opt[++no] = $0; next }
+    sec == "a" { if ($0 !~ /^[ \t]*$/ && tolower($1) != "local_network") al[++na] = $0; next }
+    sec == "m" { next }
+    { rest[++nr] = $0 }
+    END {
+      print "[OPTIONS]\n\nenable: 1"
+      for (i = 1; i <= no; i++) print opt[i]
+      print "\n[ALIASES]\n"
+      for (i = 1; i <= na; i++) print al[i]
+      print "local_network " ip " # the host alone, not the LAN (gateway/docs/08-proxmox.md)"
+      print "\n[IPSET management] # written by gateway/scripts/proxmox-host.sh --firewall\n"
+      n = split(set, e, ",")
+      for (i = 1; i <= n; i++) print e[i]
+      s = 1
+      while (s <= nr && rest[s] ~ /^[ \t]*$/) s++
+      while (nr >= s && rest[nr] ~ /^[ \t]*$/) nr--
+      if (s <= nr) print ""
+      for (i = s; i <= nr; i++) print rest[i]
+    }'
+}
+
+fw_check() {
+  local state alias set wrong=0
+  state="$(fw_state)"
+  if [[ -n "${firewall}" ]]; then
+    if [[ "${state}" == "$(fw_wanted)" ]]; then ok "the firewall is on, the web UI and SSH answering ${firewall} alone"
+    else bad "${CLUSTER_FW} is not as --firewall ${firewall} writes it: run this script with it"; fi
+  elif ! grep -qx 'enable 1' <<<"${state}"; then
+    note "the firewall is off, so the web UI and SSH answer the whole LAN: --firewall <ADMIN_SUBNET>,<PI_LAN_IP> turns it on (docs/08-proxmox.md §8)"
+    return 0
+  else
+    alias="$(sed -n 's/^local_network //p' <<<"${state}")"
+    set="$(sed -n 's/^management //p' <<<"${state}" | paste -sd, -)"
+    if [[ -z "${alias}" ]]; then
+      bad "the firewall is on without the local_network alias, so Proxmox makes the whole LAN a management network: run this script with --firewall"
+      wrong=1
+    elif [[ "${alias%/32}" != "${host_ip}" ]]; then
+      bad "local_network is ${alias}, not this host alone (${host_ip}/32), so the web UI and SSH answer all of it"
+      wrong=1
+    fi
+    if [[ -z "${set}" ]]; then
+      bad "the firewall is on with an empty management set, so the host's own console alone reaches the web UI or SSH"
+      wrong=1
+    fi
+    (( wrong )) || ok "the firewall is on, local_network this host alone and the management set ${set}"
+  fi
+  if command -v pve-firewall >/dev/null && ! pve-firewall status 2>/dev/null | grep -q 'enabled/running'; then
+    bad "pve-firewall status does not say enabled/running, so ${CLUSTER_FW} is not in force"
+  fi
+  return 0
+}
+
 # --- the card for the media VM -------------------------------------------------
 SYS=/sys
 PROC=/proc
@@ -469,12 +600,11 @@ BOOT_UUIDS=/etc/kernel/proxmox-boot-uuids
 dev_path() { echo "${SYS}/bus/pci/devices/$1"; }
 hex_of() { local v; v="$(cat "$1" 2>/dev/null)"; echo "${v#0x}"; }
 driver_of() { local l; l="$(readlink "$(dev_path "$1")/driver" 2>/dev/null)" || { echo none; return 0; }; echo "${l##*/}"; }
-gpu_refuse() { printf '%s\n' "$@" "Nothing was changed." >&2; exit 1; }
 
 slot=""
 if [[ -n "${gpu}" ]]; then
   [[ "${gpu,,}" =~ ^(([0-9a-f]{4}):)?([0-9a-f]{2}):([0-9a-f]{2})(\.[0-7])?$ ]] ||
-    gpu_refuse "'${gpu}' is no PCI address. lspci prints the card's as 01:00.0, and --gpu takes 01:00 for all of its functions."
+    refuse "'${gpu}' is no PCI address. lspci prints the card's as 01:00.0, and --gpu takes 01:00 for all of its functions."
   slot="${BASH_REMATCH[2]:-0000}:${BASH_REMATCH[3]}:${BASH_REMATCH[4]}"
 fi
 
@@ -486,17 +616,17 @@ fi
 gpu_plan() {
   local dev fn member mfn id
   [[ -e "$(dev_path "${slot}.0")" ]] ||
-    gpu_refuse "No PCI device is at ${slot}.0 here: lspci -nn | grep -iE 'vga|3d|display' names the card's address."
+    refuse "No PCI device is at ${slot}.0 here: lspci -nn | grep -iE 'vga|3d|display' names the card's address."
   [[ "$(hex_of "$(dev_path "${slot}.0")/class")" == 03* ]] ||
-    gpu_refuse "${slot}.0 is no display controller: lspci -nn | grep -iE 'vga|3d|display' names the card's address."
+    refuse "${slot}.0 is no display controller: lspci -nn | grep -iE 'vga|3d|display' names the card's address."
   case "$(hex_of "$(dev_path "${slot}.0")/vendor")" in
     10de) card=NVIDIA host_drivers=(nouveau nvidia nvidiafb) ;;
     8086) card=Intel host_drivers=(i915 xe) ;;
     1002) card=AMD host_drivers=(amdgpu radeon) ;;
-    *) gpu_refuse "${slot}.0 is a card of a vendor this script does not know: NVIDIA, Intel and AMD alone." ;;
+    *) refuse "${slot}.0 is a card of a vendor this script does not know: NVIDIA, Intel and AMD alone." ;;
   esac
   [[ -n "$(ls -A "${SYS}/kernel/iommu_groups" 2>/dev/null)" ]] ||
-    gpu_refuse "The IOMMU is off, so no device can pass to a VM. In the firmware's setup, turn on SVM and IOMMU (AMD)" \
+    refuse "The IOMMU is off, so no device can pass to a VM. In the firmware's setup, turn on SVM and IOMMU (AMD)" \
       "or VT-d (Intel), then run this again (media/docs/01-proxmox.md section 3)."
   functions=() ids=() audio=0
   for dev in "$(dev_path "${slot}")".[0-7]; do
@@ -511,7 +641,7 @@ gpu_plan() {
       [[ -e "${member}" ]] || continue
       mfn="${member##*/}"
       [[ "${mfn}" == "${slot}".? || "$(hex_of "${member}/class")" == 0604* ]] && continue
-      gpu_refuse "${mfn} shares the IOMMU group of ${fn}, and Proxmox passes a group whole: move the card to another slot," \
+      refuse "${mfn} shares the IOMMU group of ${fn}, and Proxmox passes a group whole: move the card to another slot," \
         "the top x16 one wired to the CPU, where it normally has a group of its own (media/docs/01-proxmox.md section 3)."
     done
   done
@@ -599,6 +729,13 @@ gpu_check() {
 }
 
 [[ -z "${slot}" ]] || gpu_plan
+host_ip="$(node_ip)"
+node_named() { [[ -n "${host_ip}" && "${host_ip}" != 127.* ]]; }
+node_why="this node's name, $(hostname), is ${host_ip:-nowhere} in /etc/hosts, where Proxmox looks its own address up: make it the host's address (docs/08-proxmox.md §5)"
+if [[ -n "${firewall}" ]]; then
+  node_named || refuse "${node_why^}."
+  fw_plan
+fi
 
 if [[ "${mode}" == check ]]; then
   left="$(enterprise_on | sort -u | tr '\n' ' ')"
@@ -665,12 +802,18 @@ if [[ "${mode}" == check ]]; then
   else
     note "no target sends Proxmox's notifications to ALERT_URL, so they reach root's mail alone (docs/08-proxmox.md §9)"
   fi
+  if node_named; then
+    ok "this node's name, $(hostname), is ${host_ip}, the address Proxmox serves on"
+    fw_check
+  else
+    bad "${node_why}"
+  fi
   gpu_check
   mapfile -t pending < <(waiting)
   if (( ${#pending[@]} > 0 )); then
     more=""
     (( ${#pending[@]} > 8 )) && more=" and more"
-    note "${#pending[@]} upgrades wait for Updates > Upgrade: $(printf '%s\n' "${pending[@]:0:8}" | paste -sd ',' | sed 's/,/, /g')${more}"
+    note "${#pending[@]} upgrades wait for apt-get dist-upgrade (docs/08-proxmox.md §6): $(printf '%s\n' "${pending[@]:0:8}" | paste -sd ',' | sed 's/,/, /g')${more}"
   fi
   k="$(kernel_waiting)"
   [[ -z "${k}" ]] || note "kernel ${k} is installed and $(uname -r) runs: reboot the node when the guests can stop"
@@ -740,6 +883,13 @@ if [[ -n "${alert_base}" ]]; then
   fi
 elif ! alert_on; then
   echo "ALERT_URL was not given, so Proxmox's notifications reach root's mail alone (docs/08-proxmox.md §9)."
+fi
+if [[ -n "${firewall}" && "$(fw_state)" != "$(fw_wanted)" ]]; then
+  mkdir -p "${CLUSTER_FW%/*}"
+  put_pve "${CLUSTER_FW}" "$(fw_text)"
+  echo "The firewall is on, and within 10 seconds the web UI, SSH and the consoles answer ${firewall} alone."
+  echo "Prove it from a machine outside them (docs/08-proxmox.md §8)."
+  changed=1
 fi
 
 apt-get update -qq || { echo "apt-get update failed: the sources above are as written, and nothing was installed." >&2; exit 1; }

@@ -484,6 +484,20 @@ a stand-in that listed no volumes, on a host routed by `eth0` on a /24.
 - Not run: on a Pi, where `timedatectl` gives the zone, or through `make setup`
   to its end.
 
+### Every host's health checks at two minutes, and the Pi's radios (2026-12-12)
+
+- `tools/estate.py check` read 60 health checks across the six directories,
+  each with a startup check every 5 seconds and run every 120 seconds. A
+  `start_interval` of 30 seconds and an interval of 60 seconds, each planted in
+  the standby's Unbound, were failed by name.
+- `tools/quadlet.py units` rendered the media VM's `vpn` profile from
+  `tests/fixtures/media.env`. Each of its six containers carried
+  `HealthInterval=2m0s` and a startup check every 5 seconds, gluetun's among
+  them, and gluetun's unit still waits for it to read healthy.
+- Not run: the VMs' and the standby's stacks under the new units, for which the
+  gateway's timings below stand, and the radios' overlays on a Pi 4, as the
+  sandbox's box has no `config.txt`.
+
 ### Health checks at two minutes (2026-12-09)
 
 The gateway's stack in an isolated sandbox box with 4 vCPUs on Podman 5.4.2,
@@ -769,12 +783,12 @@ schedule pausing it early on Sundays.
 - Not run: against a Samsung television, on the Pi or with the lists from their
   own hosts.
 
-### The Proxmox host's script (2026-12-11)
+### The Proxmox host's script (2026-12-12)
 
 `tests/proxmox-host.sh` ran `scripts/proxmox-host.sh` in a Debian 13 container
 dressed as a fresh Proxmox VE 9 host, its enterprise repositories on, trixie's
-OpenSSH running and root's `authorized_keys` a link into `/etc/pve`: 110 of
-110.
+OpenSSH running, root's `authorized_keys` a link into `/etc/pve` and the node's
+name its address in `/etc/hosts`: 141 of 141.
 
 - With no key for root it exited 1, naming `ssh-copy-id`, and wrote no policy.
   It had turned the enterprise repositories off, in deb822 files and a `.list`,
@@ -801,6 +815,17 @@ OpenSSH running and root's `authorized_keys` a link into `/etc/pve`: 110 of
   second run changed nothing, a run without the URL kept the target, and
   `--check` found it. Given another URL, `--check` failed and a run replaced
   the secret alone.
+- Over SSH, as the guide sends it, `ssh root@ bash -s -- --check` with the
+  script on stdin passed, read the node's address, and with `ALERT_URL` ahead
+  of the script on the same stdin compared the target to it.
+- `--firewall` over SSH from 127.0.0.1, which the entries did not hold, was
+  refused with nothing written, as were an entry holding the host's address
+  and one that is no IPv4 address. From an address in `ADMIN_SUBNET` it turned
+  the firewall on, made `local_network` the host's `/32` and the set the two
+  entries, and kept the operator's option, alias, rule and group. A second
+  run, one at the console and one over the file as Proxmox sorts it changed
+  nothing. `--check` failed the alias gone, the alias the LAN and
+  `pve-firewall` not enforcing the file, and a run put the alias back.
 - `--gpu` against a sysfs of stand-in devices: the GTX 1070 Ti's two
   functions as the boot display, a SATA controller and a USB controller.
   Refused with nothing changed: an address `lspci` never prints, the SATA
@@ -821,8 +846,9 @@ OpenSSH running and root's `authorized_keys` a link into `/etc/pve`: 110 of
   container check stood aside: it wrote `/etc/sysctl.d/60-selfhost-hardening.conf`
   equal to `tools/kernel-hardening.conf`, `systemd-sysctl` applied it and
   `--check`'s lines passed, noting the settings the machine's kernel lacked.
-- Not run: on a Proxmox host. `pveversion` was a stand-in, `/etc/pve` an
-  ordinary directory and `pvesh` absent, so no test notification was sent.
+- Not run: on a Proxmox host. `pveversion` and `pve-firewall` were stand-ins,
+  `/etc/pve` an ordinary directory and `pvesh` absent, so no test notification
+  was sent and Proxmox never parsed the `cluster.fw` written.
   No card was bound to `vfio-pci` by a real boot.
   The files follow Proxmox's own writer (proxmox-section-config), which
   writes each property as a tab, its name and its value, in order of name.

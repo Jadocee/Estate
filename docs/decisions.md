@@ -83,19 +83,73 @@ otherwise ([registry.md](registry.md)).
   that wrote it first, before the reviewed change merged, would be what every
   host ran.
 
+### The images made here are published, not built on each host (2026-11-06)
+
+CI builds each image made here once, from the reviewed files, and publishes it
+to the private registry above. A host pulls the image built from exactly its
+own inputs, and builds it only when the registry has none or the host holds no
+token ([registry.md](registry.md)).
+
+**Why.**
+
+- **Checked once, before any host.** Each patch's build asserts what it
+  changes and fails when upstream moves it. The Images workflow runs that on
+  every pull request into `main`, so a release that breaks a patch fails there,
+  not on a host halfway through `make update`.
+- **The same bytes on every host.** A reference names its inputs, and CI
+  writes each once. Every host with the same files runs the same image, and an
+  image a host ran before can be pulled again by its reference.
+- **One source at deploy time.** A build fetches from npm, GitHub, Debian's
+  archive and upstream's registry. A pull needs GHCR alone, so a host deploys
+  while any of those is down or slow.
+- **Less work on the hosts.** The Pi is the household's DNS, VPN and sign-in,
+  and a build there takes the CPU, memory and storage those need.
+  FlareSolverr's build upgrades Debian's packages over upstream's image and
+  Inbox Zero's rewrites every page it serves. A pull writes the layers alone.
+  CI builds the Pi's images for `linux/arm64` under QEMU.
+
+**Weighed and set aside:**
+
+- Each host building every image. Each would need every build's sources and
+  time, and a broken patch would show first on whichever host built it.
+- A public registry, Docker Hub's or GHCR's public packages. The images carry
+  the household's domain, and the set of them says what it runs (the section
+  above).
+- Sending every change upstream instead. Where a change fixes upstream's bug,
+  [upstream.md](upstream.md) names what would retire it. The rest are this
+  estate's own rules, such as no third-party fetch and no tunnel past the
+  gateway, which an upstream serving everyone has no reason to take.
+
+**Do not:**
+
+- Give a host a token that can write packages. A reference is written once,
+  so the first image pushed under it, checked or not, is what every host would
+  pull.
+- Drop a patch's assertion to make CI's build pass (the next section).
+
 ### Patched upstream images are kept (2026-11-06)
 
-Fourteen of the fifteen images made here change upstream's image. Nine serve a
+Thirteen of the fourteen images made here change upstream's image, and the
+fourteenth, the personal VM's household job, is this tree's own. Nine serve a
 file from the household's own origin that a page or job asked a third party
 for. The others run Valkey in Redis's place, Debian's current Chromium or Inbox
 Zero on a read-only root, leave out Aurral's tunnel program and limit guesses at
 its Subsonic API, or carry Traefik's CrowdSec plugin. Each change is small, and
 its build asserts what it changes ([upstream.md](upstream.md)).
 
-**Why.** Apps that need no patch were weighed against the two that need the
-most, changedetection.io and BentoPDF. Each patch is small, and its build
-fails when upstream moves what it changes, so a release cannot silently undo
-it.
+**Why.**
+
+- A page that asks a third party for a script, a font or an icon tells it the
+  household's address and when the app is in use. A script it serves runs
+  with the app's own session, so whoever controls that address controls the
+  page.
+- Some upstream images run what the estate refuses everywhere else: a
+  Chromium months behind its fixes loading indexers' pages, a tunnel from the
+  internet past the gateway, a start that fetches code from a plugin
+  catalogue, or a root that must stay writable.
+- Apps that need no patch were weighed against the two that need the most,
+  changedetection.io and BentoPDF. Each patch is small, and its build fails
+  when upstream moves what it changes, so a release cannot silently undo it.
 
 **Do not** drop a patch's assertion to make a build pass. The patch would
 then do nothing, unnoticed.
@@ -703,6 +757,50 @@ home and the network. It takes away:
 - Add Podman to a script whose unit carries the sandbox. Take `${SANDBOX}`
   out of that unit in the same change.
 - Widen the set for one unit. Leave that unit out instead, and say why here.
+
+### Every host's health checks run every two minutes (2026-12-12)
+
+Every container's health check, on every host, runs every 120 seconds, with a
+`start_interval` of 5 seconds. `tools/quadlet.py` writes `start_interval` as
+Podman's startup check: the same command, run every 5 seconds from the start
+until it first passes, which marks the container healthy and hands over to the
+regular check. The gateway set this first (gateway/docs/decisions.md, Health
+checks start fast, then run every two minutes), and the VMs and the standby
+follow it.
+
+`tools/estate.py check` fails a check without a `start_interval` from 1 to 10
+seconds, or one run more often than every 120 seconds. A check that never
+passes holds its container at starting, never unhealthy, so each host's
+`make smoke` fails a container that reads starting 15 minutes after its start.
+The media, apps and personal VMs' fail one that reads starting at all.
+
+**Why.**
+
+- Each run is a `podman healthcheck run`, a process of Podman's and an exec into
+  the container, which took 91 to 118 ms of CPU on four x86 cores however
+  small the command (gateway/docs/records.md, Health checks at two minutes).
+- The VMs and the standby ran 47 checks, 43 of them every 30 seconds and
+  gluetun's every 5: about 1.7 runs a second, some 170 ms of CPU each second,
+  all day, each run waking the host's cores. At 120 seconds it is 0.4 runs, or
+  some 40 ms.
+- The startup check marks a service healthy within seconds of its start rather
+  than a whole interval later, so a unit that waits for another, such as each
+  of gluetun's members, starts sooner.
+
+**Weighed and set aside:**
+
+- The VMs at 30 seconds, as x86 cores make each run cheaper than the Pi's.
+  The runs still cost the CPU above, and gluetun's alone ran 17,280 times a day.
+- No health checks on the VMs. Units wait on them, gluetun's members and each
+  Postgres's clients among them, and `make smoke` reads them.
+
+**Do not:**
+
+- Shorten an interval to notice a failure sooner. Nothing restarts a container
+  on the label. A failure that needs telling at once belongs in Uptime Kuma or
+  the host's own resources check.
+- Drop `start_interval`. The service then reads starting for two minutes after
+  each start, and what waits on it waits too.
 
 ### Resources checked every five minutes on every host (2026-11-06)
 

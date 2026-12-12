@@ -134,7 +134,8 @@ services:
     # (app/api/health at 2.30.0). Without one it would answer 200 regardless.
     healthcheck:
       test: ["CMD", "wget", "-qO", "/dev/null", "--header", "x-health-api-key: deep", "http://127.0.0.1:3000/api/health"]
-      interval: 30s
+      interval: 120s
+      start_interval: 5s
       timeout: 10s
       retries: 3
       start_period: 300s
@@ -172,7 +173,8 @@ services:
         ipv4_address: 172.29.7.10
     healthcheck:
       test: ["CMD", "pg_isready", "-U", "inboxzero", "-d", "inboxzero"]
-      interval: 30s
+      interval: 120s
+      start_interval: 5s
       timeout: 10s
       retries: 5
       start_period: 30s
@@ -202,7 +204,8 @@ services:
         ipv4_address: 172.29.7.11
     healthcheck:
       test: ["CMD-SHELL", "valkey-cli ping | grep -qx PONG"]
-      interval: 30s
+      interval: 120s
+      start_interval: 5s
       timeout: 10s
       retries: 3
       start_period: 10s
@@ -233,7 +236,8 @@ services:
     # 200 only while Valkey answers its PING.
     healthcheck:
       test: ["CMD", "wget", "-qO", "/dev/null", "http://127.0.0.1:8079/health"]
-      interval: 30s
+      interval: 120s
+      start_interval: 5s
       timeout: 10s
       retries: 3
       start_period: 10s
@@ -269,7 +273,8 @@ services:
     # refusals, a wrong key or a lost route to Google.
     healthcheck:
       test: ["CMD-SHELL", "test -n \"$$(find /tmp/relay.pulled -mmin -5 2>/dev/null)\""]
-      interval: 60s
+      interval: 120s
+      start_interval: 5s
       timeout: 10s
       retries: 3
       start_period: 120s

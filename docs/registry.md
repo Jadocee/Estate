@@ -10,8 +10,13 @@ Fourteen images are made here, each from a Dockerfile in its directory
 
 CI builds each once, into this repository's packages on GHCR, private as the
 repository is. A host pulls the image built from exactly its own files, and
-builds any other itself ([decisions.md](decisions.md), "A private
-registry").
+builds any other itself.
+
+Why each image is made, and what would retire it, is in
+[upstream.md](upstream.md). Why CI publishes them rather than each host
+building them, and why the registry is private, is in
+[decisions.md](decisions.md): "The images made here are published, not built on
+each host" and "A private registry".
 
 ## How a host knows it has the right one
 

@@ -95,6 +95,8 @@ expect "... saying why" has "${out}" "This is no Proxmox host"
 # A fresh Proxmox VE 9 host, as far as the script can tell.
 printf '#!/bin/sh\necho "pve-manager/9.1.2/0000000000000000 (running kernel: 6.17.2-1-pve)"\n' >/usr/local/bin/pveversion
 chmod 0755 /usr/local/bin/pveversion
+# /etc/hosts as the installer writes it, the node's name its address alone.
+printf '127.0.0.1 localhost.localdomain localhost\n192.168.0.10 pve.home.arpa %s\n' "$(hostname)" >/etc/hosts
 install -m 0644 /pvekey/proxmox-archive-keyring.gpg /usr/share/keyrings/proxmox-archive-keyring.gpg
 cat >"${D}/pve-enterprise.sources" <<'EOF'
 Types: deb
@@ -267,7 +269,122 @@ out="$(with_url 'https://ntfy.example/another')"
 expect "a new URL replaces the secret" test "$(base64 -d <<<"$(sed -n 's/.*secret name=path,value=//p' /etc/pve/priv/notifications.cfg)")" = another
 expect "... one target and one matcher still" test "$(grep -c '^webhook: selfhost-alert$\|^matcher: selfhost-alert-every$' /etc/pve/notifications.cfg)" -eq 2
 
-section "8. the card for the media VM"
+section "8. over SSH, as the guide sends it"
+remote() {
+  timeout 120 ssh -p 22423 -i /keys/admin -o IdentitiesOnly=yes -o BatchMode=yes -o UserKnownHostsFile=/tmp/known_hosts \
+    -o StrictHostKeyChecking=yes root@127.0.0.1 bash -s "$@" 2>&1
+}
+out="$(remote -- --check <"${S}")"; rc=$?
+expect "ssh root@ bash -s -- --check: exit 0" test "${rc}" -eq 0
+expect "... every check run" has "${out}" "OK    SSH holds the estate's policy (sshd -T)"
+expect "... the node's address read" has "${out}" "is 192.168.0.10, the address Proxmox serves on"
+out="$({ printf 'ALERT_URL=%q\n' 'https://ntfy.example/another'; cat "${S}"; } | remote -- --check)"; rc=$?
+expect "ALERT_URL ahead of the script on the same stdin: exit 0" test "${rc}" -eq 0
+expect "... compared to it" has "${out}" "OK    every notification goes to ALERT_URL"
+
+section "9. the firewall"
+FW=/etc/pve/firewall/cluster.fw
+printf '#!/bin/sh\necho "Status: ${FW_STATUS:-enabled/running}"\n' >/usr/local/sbin/pve-firewall
+chmod 0755 /usr/local/sbin/pve-firewall
+from_admin() { SSH_CONNECTION='192.168.0.230 50022 192.168.0.10 22' bash -s "$@" <"${S}" 2>&1; }
+body() { awk -v h="$1" 'index($0, "[") == 1 {p = (index($0, h) == 1); next} p && NF' "${FW}" | paste -sd'|'; }
+out="$(apply -- --check)"; rc=$?
+expect "--check, the firewall off: exit 0" test "${rc}" -eq 0
+expect "... noting it" has "${out}" "NOTE  the firewall is off, so the web UI and SSH answer the whole LAN"
+out="$(from_admin -- --firewall 192.168.0.0/24)"; rc=$?
+expect "the whole LAN as the set: exit 1" test "${rc}" -eq 1
+expect "... saying it is the LAN" has "${out}" "192.168.0.0/24 holds the host's own address, 192.168.0.10"
+out="$(from_admin -- --firewall 192.168.0.224/28,192.168.0.256)"; rc=$?
+expect "an entry no IPv4 address is: exit 1" has "${out}" "'192.168.0.256' is no IPv4 address or CIDR"
+out="$(remote -- --firewall 192.168.0.224/28,192.168.0.2 <"${S}")"; rc=$?
+expect "over SSH from 127.0.0.1, which the set does not hold: exit 1" test "${rc}" -eq 1
+expect "... saying the next login would be refused" has "${out}" "This session comes from 127.0.0.1"
+expect "... and nothing written" test ! -e "${FW}"
+mkdir -p /etc/pve/firewall
+# The operator's own options, alias, rule and group, which the script keeps.
+cat >"${FW}" <<'EOF'
+[OPTIONS]
+
+policy_in: DROP
+enable: 0
+
+[ALIASES]
+
+nas 192.168.0.30 # the NAS
+local_network 192.168.0.0/24
+
+[IPSET management]
+
+192.168.0.0/24
+
+[RULES]
+
+IN ACCEPT -source nas -p tcp -dport 22 # the NAS backs up over SSH
+
+[group web]
+
+IN HTTPS(ACCEPT)
+EOF
+out="$(from_admin -- --firewall 192.168.0.224/28,192.168.0.2)"; rc=$?
+expect "from ADMIN_SUBNET: exit 0" test "${rc}" -eq 0
+expect "... saying so" has "${out}" "The firewall is on"
+expect "... on, the other option kept" test "$(body '[OPTIONS]')" = "enable: 1|policy_in: DROP"
+expect "... local_network the host alone, the other alias kept" test "$(body '[ALIASES]' | sed 's/ #[^|]*//g')" = "nas 192.168.0.30|local_network 192.168.0.10/32"
+expect "... the management set the two entries" test "$(body '[IPSET management]')" = "192.168.0.224/28|192.168.0.2"
+expect "... the rule and the group kept" test "$(body '[RULES]')|$(body '[group web]')" = "IN ACCEPT -source nas -p tcp -dport 22 # the NAS backs up over SSH|IN HTTPS(ACCEPT)"
+before="$(sha256sum "${FW}")"
+out="$(from_admin -- --firewall 192.168.0.224/28,192.168.0.2)"
+expect "again: nothing to change" has "${out}" "Nothing to change"
+expect "... the file as it was" test "${before}" = "$(sha256sum "${FW}")"
+out="$(apply -- --firewall 192.168.0.224/28,192.168.0.2)"; rc=$?
+expect "at the console, with no SSH session: exit 0, nothing to change" has "${out}" "Nothing to change"
+out="$(apply -- --check --firewall 192.168.0.224/28,192.168.0.2)"; rc=$?
+expect "--check --firewall: exit 0" test "${rc}" -eq 0
+expect "... compared to the entries" has "${out}" "OK    the firewall is on, the web UI and SSH answering 192.168.0.224/28,192.168.0.2 alone"
+out="$(apply -- --check)"; rc=$?
+expect "--check alone: exit 0" has "${out}" "OK    the firewall is on, local_network this host alone and the management set 192.168.0.2,192.168.0.224/28"
+# The same, as Proxmox writes it back after an edit in the web UI: sorted.
+cat >"${FW}" <<'EOF'
+[OPTIONS]
+
+enable: 1
+policy_in: DROP
+
+[ALIASES]
+
+local_network 192.168.0.10/32 # the host alone, not the LAN (gateway/docs/08-proxmox.md)
+nas 192.168.0.30 # the NAS
+
+[IPSET management] # written by gateway/scripts/proxmox-host.sh --firewall
+
+192.168.0.2
+192.168.0.224/28
+
+[RULES]
+
+IN ACCEPT -source nas -p tcp -dport 22 # the NAS backs up over SSH
+
+[group web]
+
+IN HTTPS(ACCEPT)
+
+EOF
+before="$(sha256sum "${FW}")"
+out="$(from_admin -- --firewall 192.168.0.224/28,192.168.0.2)"
+expect "Proxmox's own order: nothing to change" test "${before}" = "$(sha256sum "${FW}")"
+sed -i '/^local_network /d' "${FW}"
+out="$(apply -- --check)"; rc=$?
+expect "local_network gone: exit 1" test "${rc}" -eq 1
+expect "... saying the whole LAN is let in" has "${out}" "without the local_network alias, so Proxmox makes the whole LAN a management network"
+printf '[ALIASES]\nlocal_network 192.168.0.0/24\n' >>"${FW}"
+out="$(apply -- --check)"; rc=$?
+expect "local_network the LAN: exit 1" has "${out}" "local_network is 192.168.0.0/24, not this host alone"
+out="$(from_admin -- --firewall 192.168.0.224/28,192.168.0.2)"; rc=$?
+expect "the script puts it back" test "$(body '[ALIASES]' | sed 's/ #[^|]*//g')" = "nas 192.168.0.30|local_network 192.168.0.10/32"
+out="$(FW_STATUS=disabled/running bash -s -- --check <"${S}" 2>&1)"; rc=$?
+expect "pve-firewall not enforcing it: exit 1" has "${out}" "pve-firewall status does not say enabled/running"
+
+section "10. the card for the media VM"
 # The host the media VM's docs are written for, as sysfs shows it: a GTX
 # 1070 Ti and its HDMI audio behind a root port, in one IOMMU group, the
 # card the firmware booted on, nouveau holding both.

@@ -366,6 +366,15 @@ else
   else
     bad "this Pi's traffic to the internet leaves from ${src:-nowhere (no route)}, not ${PI_LAN_IP}"
   fi
+  if [[ "${LAN_IF}" == wl* ]]; then
+    skip "Wi-Fi: LAN_IF is ${LAN_IF}, so the radio stays on"
+  elif ! ip -o link show wlan0 >/dev/null 2>&1; then
+    pass "wlan0 is absent (the radio is disabled)"
+  elif ip -o link show wlan0 2>/dev/null | grep -qE '<([^>]*,)?UP(,[^>]*)?>'; then
+    bad "wlan0 is up: host-prep.sh disables the radio (dtoverlay=disable-wifi). Reboot if it has run"
+  else
+    pass "wlan0 exists but is down"
+  fi
 fi
 
 # IPv6 is off end to end, and nothing here filters or resolves it (AGENTS.md
