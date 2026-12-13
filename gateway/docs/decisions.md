@@ -5084,7 +5084,7 @@ every private range (`10.0.0.0/8`, `100.64.0.0/10`, `172.16.0.0/12` and
 `192.168.0.0/16`) and the declared LAN, WireGuard, DMZ and IoT ranges.
 
 **Why.** Squid sits on `gw_edge`, so it can reach every routed container by
-address, though it cannot resolve their names: `dns_nameservers ${PI_LAN_IP}`
+address, though it cannot resolve their names: `dns_nameservers 172.28.0.12`
 replaces the container's own resolvers (`src/dns_internal.cc`), and AdGuard and
 Unbound hold no container names. With source-only ACLs, any LAN client could
 proxy to `gw-dozzle`'s or `authentik-server`'s address and arrive behind the
@@ -5106,6 +5106,30 @@ declared outside the private ones is still refused.
 unauthenticated path to every admin UI, reachable with one `curl -x`. So does a
 `DOCKER_SUBNET` that misses a network, since the containers on it are then
 reached by address, past every chain.
+
+### Squid resolves at AdGuard's address on `gw_edge` (2026-12-13)
+
+Squid's `dns_nameservers` is `172.28.0.12`, AdGuard's fixed address on
+`gw_edge`, the bridge both containers are on. `make validate` fails any other
+value, and an AdGuard at any other address on `gw_edge`.
+
+**Why.** It named `${PI_LAN_IP}` before. A lookup there left the bridge for the
+Pi's own address and came back through the DNAT on AdGuard's published port,
+masqueraded on the way: a path through netavark's rules and the conntrack entry
+of Squid's one UDP socket, whose source port stays the same for as long as
+Squid runs. On the Pi, `make setup` ended with Squid giving no answer for
+`deb.debian.org` in ten seconds. In a sandbox the same path answered every time:
+with the gateway's ruleset loaded, after AdGuard's stand-in restarted and with
+eth0's address removed and put back. So the cause on the Pi is not proven
+(docs/records.md). On the bridge a lookup passes between two containers with
+no NAT, and the forward chain already accepts same-bridge traffic, so whatever
+the cause was, the path has fewer parts to fail.
+
+**What a naive change would break.** `${PI_LAN_IP}` puts the NAT back in every
+lookup. A public resolver takes AdGuard's blocklists away from everything the
+VMs fetch through Squid. AdGuard's name resolves nowhere here, as no network has
+a name service. Moving AdGuard on `gw_edge` without this line leaves Squid
+asking an empty address, or another container.
 
 ### Squid's `cache_dir` is aufs, not ufs (2026-10-03)
 

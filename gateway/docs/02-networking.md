@@ -472,8 +472,9 @@ moves it to the standby resolver, a Pi Zero 2 W, when they do not
 (docs/07-standby.md). Every device that honours DHCP follows the address, and so
 gets DNS and ad-blocking through a Pi outage. The standby's blocklists are
 leaner, so filtering is narrower during the takeover. What does not follow is
-everything that names `${PI_LAN_IP}` by configuration: DMZ hosts, WireGuard
-peers, Squid (`dns_nameservers`) and the probes that test the Pi on purpose.
+everything that names the Pi's AdGuard by configuration: DMZ hosts and WireGuard
+peers at `${PI_LAN_IP}`, Squid at AdGuard's address on `gw_edge` and the probes
+that test the Pi on purpose.
 That is a decision, not an oversight. Each of them depends on the Pi anyway: the
 Pi routes the DMZ, `wg0` ends on the Pi and Squid runs on it. The DMZ's
 enforcement also drops every DMZ packet bound for the LAN, the standby included.

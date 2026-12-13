@@ -22,12 +22,12 @@ source "${ROOT}/../tools/progress.sh" ||
 # sso comes before plugins: the plugins step fails anything in Jellyfin's
 # plugins directory but the pins, and the sso step is what replaces the SSO
 # plugin's previous version once its pin moves.
-STEPS=(packages preflight env validate storage gpu host firewall seed stack jellyfin firstrun downloads seeding aurral sso plugins dashboard transcode schedule smoke)
+STEPS=(packages preflight env validate storage gpu host firewall seed stack jellyfin firstrun downloads seeding aurral sso plugins dashboard transcode schedule)
 declare -A WHAT=(
   [packages]="Podman and Debian's other packages at their floors (root)"
   [preflight]="the tools, and that .env describes this host"
   [env]="generate every empty secret in .env, or adopt the one an app already holds, and derive each sign-in secret from SSO_SEED"
-  [validate]="scripts/validate.sh"
+  [validate]="scripts/validate.sh --install: .env and what it makes, printing only what fails"
   [storage]="partition a blank library disk, or take one labelled media, and mount it for DATA_ROOT and BACKUP_DEST (root)"
   [gpu]="the passed-through card's driver, NVIDIA's container toolkit or the firmware, then GPU and COMPOSE_FILE in .env (root)"
   [host]="the account, the trees, Podman's settings and socket, the networks, the secret files and the OS baseline (root)"
@@ -44,7 +44,6 @@ declare -A WHAT=(
   [dashboard]="Homarr's groups, permissions, boards and integrations from config/static/homarr/dashboard.yaml, with the homarr profile on (root)"
   [transcode]="prove the NVIDIA card inside Jellyfin, then set Jellyfin to transcode on it (root)"
   [schedule]="the heal, backup, drill and smoke timers, and the off-box push once configured (root)"
-  [smoke]="prove the running stack works and does not leak (root)"
 )
 RELOAD_STEPS=(packages env validate storage gpu host firewall seed stack jellyfin firstrun downloads seeding aurral sso plugins dashboard transcode schedule)
 
@@ -404,7 +403,7 @@ janitorr_waits() {
   done
 }
 # Those keys may still be empty here: the steps after this make them.
-step_validate() { FIRSTRUN_AHEAD=1 ./scripts/validate.sh; }
+step_validate() { FIRSTRUN_AHEAD=1 ./scripts/validate.sh --install; }
 step_storage() { as_root ./scripts/storage.sh; }
 step_gpu() { as_root ./scripts/gpu.sh; }
 step_host() { as_root ./scripts/host-prep.sh; }
@@ -479,7 +478,6 @@ step_sso() { as_root ./scripts/jellyfin-sso.sh; }
 step_dashboard() { as_root ./scripts/homarr.sh; }
 step_transcode() { as_root ./scripts/jellyfin-transcode.sh; }
 step_schedule() { as_root ./scripts/schedule.sh; }
-step_smoke() { as_root ./scripts/smoke.sh; }
 
 # --- run --------------------------------------------------------------------
 if [[ "${mode}" == reload ]]; then
@@ -514,3 +512,4 @@ for s in "${run[@]}"; do
   trap - EXIT
 done
 progress_end "done"
+[[ -n "${only}" ]] || ${dry} || echo "Next: sudo make smoke proves the result, and its daily timer runs it from now on."

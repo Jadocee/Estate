@@ -13,7 +13,12 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "${ROOT}" || exit 1
 fail=0
 
-pass() { printf 'OK    %s\n' "$1"; }
+# make setup and make reload pass --install, and a check that passes is
+# then not printed.
+INSTALL=0
+[[ "${1:-}" == --install ]] && INSTALL=1
+
+pass() { ((INSTALL)) || printf 'OK    %s\n' "$1"; }
 bad()  { printf 'FAIL  %s\n' "$1"; fail=1; }
 note() { printf 'note  %s\n' "$1"; }
 
@@ -2214,4 +2219,9 @@ for f in scripts/*.sh; do
 done
 (( orphans )) || pass "every script is a setup.sh step, a scheduled unit or a make target"
 
+if [[ ${fail} -eq 0 ]]; then
+  echo "All checks passed."
+else
+  echo "Validation failed."
+fi
 exit "${fail}"

@@ -34,13 +34,39 @@ the install settle: AdGuard's account in `.env`, wg-easy's TOTP and password,
   `host-prep.sh` printed bare IDs. The filters step blamed AdGuard's wizard for
   an account AdGuard had refused.
 
-### The Pi's install under Podman (2026-12-11)
+### The Pi's install under Podman (2026-12-13)
 
 `make setup` on the Pi, a Raspberry Pi 4 Model B on kernel
 6.18.65+rpt-rpi-v8, Raspberry Pi OS on Debian 13, with Podman and sudo-rs
-0.2.5-5+deb13u1 from the packages step. The last run passed all 19 steps in 5
-minutes 37 seconds, from `main` with wg-easy's hooks emptied by hand. Failover
-was off, and no VM, DMZ host, peer, heartbeat, alert or off-box copy was set.
+0.2.5-5+deb13u1 from the packages step. Failover was off, and no VM, DMZ host,
+peer, heartbeat, alert or off-box copy was set.
+
+The run of 2026-12-13 passed all 19 steps. The validate step printed about a
+hundred passing checks in 47 seconds, the stack step built `gw-traefik` in
+about three minutes and the smoke step took about two. `make smoke` failed on
+the steps after the install, as on 2026-12-11 below, and on Squid, which took
+the connection on 192.168.0.2:3128 and gave no answer for `deb.debian.org` in
+ten seconds. The smoke step began just after the filters step, which gives
+AdGuard its lists, some 65 MB of rules on 2026-12-11. What changed after it:
+
+- Setup and `make reload` run no smoke test on any host, and their validate
+  step runs `validate.sh --install`, which prints only failures and notes and
+  leaves out the tests of the repository itself. On the fixtures, all eight
+  runs printed 80 lines in 61 seconds on an x86 machine with Podman 4.9.3, and
+  the gateway's printed 15 lines, not 136. Without its images here the
+  gateway's took 13.3 seconds, not 14.3: the comparisons it leaves out ran on
+  the Pi, which holds them.
+- Squid resolves at AdGuard's address on `gw_edge` (Squid, below).
+- The firewall step no longer prints the first lines of the ruleset, nor the
+  bouncer step the LAPI's bouncers, the tables and a note.
+- `make smoke` says, when Squid is silent, whether it fetches
+  `http://1.1.1.1/` by address, which tells its resolver from the internet.
+  Its router lines no longer say every container reaches the router: the
+  forward chain drops them, and only the Pi's own namespace, wg-easy's
+  included, does.
+
+The run of 2026-12-11 passed all 19 steps in 5 minutes 37 seconds, from
+`main` with wg-easy's hooks emptied by hand.
 
 - The firewall step found `eth0` already at 192.168.0.2. It moved it to
   systemd-networkd, made `eth0.20` and loaded the policy. A fresh login
@@ -1690,7 +1716,24 @@ archived, the limit `docker_logs` has.
   archive once for each of Vector's repeated asks: 85 times at 0.59.0, 128 at
   0.60.0 and 69 in the run that proved the fix. With it, once.
 
-### Squid (2026-12-11)
+### Squid (2026-12-13)
+
+- In an isolated box (`tests/sandbox.sh up gateway --isolated --images`),
+  Podman 5.4.2 and netavark 1.14.0 with its nftables driver, the box's `eth0`
+  at 192.168.0.2 and the host step's networks: a stand-in DNS server that
+  answers every A query with 10.1.2.3, on `gw_edge` at 172.28.0.12 and
+  `gw_dns` at 172.28.1.10, publishing 192.168.0.2:53, in AdGuard's place. The
+  pinned Squid at 172.28.0.16 with `dns_nameservers 192.168.0.2`, and a second
+  at 172.28.0.17 with `dns_nameservers 172.28.0.12`. Each request for a new
+  name ended in `ERR_CONNECT_FAIL`, the box having no internet, so each lookup
+  was answered. The first Squid's queries arrived from a bridge's gateway at
+  one source port throughout, through netavark's DNAT and masquerade. The
+  second's arrived from 172.28.0.17 itself. Both resolved with the gateway's
+  rendered ruleset loaded, after the stand-in restarted, while `eth0` held no
+  address and after it was put back. So the failure on the Pi of 2026-12-13
+  was not reproduced (The Pi's install under Podman, above).
+- Not run: the firewall step itself under a running Squid, AdGuard loading
+  the filters step's lists while Squid asks it and 172.28.0.12 on the Pi.
 
 - The tag's build of 2026-12-11 against the pin's of 2026-12-09, under Podman
   4.9.3, taken before the three days the estate waits: Squid 7.7 in both. Of
@@ -1706,8 +1749,6 @@ archived, the limit `docker_logs` has.
 - On 2026-12-02, `log-prune.sh`, on a scratch archive in Sydney's zone at 14
   days, kept today's directory and the 14 before it, and removed the day a
   repeat had written to again, which the old `find` kept.
-- Not run: on the Pi, or the service under Podman.
-
 ### Uptime Kuma 2.5.13 (2026-12-06)
 
 Built as `images/uptime-kuma` builds it, under Podman 4.9.3, the image held no

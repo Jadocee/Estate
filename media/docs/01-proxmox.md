@@ -546,8 +546,8 @@ below restores it, for the nights since the dump. Without a dump:
 5. Finish the install against the restored apps:
    `./scripts/setup.sh --from stack`. It runs every step from the stack on,
    among them `schedule`, which installs the heal, backup, drill and smoke
-   timers that the restore does not, and ends with the smoke test. Then
-   `sudo make smoke` again after anything it fails on is fixed.
+   timers that the restore does not. Then `sudo make smoke`, and again
+   after anything it fails on is fixed.
 
 ## 5. The way back in
 

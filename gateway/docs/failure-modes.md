@@ -317,7 +317,7 @@ are AGENTS.md's, and a decision is cited by its title in
 | The same refusal after a run that noted "the standby could not be read back" | That run's record still describes the push before it. If the tool had written by then, this Pi's next change reads as the standby's. Check that the difference shown is what this Pi sent, then run `make standby-sync FORCE=1`. A push that failed in any other way was recorded as it left the standby, so it cannot cause the refusal |
 | The sync says "AdGuard versions differ between this Pi and the standby" | A pin's move is half done (docs/07-standby.md §9.4) |
 | Internal names resolve publicly, but only during a takeover | The standby's rewrite, its rewrite switch or its filtering switch was changed there, and the sync has not put it right. It is refusing on the divergence guard or not running: `systemctl status gateway-standby-sync.timer`. A change on this Pi cannot cause it, since the sync holds any push while this Pi lacks the rewrite. `client-check.sh` asks the standby directly |
-| DMZ hosts, VPN peers or Squid lose DNS while the LAN keeps it | By design: they use `${PI_LAN_IP}`, and the Pi's AdGuard is down (docs/07-standby.md §1) |
+| DMZ hosts, VPN peers or Squid lose DNS while the LAN keeps it | By design: DMZ hosts and peers use `${PI_LAN_IP}` and Squid AdGuard's own address on `gw_edge`, and the Pi's AdGuard is down (docs/07-standby.md §1) |
 
 ## Segmentation and the IoT network
 
@@ -350,6 +350,7 @@ are AGENTS.md's, and a decision is cited by its title in
 |---|---|
 | Squid's cache hit rate is near zero | Expected: the traffic is HTTPS and tunnels through. `make cache-report` separates tunnelled bytes from cacheable ones |
 | Nothing appears in `make cache-report` | Squid is opt-in and no client was configured. VMs need `Acquire::http::Proxy` or `http_proxy` |
+| `make smoke` says Squid fetched `http://1.1.1.1/` by address but gave no answer for `deb.debian.org` | Its resolver, AdGuard at `172.28.0.12` on `gw_edge`, does not answer it. Is `gw-adguardhome` running (`make ps`), and does `dig @172.28.0.12 deb.debian.org` from the Pi answer? A `gw-squid` rendered before 2026-12-13 still resolves at `${PI_LAN_IP}`: `make reload` recreates it |
 | apt reports `Hash Sum mismatch` | An index was served stale: check the `refresh_pattern` lines for `InRelease` and `Packages` are still first in the file |
 | `gw-squid` is running but nothing answers on `${PI_LAN_IP}:3128` | Squid is failing inside the container. Pebble restarts it with a backoff and never exits, so `restart:` never fires and `RestartCount` stays 0. `../tools/stack.sh . logs gw-squid` shows `[pebble] Service "squid" stopped unexpectedly`, and `sudo podman exec gw-squid pebble logs squid` shows Squid's own FATAL line. |
 | `cache-report.sh` says it could not read `/var/log/squid/access-report.log` | `gw-squid` runs with an older `gateway.conf`, one that writes no copy for the report: `make reload` recreates it. Or the copy's `access_log` line has gone from `gateway.conf`, and the report has nothing to read |

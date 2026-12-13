@@ -344,10 +344,6 @@ else
   exit 1
 fi
 
-echo
-# sed, not head: head exits after its lines, nft dies of SIGPIPE mid-listing,
-# and pipefail would turn a kept firewall into a failed step.
-nft list table inet standby | sed -n '1,15p'
 cat <<VERIFY
 
 Verify:

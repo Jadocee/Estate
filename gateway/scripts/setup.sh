@@ -45,7 +45,7 @@ STEPS=(
   "env|no|Create .env: its secrets generated, its LAN and zone read from this host, and on a terminal the rest asked for"
   "sso|no|Each VM's seed, and every OpenID client's secret derived from it, where .env holds none (../tools/sso-secret.py)"
   "preflight|no|Check the tools, a 64-bit host, and that .env is private and describes this LAN"
-  "validate|no|Run every pre-flight check (scripts/validate.sh)"
+  "validate|no|Check .env and what it makes, printing only what fails (scripts/validate.sh --install)"
   "host|yes|Networks, volumes, sysctls, Podman's settings and socket, the OS baseline (scripts/host-prep.sh)"
   "stack|yes|Start the containers, and restart any still running on an older render or config/static file"
   "adguard|yes|Complete AdGuard's setup wizard from this host, and hold its upstream, rate limit, cache, rewrite and look (scripts/adguard-setup.sh)"
@@ -59,7 +59,6 @@ STEPS=(
   "heartbeat|no|The heartbeat's check on healthchecks.io, made from HEALTHCHECKS_API_KEY while HEARTBEAT_URL is empty (../tools/healthchecks.py)"
   "schedule|yes|Log rotation, pruning, backup and its off-box copy, drill, daily smoke test, the dashboard's CrowdSec and updates summaries, standby sync, heartbeat, geoblock list (scripts/schedule.sh)"
   "filters|no|Apply the default AdGuard blocklists, the topics ADGUARD_BLOCK names, and the rules for the robot vacuum, the television and the work network (scripts/adguard-filters.sh)"
-  "smoke|yes|Prove the running deployment actually works (scripts/smoke.sh)"
 )
 
 DRY_RUN=0
@@ -650,7 +649,7 @@ PY
   )
 }
 
-step_validate() { run ./scripts/validate.sh; }
+step_validate() { run ./scripts/validate.sh --install; }
 step_host()     { run as_root ./scripts/host-prep.sh; }
 step_bouncer()  { run as_root ./scripts/bouncer-setup.sh; }
 step_crowdsec() { run as_root ./scripts/crowdsec-setup.sh; }
@@ -938,8 +937,7 @@ step_firewall() {
   [[ ${DRY_RUN} -eq 1 ]] || FIREWALL_RAN=1
   # The DDNS updater's last cycle ran under the ruleset this one replaced: on
   # the reload that first loads gw-ddns's rules, a first cycle that reached
-  # nothing, and its next is five minutes away, after the smoke step reads it.
-  # Restarted, it runs one now.
+  # nothing, and its next is five minutes away. Restarted, it runs one now.
   if [[ ${DRY_RUN} -eq 0 && "$(systemctl is-active gw-cloudflare-ddns.service 2>/dev/null)" == active ]]; then
     echo "    restarting gw-cloudflare-ddns, so its next cycle runs under this ruleset"
     as_root "${ROOT}/../tools/stack.sh" "${ROOT}" restart cloudflare-ddns >/dev/null || return 1
@@ -981,23 +979,6 @@ step_filters() {
   fi
   ./scripts/adguard-filters.sh "${args[@]}" ||
     echo "    ${what} not applied, for the reason above: make adguard-filters applies them once it is put right"
-  return 0
-}
-
-step_smoke() {
-  if [[ ${DRY_RUN} -eq 1 ]]; then
-    printf '    would run: sudo ./scripts/smoke.sh\n'
-    return 0
-  fi
-  # Advisory, not fatal: several of its checks depend on the post-install
-  # steps in docs/01-install.md, which cannot be automated, so a first run
-  # legitimately fails on acme.json, and, as root or where sudo does not ask,
-  # on wg-easy's TOTP,
-  # which needs a code from the operator's authenticator, so no script here
-  # turns it on, and which goes on only after the vpn step above. The install
-  # has already happened by this point either way.
-  as_root ./scripts/smoke.sh ||
-    echo "    smoke test not clean: finish the post-install steps in docs/01-install.md, then 'make smoke'"
   return 0
 }
 

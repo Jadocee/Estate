@@ -21,19 +21,18 @@ source "${ROOT}/../tools/progress.sh" ||
 
 # The media VM's order without its VPN and media steps: nothing here is
 # seeded before it starts, and no app is configured through its API after.
-# A first backup comes before the smoke test, which media's does not ask for.
-STEPS=(packages preflight env validate host firewall stack schedule backup smoke)
+# A first backup ends it, which media's does not ask for.
+STEPS=(packages preflight env validate host firewall stack schedule backup)
 declare -A WHAT=(
   [packages]="Podman and Debian's other packages at their floors (root)"
   [preflight]="the tools, and that .env describes this host"
   [env]="generate every empty secret and password in .env, and changedetection.io's hash"
-  [validate]="scripts/validate.sh"
+  [validate]="scripts/validate.sh --install: .env and what it makes, printing only what fails"
   [host]="the account and its Podman, the trees, bridge filtering, the networks and the OS baseline (root)"
   [firewall]="table inet apps, with a 120-second revert unless kept (root)"
   [stack]="pull the images, build BentoPDF's, start everything COMPOSE_PROFILES enables, and make ConvertX's account (root)"
   [schedule]="the backup, drill and smoke timers, and the off-box push once configured (root)"
-  [backup]="the first archive, so the smoke test finds one (root)"
-  [smoke]="prove the running stack works and does not leak (root)"
+  [backup]="the first archive, which make smoke and its daily timer look for (root)"
 )
 RELOAD_STEPS=(packages env validate host firewall stack schedule)
 
@@ -225,7 +224,7 @@ SALT
   (( changed )) || echo "Every secret and password is already set."
 }
 
-step_validate() { ./scripts/validate.sh; }
+step_validate() { ./scripts/validate.sh --install; }
 step_host() { as_root ./scripts/host-prep.sh; }
 step_firewall() {
   if [[ "${mode}" == reload ]] && as_root ./scripts/firewall.sh --check; then
@@ -261,7 +260,6 @@ step_schedule() { as_root ./scripts/schedule.sh; }
 # and the timer's first is tonight's. Not a reload step: a running stack has
 # one.
 step_backup() { as_root ./scripts/backup.sh; }
-step_smoke() { as_root ./scripts/smoke.sh; }
 
 # --- run --------------------------------------------------------------------
 if [[ "${mode}" == reload ]]; then
@@ -296,3 +294,4 @@ for s in "${run[@]}"; do
   trap - EXIT
 done
 progress_end "done"
+[[ -n "${only}" ]] || ${dry} || echo "Next: sudo make smoke proves the result, and its daily timer runs it from now on."

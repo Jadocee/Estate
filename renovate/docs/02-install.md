@@ -79,7 +79,7 @@ make setup
 `table inet renovate` and asks you to type `keep` within 120 seconds, from
 the SSH session it did not cut off. Anything else, or nothing, puts the old
 table back. Then write Proxmox's file around the VM (docs/01-proxmox.md,
-section 5) and run `sudo make smoke` again. It fails until that file is in
+section 5) and run `sudo make smoke`. It fails until that file is in
 force.
 
 ## 4. The first run and the first scan
