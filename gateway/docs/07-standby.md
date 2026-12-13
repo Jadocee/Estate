@@ -61,7 +61,7 @@ AdGuard, and that is not worth an exception in their rules:
 |---|---|---|
 | DMZ hosts | `${PI_LAN_IP}`, **enforced** | `gateway.nft` lets the DMZ resolve only at the Pi's AdGuard and drops DMZ→LAN outright (docs/decisions.md, The DMZ may resolve only through AdGuard). The Pi routes the DMZ, so with the Pi down a resolver elsewhere would serve hosts that reach nothing |
 | WireGuard peers | `${PI_LAN_IP}`, written into each `.conf` | `wg0` ends on the Pi, and moving the value would mean every existing peer importing its `.conf` again. `make smoke` asserts the value |
-| Squid | `dns_nameservers ${PI_LAN_IP}` | it runs on the Pi |
+| Squid | `dns_nameservers 172.28.0.12`, AdGuard's own address on `gw_edge` | it runs on the Pi, on AdGuard's bridge (docs/decisions.md, Squid resolves at AdGuard's address on `gw_edge`) |
 | The Pi's own resolver | `${PI_LAN_IP}`, then `${STANDBY_LAN_IP}` while failover is on, then `1.1.1.1` | two named resolvers, without depending on keepalived (docs/decisions.md, NTP is configured by address) |
 | The Pi's containers | `1.1.1.1`, then `9.9.9.9`, from Podman's settings | none needs the rewrite, and inheriting the Pi's own list made every lookup wait on AdGuard and the standby (docs/decisions.md, The containers resolve through `1.1.1.1`, then `9.9.9.9`) |
 | The probes | the address under test | `make smoke`, `client-check.sh` and keepalived each ask a specific node on purpose |

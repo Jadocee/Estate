@@ -19,19 +19,18 @@ source "${ROOT}/scripts/lib.sh"
 source "${ROOT}/../tools/progress.sh" ||
   { echo "tools/ is not checked out beside this directory: git -C ${ROOT}/.. sparse-checkout add tools" >&2; exit 1; }
 
-STEPS=(packages preflight env validate host firewall stack household schedule backup smoke)
+STEPS=(packages preflight env validate host firewall stack household schedule backup)
 declare -A WHAT=(
   [packages]="Podman and Debian's other packages at their floors (root)"
   [preflight]="the tools, and that .env describes this host"
   [env]="generate every empty secret in .env, never one a database already holds, and derive each sign-in secret from SSO_SEED"
-  [validate]="scripts/validate.sh"
+  [validate]="scripts/validate.sh --install: .env and what it makes, printing only what fails"
   [host]="the account and its Podman, the trees, bridge filtering, the networks and the OS baseline (root)"
   [firewall]="table inet personal, with a 120-second revert unless kept (root)"
   [stack]="pull the images, build the household job's, start everything COMPOSE_PROFILES enables, and set Wallos and Ghostfolio up (root)"
   [household]="with HOUSEHOLD_MIRROR=true, check that both budgets hold the shared model"
   [schedule]="the backup, off-VM copy, drill, smoke and household timers (root)"
   [backup]="an archive now, which smoke requires and the first drill reads (root)"
-  [smoke]="prove the running stack works and does not leak (root)"
 )
 RELOAD_STEPS=(packages env validate host firewall stack household schedule)
 
@@ -247,7 +246,7 @@ GEN
   (( changed )) || echo "Every secret is already set."
 }
 
-step_validate() { ./scripts/validate.sh; }
+step_validate() { ./scripts/validate.sh --install; }
 step_host() { as_root ./scripts/host-prep.sh; }
 step_firewall() {
   if [[ "${mode}" == reload ]] && as_root ./scripts/firewall.sh --check; then
@@ -306,10 +305,9 @@ step_household() {
 }
 step_schedule() { as_root ./scripts/schedule.sh; }
 # smoke.sh fails while BACKUP_DEST holds no archive, and the first night's is
-# up to a day away: without this, every first install would end in that
-# failure. Not a --reload step, which changes nothing worth an archive.
+# up to a day away: without this, the first make smoke after an install
+# would fail on it. Not a --reload step, which changes nothing worth an archive.
 step_backup() { as_root ./scripts/backup.sh; }
-step_smoke() { as_root ./scripts/smoke.sh; }
 
 # --- run --------------------------------------------------------------------
 if [[ "${mode}" == reload ]]; then
@@ -344,3 +342,4 @@ for s in "${run[@]}"; do
   trap - EXIT
 done
 progress_end "done"
+[[ -n "${only}" ]] || ${dry} || echo "Next: sudo make smoke proves the result, and its daily timer runs it from now on."

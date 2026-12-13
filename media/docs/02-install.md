@@ -141,7 +141,7 @@ make setup
 | `packages` | root | every package the VM runs outside its containers, Podman's among them, at or above its floor in `../tools/host-packages.txt`. It refuses a release other than Debian 13 (trixie) and a VM that still has Docker's engine, and runs again at each `make reload` |
 | `preflight` | you | the tools, and that `LAN_IF` really holds `VM_MEDIA_HOST`, then `/dev/net/tun` |
 | `env` | you | generates every empty secret, or adopts the one an app already holds: an \*arr's, qBittorrent's or SABnzbd's from its configuration. It derives each sign-in secret that is empty from `SSO_SEED` (section 2), asking for the seed on a terminal while `.env` holds none. It never replaces one bound to existing state |
-| `validate` | you | `scripts/validate.sh`, the same gate as `make validate` |
+| `validate` | you | `scripts/validate.sh --install`, the same gate as `make validate`, printing only what fails |
 | `storage` | root | the library disk, `MEDIA_DISK`, by default the one `proxmox-vm.sh --data-disk` attached: a blank disk partitioned and formatted, one already holding a filesystem labelled `media` taken as it is, and anything else refused untouched. Both are mounted by label from `/etc/fstab`, media at `DATA_ROOT` and backup at `BACKUP_DEST`'s parent. With no such disk it says so, and both stay on the VM's own disk (docs/01-proxmox.md, section 2) |
 | `gpu` | root | the card passed through, `GPU`, found and written to `.env` when empty: for NVIDIA's, Debian's 550 driver built by DKMS, nouveau kept off it, NVIDIA's container toolkit at `../tools/host-packages.txt`'s pin and its `nvidia-cdi-refresh`, which writes the card's spec for Podman at each boot. For Intel's or AMD's, the firmware and the render node. Then the card's file in `COMPOSE_FILE`, or none with no card (docs/01-proxmox.md, section 3) |
 | `host` | root | the account, the trees, Podman's settings and API socket, the five networks and the secret files containers read: gluetun's key, qui's session secret with `qui` on and the Dozzle agent's pair with `logs` on. Then the OS baseline, `../tools/host-baseline.sh`: unattended-upgrades for Debian's security suite and point updates, rebooting at `HOST_REBOOT_TIME` when they need it, sudo-rs as sudo once it reads the policy cleanly (`../tools/sudo-rs.sh`), su for the group `sudo` alone, the kernel's settings in `../tools/kernel-hardening.conf` and SSH, installed if missing and held to the estate's keys-only policy once an account that can sudo holds a key, which it asks for on a terminal |
@@ -158,7 +158,6 @@ make setup
 | `dashboard` | root | Homarr's groups, boards, permissions and integrations from `config/static/homarr/dashboard.yaml` (step 7 below). It says it is skipping with the `homarr` profile off. It waits up to `SSO_WAIT`, as `sso` does, for Authentik to answer Homarr |
 | `transcode` | root | with `compose.gpu-nvidia.yaml`, proves every codec `JELLYFIN_HW_DECODE` and `JELLYFIN_HW_ENCODE` name on the card, inside Jellyfin's container, then sets Jellyfin to transcode on it once `JELLYFIN_API_KEY` exists (step 4 below). Without the NVIDIA file it says so and does nothing |
 | `schedule` | root | the heal, backup, drill, smoke and health timers, once configured the off-box push and its check, and with Jellyfin's sign-in through Authentik on, `media-sso.timer` (step 5 below) |
-| `smoke` | root | proves the result |
 
 At the `firewall` step, open a second SSH session before typing `keep`: if the
 new session cannot connect, let the 120 seconds run out and the previous table
@@ -389,8 +388,8 @@ nc -vz -w3 192.168.0.22 8989     # must time out: only the Pi reaches the stack
 
 ## 5. Changing things later
 
-Edit `.env`, then run `make reload`. It runs every step but `preflight` and
-`smoke`, in the install's order. It applies the firewall only when what it
+Edit `.env`, then run `make reload`. It runs every step but `preflight`, in
+the install's order. It applies the firewall only when what it
 would load differs from what is loaded or from what the next boot would load,
 and restarts each unit the change touched. A change to Podman's settings,
 which a new `DNS_SERVERS` makes, restarts every unit: a container keeps the

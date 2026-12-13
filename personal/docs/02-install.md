@@ -187,14 +187,13 @@ make setup
 | `packages` | root | Podman and its parts, those a rootless account needs among them, and Debian's other packages the VM needs, at or above their floors in `../tools/host-packages.txt`. It refuses a package past its pin, and a VM that still has Docker's engine. Again at each `make reload` |
 | `preflight` | you | the tools, `age` among them, `rclone` with `BACKUP_OFFBOX_REMOTE` set and rootless Podman's `newuidmap`, and that `LAN_IF` really holds `VM_PERSONAL_HOST` |
 | `env` | you | generates every empty secret, never one bound to a database that already holds data, which it asks root to look for. Derives each client's empty secret from `SSO_SEED`, which it asks for on a terminal while it is empty too |
-| `validate` | you | `scripts/validate.sh`, the same gate as `make validate` |
+| `validate` | you | `scripts/validate.sh --install`, the same gate as `make validate`, printing only what fails |
 | `host` | root | the account `personal` at `PUID`, with its subordinate IDs, lingering session and Podman settings, the trees with their owners, bridge filtering and the eight networks in its Podman. Then the OS baseline, `../tools/host-baseline.sh`: unattended-upgrades for Debian's security suite and point updates, rebooting at `HOST_REBOOT_TIME` when they need it, sudo-rs as sudo once it reads the policy cleanly (`../tools/sudo-rs.sh`), su for the group `sudo` alone, the kernel's settings in `../tools/kernel-hardening.conf` and SSH, installed if missing and held to the estate's keys-only policy once an account that can sudo holds a key, which it asks for on a terminal |
 | `firewall` | root | applies `table inet personal`, then waits for you to type `keep` |
 | `stack` | root | pulls the pinned images and pulls or builds those made here into the account's, the household job's among them, renders its units and stops and removes those of a profile switched off, and starts everything `COMPOSE_PROFILES` enables, waiting for every container to be healthy. Then it makes Wallos's one account (`scripts/wallos.sh`), sets Ghostfolio's sign-up and currency (`scripts/wealth.sh`) and, with `nutrition` on, loads openNutrition's bundled food data once (`scripts/nutrition.sh --seed`) |
 | `household` | you | with `HOUSEHOLD_MIRROR=true`, checks that both budgets hold the ledger's model (docs/06-household.md). Otherwise says there is nothing to prepare |
 | `schedule` | root | the backup, drill and smoke timers, and Ghostfolio's every five minutes. The copy off the VM's with `BACKUP_OFFBOX_REMOTE` set, the household mirror's with `HOUSEHOLD_MIRROR=true`, and Nametag's daily calls with `circle` on |
-| `backup` | root | takes an archive now, which the smoke test requires and the first drill reads, rather than leaving the first to the night |
-| `smoke` | root | proves the result |
+| `backup` | root | takes an archive now, which `make smoke` requires and the first drill reads, rather than leaving the first to the night |
 
 At the `firewall` step, open a second SSH session before typing `keep`: if
 the new session cannot connect, let the 120 seconds run out and the previous
@@ -205,10 +204,11 @@ document at its first start: the gateway must be up and `auth.${DOMAIN}`
 must answer by then, or Actual starts without a sign-in method (step 1
 below).
 
-The first `make setup` ends with the smoke test's Proxmox block failing
-until Proxmox's firewall around the VM is written (docs/01-proxmox.md,
-section 6), which `make proxmox-firewall` can print from now on. With
-`BACKUP_OFFBOX_REMOTE` set, it fails until an archive has gone off the VM,
+Setup does not run the smoke test. After a first install, its Proxmox
+block fails until Proxmox's firewall around the VM is written
+(docs/01-proxmox.md, section 6), which `make proxmox-firewall` can print
+from now on. With `BACKUP_OFFBOX_REMOTE` set, it fails until an archive
+has gone off the VM,
 as the first night's push or `make backup-push` sends one
 (docs/05-operations.md, Backups). Work through section 4, then
 `sudo make smoke`.
@@ -349,7 +349,7 @@ once it is set, and all of them once the mirror is on.
 ## 6. Changing things later
 
 Edit `.env`, then `make reload`: it re-runs the install order without
-preflight, the backup and the smoke test, applies the firewall only when
+preflight and the backup, applies the firewall only when
 what it would load differs from what is loaded or from what the next boot
 would load, builds the household job's image, and restarts each unit the
 change touched. A change to the account's Podman settings, which a new

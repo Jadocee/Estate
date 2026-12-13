@@ -189,8 +189,8 @@ off the VM and this directory are everything the VM needs:
 7. Finish the install against the restored apps:
    `./scripts/setup.sh --from stack`. It builds the household job's image,
    waits for every container, checks the ledger if `HOUSEHOLD_MIRROR` is
-   true, installs the timers, which the restore does not, takes a fresh
-   archive of the restored tree, and ends with the smoke test, whose
+   true, installs the timers, which the restore does not, and takes a
+   fresh archive of the restored tree. Then `sudo make smoke`, whose
    Proxmox block fails on a new host until step 8. With
    `BACKUP_OFFBOX_REMOTE` set, it fails as well until an archive has gone
    off the VM again, "no archive has been copied off the VM", since the

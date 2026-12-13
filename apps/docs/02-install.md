@@ -132,21 +132,20 @@ make setup
 | `packages` | root | Podman and its parts, those a rootless account needs among them, and Debian's other packages the VM needs, at or above their floors in `../tools/host-packages.txt`. It refuses a release other than Debian 13 (trixie), a package past its pin and a VM that still has Docker's engine. Again at each `make reload` |
 | `preflight` | you | the tools, rootless Podman's `newuidmap` among them, and that `LAN_IF` really holds `VM_APPS_HOST`. It makes `.env` from the example if there is none, and stops |
 | `env` | you | generates `SEARXNG_SECRET` and `CONVERTX_JWT_SECRET` while empty, never replacing one that is set. Where empty it also sets ConvertX's account, `CONVERTX_EMAIL` and `CONVERTX_PASSWORD`, and changedetection.io's password, `CHANGEDETECTION_PASSWORD`, keeping a password already set in changedetection.io's Settings as its hash alone. It makes `CHANGEDETECTION_SALTED_PASS`, the hash changedetection.io checks, from the password, afresh only when the password changes |
-| `validate` | you | `scripts/validate.sh`, the same gate as `make validate` |
+| `validate` | you | `scripts/validate.sh --install`, the same gate as `make validate`, printing only what fails |
 | `host` | root | refuses a kernel without IPv6, then makes the `apps` account at `PUID`, the trees in `CONFIG_ROOT`, bridge filtering, the account's subordinate IDs, lingering session and Podman settings and the two networks in its Podman. Then the OS baseline, `../tools/host-baseline.sh`: unattended-upgrades for Debian's security suite and point updates, rebooting at `HOST_REBOOT_TIME` when they need it, sudo-rs as sudo once it reads the policy cleanly (`../tools/sudo-rs.sh`), su for the group `sudo` alone, the kernel's settings in `../tools/kernel-hardening.conf` and SSH, installed if missing and held to the estate's keys-only policy once an account that can sudo holds a key, which it asks for on a terminal |
 | `firewall` | root | applies `table inet apps`, then waits for you to type `keep` |
 | `stack` | root | pulls the pinned images and pulls or builds those made here into the account's, renders its units and stops and removes those of a profile switched off, restarts any that changed or started before Podman's settings last did, and waits for every container to be healthy. Then, with `convert` on, it makes ConvertX's account from `.env` (`scripts/convertx-account.sh`) |
 | `schedule` | root | the backup, drill and smoke timers, the off-box push with both its variables set, and the failure alert with `ALERT_URL` |
-| `backup` | root | the first archive, so the smoke test finds one. The timer's first is that night |
-| `smoke` | root | proves the result |
+| `backup` | root | the first archive, which `make smoke` and its daily timer look for. The timer's first is that night |
 
 At the `firewall` step, open a second SSH session before typing `keep`: if the
 new session cannot connect, let the 120 seconds run out and the previous table
 comes back. A step that fails names the command that resumes from it.
 
-On a first install the `smoke` step fails on one thing that only you can
-settle, and says so: **Proxmox's firewall**, not yet in force
-(docs/01-proxmox.md, section 6). Then `./scripts/setup.sh --from smoke`.
+Setup does not run the smoke test. On a first install `sudo make smoke`
+fails on one thing that only you can settle, and says so: **Proxmox's
+firewall**, not yet in force (docs/01-proxmox.md, section 6).
 
 ## 4. First run, app by app
 

@@ -1381,8 +1381,8 @@ reads.
 It holds each declared network to an egress class (`EGRESS` in `smoke.sh`,
 by the network's name less `apps_`), probes with `--cap-drop ALL`, pairs
 every "must not" with a control opened from the VM itself, and fails while
-no backup is younger than 26 hours. `setup.sh` makes the first archive
-before its own smoke step.
+no backup is younger than 26 hours. `setup.sh` makes the first archive,
+so the first `make smoke` after an install finds one.
 
 **Why.** Names, ports, health paths and state mounts are what the stack
 files say, as the gateway's monitors read them. `APPS_NETWORKS` keeps its

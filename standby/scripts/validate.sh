@@ -15,7 +15,14 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "${ROOT}" || exit 1
 fail=0
 
-pass() { printf 'OK    %s\n' "$1"; }
+# make setup and make reload pass --install: this host's .env and what it
+# makes are checked, and a check that passes is not printed. The tests of
+# the repository itself that need no .env, which CI runs at every commit,
+# are left out. make validate runs everything.
+INSTALL=0
+[[ "${1:-}" == --install ]] && INSTALL=1
+
+pass() { ((INSTALL)) || printf 'OK    %s\n' "$1"; }
 bad()  { printf 'FAIL  %s\n' "$1"; fail=1; }
 note() { printf 'note  %s\n' "$1"; }
 
@@ -1326,12 +1333,15 @@ fi
 # The diagrams are documentation that can break silently. A mermaid block that
 # does not parse renders as an error box, and a diagram naming a variable this
 # deployment does not have is the same defect as a check that cannot fail.
+# They are the repository's alone, so make setup leaves them out.
 # ---------------------------------------------------------------------------
 docs=()
 for doc in README.md AGENTS.md docs/*.md; do
   [[ -f "${doc}" ]] && docs+=("${doc}")
 done
-if [[ ${#docs[@]} -eq 0 ]]; then
+if ((INSTALL)); then
+  :
+elif [[ ${#docs[@]} -eq 0 ]]; then
   note "no README.md, AGENTS.md or docs/ to check for diagrams"
 else
   mermaid="$(python3 - "${docs[@]}" <<'MERMAIDPY'
@@ -1449,9 +1459,9 @@ fi
 # ---------------------------------------------------------------------------
 # Deliberately not setup steps: sourced or called by other scripts, and the
 # work the timers run. standby-watch.sh from standby-watch.timer, heartbeat.sh
-# from standby-heartbeat.timer, alert.sh from standby-alert@.service. smoke.sh
-# and validate.sh are steps of their own.
-outside=(lib.sh dns-clients.sh render.sh setup.sh alert.sh standby-watch.sh heartbeat.sh)
+# from standby-heartbeat.timer, alert.sh from standby-alert@.service, smoke.sh
+# from standby-smoke.timer and make smoke. validate.sh is a step of its own.
+outside=(lib.sh dns-clients.sh render.sh setup.sh alert.sh standby-watch.sh heartbeat.sh smoke.sh)
 uncovered=""
 for script in scripts/*.sh; do
   base="$(basename "${script}")"

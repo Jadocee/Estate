@@ -32,7 +32,7 @@ root, and every later command as you could not read it.
 | `packages` | yes | `../tools/host-packages.sh`: Podman, netavark, aardvark-dns, crun, conmon and catatonit from Debian's archive, at or above their floors in `../tools/host-packages.txt`. It adds CrowdSec's distribution-neutral source for the bouncer step, under the key in `../tools/apt-keys/`, and installs Debian's other packages at or above their floors, PyYAML, dig, logrotate, qrencode, age and rclone among them. keepalived and arping join them while `DNS_VIP` is set. First because the env step asks Podman for an earlier install's volumes. Again at each `make reload`, so a floor raised in the repository reaches the Pi at its next reload. Refuses a release other than Debian 13 (trixie) before it writes anything, and takes away the backports source and pin an earlier run wrote for that release. It also refuses a package past its pin, and a host with Docker's engine. It installs Raspberry Pi's archive keyring at 2025.1+rpt1 where an older one binds the archive's key by SHA-1, which apt refuses, and waits for another apt that holds the lock, as the daily update does just after a boot. Then it refuses packages that dpkg left unpacked or half configured, as a stopped upgrade leaves them |
 | `env` | no | creates `.env` at mode 600, reads the LAN and the zone from this host and, on a terminal, asks for the values only you know. It generates the thirteen secrets, `WG_ADMIN_PASSWORD`, `AUTHENTIK_BOOTSTRAP_PASSWORD` and `UPTIME_KUMA_PASSWORD` among them, and the pair Dozzle and its agents authenticate each other with, by `scripts/dozzle-pair.sh`. It refuses while an earlier install's volumes still hold the old ones ([Reinstalling](#reinstalling)), and while Podman cannot be asked whether they do, which it asks through sudo |
 | `preflight` | no | checks for podman, python3 and PyYAML, which the packages step installed, then warns if nft or logrotate is missing. It checks that `.env` is mode 600, narrowing it if not. It also checks that Podman runs 64-bit and that `.env`'s `LAN_SUBNET` and `ROUTER_IP` are this host's own network and route |
-| `validate` | no | every pre-flight check below |
+| `validate` | no | the pre-flight checks below, as `validate.sh --install` ([Validation](#validation)) |
 | `host` | yes | networks, volumes, sysctls, Podman's settings and its API socket, the journal's cap, Wi-Fi and Bluetooth off from the next boot, then the OS baseline, `../tools/host-baseline.sh`: unattended-upgrades for Debian's security suite and point updates and the Raspberry Pi archive, a reboot they need at `HOST_REBOOT_TIME` or none, sudo-rs as sudo once it reads the policy cleanly (`../tools/sudo-rs.sh`), su for the group `sudo` alone, the kernel's settings in `../tools/kernel-hardening.conf` ([03-security.md](03-security.md#the-kernel-on-every-host)), and SSH, installed if it is not and held to the estate's policy ([03-security.md](03-security.md#ssh-on-every-host)), keys alone among it, once an account that can sudo holds a key, which on a terminal it asks for. Without one, password logins stay on and `make smoke` fails |
 | `stack` | yes | `../tools/stack.sh . up`: the units rendered and put where Quadlet reads them, `gateway.target` started and each unit waited for until healthy. Then restarts any of Traefik, Squid, Vector and CrowdSec still running on an older render, whichever command rendered it, and any service still running on an older file it mounts from `config/static`: CrowdSec's `acquis.yaml` and `start.sh`, Unbound's `unbound.conf`, Dozzle's `dozzle.yml` and the three socket proxies' configurations. First, the firewall step, when the loaded ruleset does not name every bridge the host step made |
 | `adguard` | yes | completes AdGuard's setup wizard from the host, with `ADGUARD_USER` and the `ADGUARD_PASSWORD` the `env` step generates, at AdGuard's own address, where nothing else reaches it. Then it holds the settings the gateway depends on, the household's look among them: the upstream, the rate limit, the cache and the `*.${DOMAIN}` rewrite, with filtering and rewrites on (`adguard-setup.sh`, and `make adguard` alone) |
@@ -46,7 +46,6 @@ root, and every later command as you could not read it.
 | `heartbeat` | no | with `HEALTHCHECKS_API_KEY` set and `HEARTBEAT_URL` empty, makes the heartbeat's check on healthchecks.io, or finds the one already named `gateway heartbeat`, stores its ping URL as `HEARTBEAT_URL` and empties the key (`../tools/healthchecks.py`, and [Being told when the Pi goes quiet](#being-told-when-the-pi-goes-quiet)). A refused key fails the step. healthchecks.io out of reach leaves `.env` as it was, for the next `make reload` |
 | `schedule` | yes | rotation, pruning, nightly backup, weekly drill, daily smoke test, CrowdSec's daily upkeep, the dashboard's CrowdSec and updates summaries, the off-box copy once `BACKUP_OFFBOX_REMOTE` and `BACKUP_AGE_RECIPIENT` are set, the standby sync once its account is in `.env`, the heartbeat once `HEARTBEAT_URL` is and the WireGuard geoblock's list once `GEO_ALLOW` is, its first list loaded at once ([03-security.md](03-security.md#geoblocking-wireguard)) |
 | `filters` | no | the default AdGuard blocklists, nineteen of them, the topics `ADGUARD_BLOCK` names, and the rules for the robot vacuum, the television and the work network. A reload applies all but the blocklists |
-| `smoke` | yes | proves the running deployment works: advisory on a first run |
 
 The `env` step reads the LAN from this host's default route: `LAN_IF`,
 `LAN_SUBNET`, `PI_LAN_IP` as the address the Pi has now, `ROUTER_IP` and
@@ -248,6 +247,15 @@ Individual steps, when something needs redoing:
 The last group enforces the invariants in AGENTS.md mechanically. If a check
 fails, the fix is the configuration, not the check.
 
+`make setup` and `make reload` run it as `validate.sh --install`. A check that
+passes is not printed, so what is left is each failure, each note and the last
+line. The checks that test the repository rather than this host are left out:
+the CrowdSec entrypoint and the socket proxy's template against their images,
+Vector's redaction run over samples, `standby-sync.sh`'s self-test and the
+diagrams. CI runs those at every pull request, and `make validate` runs
+everything. Neither install nor reload ends in `make smoke`: run it once the
+post-install steps are done, and the daily timer runs it after that.
+
 ### Where a value in `.env` ends up
 
 A variable that did not arrive is behind several of the failure modes in
@@ -322,7 +330,7 @@ preflight and the blocklists. Each step changes only what differs:
 | Step | In a reload |
 |---|---|
 | `sso` | makes a VM's seed and derives an OpenID client's secret where `.env` holds none, keeping every value already set, so a client added to `access.yaml` gets its secret here. A new seed is named, to be copied once into that VM's `.env` as `SSO_SEED` |
-| `validate` | every check, as always. Nothing is applied from an `.env` that fails |
+| `validate` | `validate.sh --install`, as at install. Nothing is applied from an `.env` that fails |
 | `host` | this host's resolvers, sysctls and Podman's settings, with any network or volume that is missing |
 | `stack` | runs the firewall step first when the loaded ruleset does not name every bridge the host step made, so no container is moved onto a network it drops. Then restarts each unit whose settings changed, and each that reads a rendered file that changed, or a changed file it mounts from `config/static` as it is: CrowdSec's `acquis.yaml` and `start.sh`, Unbound's `unbound.conf`, Dozzle's `dozzle.yml` and the three socket proxies' configurations. A restart is a new container from the unit, and Traefik watches only its routes. It starts the DDNS updater when `COMPOSE_PROFILES` names `ddns`, and stops and removes its unit when it no longer does |
 | `authentik` | compares Authentik with its blueprints and applies only those it differs from: a changed `DOMAIN` moves every forward-auth host and the outpost's sign-in address, a changed `*_OIDC_CLIENT_SECRET` reaches its client, and an edit made in the UI since is undone. While they agree nothing is written |
@@ -332,7 +340,6 @@ preflight and the blocklists. Each step changes only what differs:
 | `bouncer` | a key the LAPI refuses is registered again. The bouncer restarts only if its configuration changed |
 | `crowdsec` | the allowlist brought to `CROWDSEC_ALLOWLIST` and the whitelist, a value removed from either leaving it as well. A console option turned on since is turned off, a missing Central API registration made and the enrolment sent where `CROWDSEC_ENROL_KEY` is newly set. CrowdSec reloads only when an option or the registration changed, or the console has accepted it since. A value it will not take stops `make validate` first |
 | `failover`, `schedule` | rewritten, then reloaded where their inputs changed |
-| `smoke` | the whole deployment, checked afterwards |
 
 Every reload ends by naming what `.env` also describes and no script here can
 change: the router, the public DNS records, AdGuard's own settings, each VM's
@@ -1184,7 +1191,8 @@ the plan. A cold spare is:
    ./scripts/setup.sh --only validate
    ./scripts/setup.sh --only host      # networks, volumes, the OS baseline, the secret files
    sudo ./scripts/restore.sh --from /srv/backup/gateway/<generation>
-   ./scripts/setup.sh --from stack     # every step after, schedule and smoke among them
+   ./scripts/setup.sh --from stack     # every step after, schedule among them
+   sudo make smoke
    ```
 
    Then the host steps a restore leaves to you, above: `dmz-setup.sh`,

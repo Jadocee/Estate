@@ -165,9 +165,10 @@ rather than harden it. Squid sits on `gw_edge`, which is why its configuration
 has to deny `internal_dst`. Without that deny, a LAN client could proxy to a
 container's `gw_edge` address and arrive behind the Traefik chain that was
 supposed to authenticate it. Container names do not resolve through Squid:
-`dns_nameservers ${PI_LAN_IP}` replaces the resolvers Podman gives it, no
-network here has a name service and AdGuard holds no container names. The deny
-would refuse them anyway, since a `dst` ACL matches the resolved address.
+`dns_nameservers 172.28.0.12`, AdGuard's address on `gw_edge`, replaces the
+resolvers Podman gives it, no network here has a name service and AdGuard holds
+no container names. The deny would refuse them anyway, since a `dst` ACL
+matches the resolved address.
 
 ## Design decisions
 

@@ -14,7 +14,14 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "${ROOT}" || exit 1
 fail=0
 
-pass() { printf 'OK    %s\n' "$1"; }
+# make setup and make reload pass --install: this host's .env and what it
+# makes are checked, and a check that passes is not printed. The tests of
+# the repository itself that need no .env, which CI runs at every commit,
+# are left out. make validate runs everything.
+INSTALL=0
+[[ "${1:-}" == --install ]] && INSTALL=1
+
+pass() { ((INSTALL)) || printf 'OK    %s\n' "$1"; }
 bad()  { printf 'FAIL  %s\n' "$1"; fail=1; }
 note() { printf 'note  %s\n' "$1"; }
 
@@ -1894,7 +1901,8 @@ print("\n".join(problems) or "CLEAN")
   # start.sh ends by running the image's entrypoint by name. Where the image is
   # at hand, ask it, so a release that renames its entrypoint fails here and
   # not as a container that cannot start. Not pulled is said, not passed.
-  if [[ -z "${cs_image}" || -z "${cs_entry}" ]]; then
+  # A test of the repository against the image, which make setup leaves out.
+  if ((INSTALL)) || [[ -z "${cs_image}" || -z "${cs_entry}" ]]; then
     :
   elif ! timeout 20 podman image exists "${cs_image}" </dev/null >/dev/null 2>&1; then
     note "start.sh's last step was not compared with ${cs_image}'s entrypoint: not pulled into this user's storage, or Podman is not here"
@@ -2412,8 +2420,9 @@ PROXYPY
     printf '%s\n' "${proxycheck}" | sed 's/^/      /'
   fi
   # The recorded hash is only as good as the copy it was taken from. Where the
-  # image is at hand, ask it. Not pulled is said, not passed.
-  if [[ -z "${proxy_image}" ]]; then
+  # image is at hand, ask it. Not pulled is said, not passed. A test of the
+  # repository against the image, which make setup leaves out.
+  if ((INSTALL)) || [[ -z "${proxy_image}" ]]; then
     :
   elif ! timeout 20 podman image exists "${proxy_image}" </dev/null >/dev/null 2>&1; then
     note "the socket proxy's template was not compared with ${proxy_image} itself: not pulled into this user's storage, or Podman is not here"
@@ -2482,6 +2491,8 @@ with open(out + "/want.json", "w") as f:
 REDACTPY
   then
     bad "could not read remote_redacted out of vector/remote.yaml.tmpl, so what the off-box sink blanks is unverified"
+  elif ((INSTALL)); then
+    :
   elif [[ -z "${vector_image}" ]]; then
     note "Vector's image is not in the stacks' model, so remote_redacted was not run on sample lines"
   elif ! timeout 20 podman image exists "${vector_image}" </dev/null >/dev/null 2>&1; then
@@ -2583,7 +2594,8 @@ fi
 # value would widen DNS silently rather than fail. Unbound is AdGuard's
 # upstream by address, the same address on both hosts, because AdGuard
 # resolves an upstream NAME through its public bootstrap servers, never
-# through its container's resolvers. keepalived probes it there too.
+# through its container's resolvers. keepalived probes it there too. AdGuard's
+# own address on gw_edge is fixed for Squid, which resolves there.
 # AdGuard's work volume is mounted nocopy, or the 0700 it asks for is lost. And
 # its setup wizard suggests the admin port Traefik routes to, since the wizard's
 # own default, 80, leaves dns.DOMAIN answering 502 and the container unhealthy.
@@ -2593,6 +2605,7 @@ if command -v python3 >/dev/null; then
 import ipaddress, json, os, re, sys
 
 UNBOUND = "172.28.1.53"
+ADGUARD_EDGE = "172.28.0.12"
 try:
     services = json.load(open(sys.argv[1]))["services"]
     agh, unbound = services["adguardhome"], services["unbound"]
@@ -2643,19 +2656,31 @@ if subnet is None:
     problems.append("could not read gw_dns's subnet from host-prep.sh's NETWORKS")
 elif ipaddress.ip_address(UNBOUND) not in subnet:
     problems.append("%s is outside gw_dns (%s in host-prep.sh), so Podman cannot assign it" % (UNBOUND, subnet))
+got = ((agh.get("networks") or {}).get("edge") or {}).get("ipv4_address")
+if got != ADGUARD_EDGE:
+    problems.append("adguardhome's address on gw_edge is %r, not %s: Squid's dns_nameservers, Traefik's "
+                    "route to its admin port and the hosts lines all name that address" % (got, ADGUARD_EDGE))
+try:
+    squid = open("config/templates/squid/gateway.conf.tmpl").read()
+except OSError:
+    squid = ""
+if not re.search(r"^dns_nameservers %s$" % re.escape(ADGUARD_EDGE), squid, re.M):
+    problems.append("Squid's template does not resolve at %s, AdGuard on gw_edge: any other address "
+                    "either leaves the bridge and comes back through NAT, or is not AdGuard"
+                    % ADGUARD_EDGE)
 print("\n".join(problems) if problems else "CLEAN")
 DNSNETPY
 )"
   if [[ "${dnsnet}" == CLEAN ]]; then
-    pass "AdGuard publishes 53 on PI_LAN_IP$( ((FAILOVER)) && printf ' and DNS_VIP') alone, its work volume keeps 0700, its wizard suggests the port Traefik routes to, and Unbound sits at 172.28.1.53 on gw_dns"
+    pass "AdGuard publishes 53 on PI_LAN_IP$( ((FAILOVER)) && printf ' and DNS_VIP') alone, its work volume keeps 0700, its wizard suggests the port Traefik routes to, Squid resolves at its 172.28.0.12 on gw_edge and Unbound sits at 172.28.1.53 on gw_dns"
   elif [[ "${dnsnet}" == UNREADABLE ]]; then
     bad "could not read adguardhome and unbound from the stacks' model: their addresses are unverified"
   else
-    bad "AdGuard's or Unbound's stack settings are wrong, or the check failed:"
+    bad "AdGuard's, Unbound's or Squid's resolver settings are wrong, or the check failed:"
     printf '%s\n' "${dnsnet}" | sed 's/^/      /'
   fi
 else
-  note "python3 absent: AdGuard's published addresses and Unbound's address were not checked"
+  note "python3 absent: AdGuard's published addresses, Unbound's address and Squid's resolver were not checked"
 fi
 
 # Authentik keeps uploads below /data/media, which its image links to /media,
@@ -8259,7 +8284,7 @@ if [[ ! -f "${SYNCSH}" ]]; then
   note "standby-sync.sh's log verdict NOT checked: ${SYNCSH} does not exist"
 elif [[ ! -x "${SYNCSH}" ]]; then
   bad "${SYNCSH} is not executable: gateway-standby-sync.service cannot run it"
-else
+elif ((INSTALL == 0)); then
   logs="${RENDERED}/synclogs"
   mkdir -p "${logs}"
   at='"ts":"2026-09-26T09:07:02.114+1000","logger":"sync"'
@@ -9511,9 +9536,12 @@ fi
 # variable this deployment does not have is the same defect as a check that
 # cannot fail: it looks like information. Full parsing needs the mermaid
 # library, which has no business on a Pi. These are the failures that can be
-# caught without it.
+# caught without it. They are the repository's alone, so make setup leaves
+# them out.
 # ---------------------------------------------------------------------------
-if ! mermaid="$(python3 - README.md AGENTS.md docs/*.md 2>&1 <<'MERMAIDPY'
+if ((INSTALL)); then
+  :
+elif ! mermaid="$(python3 - README.md AGENTS.md docs/*.md 2>&1 <<'MERMAIDPY'
 import pathlib, re, sys
 
 # GitHub renders these. Anything else: a typo in the type, or a diagram kind
@@ -10805,7 +10833,7 @@ fi
 # ---------------------------------------------------------------------------
 # Deliberately not setup steps: sourced libraries, things other scripts call,
 # work the schedule timers run, and operator tools.
-outside=(lib.sh pg-lib.sh trusted-admin.sh render.sh setup.sh gateway-ctl.sh backup.sh backup-push.sh restore.sh cache-report.sh check-tags.sh alert.sh heartbeat.sh client-check.sh lan-inventory.sh failover-ctl.sh standby-sync.sh invite.sh authentik-password.sh wg-easy-totp.sh geo-allow.sh crowdsec-summary.sh updates-summary.sh renovate-key.sh personal-profile.sh log-prune.sh proxmox-host.sh proxmox-vm.sh wan.sh)
+outside=(lib.sh pg-lib.sh trusted-admin.sh render.sh setup.sh gateway-ctl.sh backup.sh backup-push.sh restore.sh cache-report.sh check-tags.sh alert.sh heartbeat.sh client-check.sh lan-inventory.sh failover-ctl.sh standby-sync.sh invite.sh authentik-password.sh wg-easy-totp.sh geo-allow.sh crowdsec-summary.sh updates-summary.sh renovate-key.sh personal-profile.sh log-prune.sh proxmox-host.sh proxmox-vm.sh wan.sh smoke.sh)
 uncovered=""
 for script in scripts/*.sh; do
   base="$(basename "${script}")"

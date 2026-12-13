@@ -1099,7 +1099,14 @@ if need curl; then
     # whatever the internet does.
     outward="proxies outward and denies"
     if [[ "${ext}" == "000" ]]; then
-      bad "Squid took a connection on ${PI_LAN_IP}:3128 but gave no answer in 10 s for deb.debian.org: its DNS or the internet is down"
+      # An address needs no lookup, so an answer for one puts the silence on
+      # Squid's resolver, AdGuard on gw_edge, and none on the internet.
+      lit="$(http 8 -x "http://${PI_LAN_IP}:3128" http://1.1.1.1/)"
+      if [[ "${lit}" =~ ^[23] ]]; then
+        bad "Squid gave no answer in 10 s for deb.debian.org but fetched http://1.1.1.1/ by address: AdGuard on gw_edge is not answering its lookups"
+      else
+        bad "Squid took a connection on ${PI_LAN_IP}:3128 but gave no answer in 10 s for deb.debian.org, and none that succeeded for http://1.1.1.1/ by address (${lit}): its container cannot reach the internet"
+      fi
       outward="denies"
     elif [[ ! "${ext}" =~ ^[23] ]]; then
       bad "Squid returned ${ext} for an external request: it answers, but cannot fetch outward"
@@ -2623,16 +2630,18 @@ else:
               "turn SNMP off (docs/05-router.md §11)")
     for key, port, name in (("ssh", 22, "SSH"), ("telnet", 23, "Telnet")):
         if probes[key] == "open":
-            print("FAIL the router accepts %s on %d from %s, and so from every container on the Pi: turn it "
-                  "off, or limit its management to ADMIN_SUBNET (docs/05-router.md §11)" % (name, port, pi))
+            print("FAIL the router accepts %s on %d from %s, so from anything in the Pi's own network "
+                  "namespace, wg-easy included: turn it off, or limit its management to ADMIN_SUBNET "
+                  "(docs/05-router.md §11)" % (name, port, pi))
     if ipaddress.ip_address(pi) in admin:
         print("NOTE PI_LAN_IP is inside ADMIN_SUBNET, so the router's web UI answering it is not a fault here")
     else:
         for key, port in (("http", 80), ("https", 443)):
             if probes[key] == "open":
                 line = status_line(port)
-                print("FAIL the router's web UI accepts %s on %d%s, and so every container on the Pi: limit its "
-                      "management to ADMIN_SUBNET (docs/05-router.md §11)"
+                print("FAIL the router's web UI accepts %s on %d%s, so anything in the Pi's own network "
+                      "namespace, wg-easy included, reaches it: limit its management to ADMIN_SUBNET "
+                      "(docs/05-router.md §11)"
                       % (pi, port, " (%s)" % line if line else ""))
     print("OK the router offers %s no UPnP, NAT-PMP or PCP, no SNMP on 'public', no SSH, no Telnet%s"
           % (pi, "" if ipaddress.ip_address(pi) in admin else " and no web UI"))

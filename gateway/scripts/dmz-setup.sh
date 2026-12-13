@@ -500,8 +500,3 @@ else
   revert
   exit 1
 fi
-
-echo
-# sed reads to the end: head would exit early, and SIGPIPE under pipefail
-# would fail the step after the ruleset was kept.
-nft list table inet gateway | sed -n '1,15p'
