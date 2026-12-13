@@ -6666,9 +6666,9 @@ for method, path, header, refused in (
                         % (what, winner[0]))
 
 # Ghostfolio's security-token sign-in, POST /api/v1/auth/anonymous, signs in
-# with any account's token around Authentik (auth.controller.ts at 3.104.0),
+# with any account's token around Authentik (auth.controller.ts at 3.105.0),
 # and the anonymous sign-up and the two routes that issue a new token make
-# one (user.controller.ts at 3.104.0). NestJS on Express takes each route in
+# one (user.controller.ts at 3.105.0). NestJS on Express takes each route in
 # any case and with a trailing slash. Each request below must be taken on
 # wealth.${DOMAIN} by a router on noop@internal, and Ghostfolio's own pages,
 # API and sign-in by none.
@@ -6701,7 +6701,7 @@ for method, path, refused in (
 
 # Aurral's onboarding makes an administrator of whoever completes it while
 # Aurral has none, and links Aurral to an aurral.org account
-# (backend/routes/onboarding.ts at v3.3.0). The media VM completes it before
+# (backend/routes/onboarding.ts at v3.4.0). The media VM completes it before
 # Aurral serves, and each request below must still be taken on
 # music.${DOMAIN} by a router on noop@internal, in any case and with a
 # trailing slash, and Aurral's own pages, API, sign-in and Subsonic API by none.

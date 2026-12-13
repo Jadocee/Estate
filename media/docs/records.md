@@ -794,11 +794,18 @@ one finished download, on a test host's Docker.
 
 Not run: against the real Starr apps.
 
-### The \*arrs and qBittorrent (2026-12-07)
+### The \*arrs and qBittorrent (2026-12-12)
 
 Each from an empty `/config`, with the stack's capabilities, account and Forms
 authentication, on a test host's Docker unless a line names Podman.
 
+- On 2026-12-12, qBittorrent 5.3.1's build ls493 and Sonarr 4.0.20's ls9,
+  under Podman 4.9.3, taken before the three days the estate waits.
+  Sonarr's changes SQLite's library to 3.54.1 and xz to 5.8.5 alone, and
+  answered `/ping` with 200. qBittorrent's changes libffi to 3.8.3, Python
+  to 3.14.11 and SQLite's library to 3.54.1, and its readiness check now
+  reads `[WebUI]`'s `Address`, which the estate seeds as `*` and the check
+  takes as `localhost`, as before. Its web interface answered 200.
 - On 2026-12-11, Prowlarr 3.1.0's build ls172 and SABnzbd 5.1.3's ls285,
   under Podman 4.9.3 with no network and the stack's capabilities, taken
   before the three days the estate waits. Each changes Alpine's packages:
@@ -845,25 +852,31 @@ authentication, on a test host's Docker unless a line names Podman.
 
 Not run: against real indexers or a real library, nor through the tunnel.
 
-### FlareSolverr (2026-12-06)
+### FlareSolverr (2026-12-12)
 
-Built here over Debian's current packages with Podman 4.9.3, and run with the
-stack's flags on a network with no route out.
+Built here over Debian's current packages with Podman 4.9.3.
 
 - On 2026-11-16, upstream's image and this one side by side: upstream's loaded
   a page under a forged certificate, and this one answered it with Chromium's
   `ERR_CERT_AUTHORITY_INVALID`. Trivy found 2 CRITICAL and 7 HIGH with fixes,
   against upstream's 39 and 2,030, none of them reached here.
-- On Chromium and ChromeDriver 156.0.8078.129 it was ready in a second, as
+- On 2026-12-06, on Chromium and ChromeDriver 156.0.8078.129, with the
+  stack's flags on a network with no route out: ready in a second, as
   `flaresolverr` with no capability. A plain page loaded in 0.9 seconds and a
   trusted one in 1.1, and a forged certificate was refused with
   `ERR_CERT_AUTHORITY_INVALID` in 8.2, its page never served. Solving took 141
   tasks at most. Run beside another test on the same machine, one request for
   the forged page outran its 30-second limit and was answered 500, with no
   page.
+- On 2026-12-12, the floor moved to 156.0.8078.149-1~deb12u1, taken before
+  the three days the estate waits. The build installed that release of
+  Chromium and ChromeDriver and passed its checks. On the machine's own
+  network, FlareSolverr 3.5.2 found Chromium 156 at `/usr/bin/chromium` and
+  solved a plain page served on loopback, 200 with `Challenge not
+  detected!`.
 
-Not run: in gluetun's namespace, or against a Cloudflare challenge through the
-tunnel.
+Not run: in gluetun's namespace, against a Cloudflare challenge through the
+tunnel, or the forged certificate on 156.0.8078.149.
 
 ### Decluttarr, Bookshelf, Janitorr and Jellystat (2026-11-30)
 
@@ -900,15 +913,22 @@ the fixture's renders.
 Not run: Decluttarr acting on a download, Janitorr deleting anything, or
 Postgres under a memory limit.
 
-### qui (2026-12-01)
+### qui (2026-12-12)
 
+- The published v1.38.0, on 2026-12-12, taken before the three days the
+  estate waits: on Podman 4.9.3 with the stack's command, the repository's
+  `config.toml` read-only and its environment, as 1000:1000, read-only and
+  with no capability, it applied 150 migrations to an empty `/config` and
+  `/health` answered 200. Signed in, every Problem report route answered
+  404 and a `PUT` to their switch 403, while `/api/application/info` read
+  `problemReports` true and no experimental feature, the switch's default.
+  `make validate` failed `QUI__EXPERIMENTAL_FEATURES` and `config.toml`'s
+  `experimentalFeatures` each naming `problemReports`.
 - The published v1.37.0, on 2026-11-30: healthy in 2 seconds by the stack's
-  check, as `PUID`, read-only and with no capability, its time Sydney's. A
-  Host outside `QUI__ALLOWED_HOSTS` was answered 400. `create-user`, as
-  `qui-account.sh` runs it, made the account, and the problem report route
-  answered 403.
+  check, its time Sydney's. A Host outside `QUI__ALLOWED_HOSTS` was answered
+  400, and `create-user`, as `qui-account.sh` runs it, made the account.
 - From an empty qui, `--check` failed its instance as missing, and the
-  converge made it by qBittorrent's API key with Local Filesystem Access and
+  converge made it by qBittorrent's API key with Local file access and
   set the orphan scan to 1440 minutes with Auto-cleanup off. Six faults
   planted were each reported and put back, and a wrong `QUI_PASSWORD` left
   qui alone with a note.
@@ -991,14 +1011,24 @@ Not run: Soulseek's sign-in or a search, an album through soularr into
 Lidarr, a real Usenet provider or indexer and Homarr's SABnzbd integration
 (docs/gaps.md, items 50 and 51).
 
-### Aurral 3.3.0 (2026-12-08)
+### Aurral (2026-12-12)
 
-Under Podman in the sandbox, Aurral's image built from images/aurral and run
-as the stack runs it: as `PUID` on a read-only root with `/tmp` a tmpfs, no
-capability, and its plugin and Lidarr's root read-only. Beside it on a
-network of their own, each on its pin, ran qBittorrent, Prowlarr, Lidarr,
-SABnzbd, slskd and Jellyfin, with a stand-in name server for the stack's
-names.
+3.4.0, on 2026-12-12 and taken before the three days the estate waits,
+built from images/aurral under Podman 4.9.3, its patch applied to
+`api-KwhZsbx9.mjs`. Run as 1000:1000 on a read-only root with no capability:
+no cloudflared on `PATH`, and `/api/health/live` answered 200. The
+onboarding request `aurral.sh --onboard` makes answered 200, after which
+no onboarding was required and `onboardingComplete` read `true` from its
+database as the script reads it. Its settings, plugin and health routes
+and the plugin API's version are as 3.3.0's, so the converge below was not
+run again.
+
+3.3.0, on 2026-12-08, under Podman in the sandbox: Aurral's image built
+from images/aurral and run as the stack runs it, as `PUID` on a read-only
+root with `/tmp` a tmpfs, no capability, and its plugin and Lidarr's root
+read-only. Beside it on a network of their own, each on its pin, ran
+qBittorrent, Prowlarr, Lidarr, SABnzbd, slskd and Jellyfin, with a
+stand-in name server for the stack's names.
 
 - The build removed cloudflared, and failed as it should with the program
   moved within upstream's image and with a second copy on `PATH`. Aurral
@@ -1117,31 +1147,34 @@ What it showed:
 Not run: any of it on the VM, through CrowdSec's plugin or the VM's
 firewall, and a sign-in by passkey.
 
-### Aurral's limit on Subsonic guesses (2026-12-09)
+### Aurral's limit on Subsonic guesses (2026-12-12)
 
-images/aurral built under Podman 4.9.3 on the test host, and its patch
-reported `api-WIKPpVc8.mjs` as the file it changed. Each image ran with a
-fresh `/config`, its onboarding completed by the same request
-`aurral.sh --onboard` makes, and `TRUST_PROXY` set to the loopback
-address, from which a probe named each client in `X-Forwarded-For` and
-called `/rest/ping.view` as a player does.
+At 3.4.0, which reshaped the call the patch looks for and added OpenSubsonic
+API keys, answered error 44 when wrong. images/aurral built under Podman
+4.9.3 on the test host, and its patch reported `api-KwhZsbx9.mjs` as the
+file it changed. Each image ran with `/config` empty on a tmpfs, its
+onboarding completed by the same request `aurral.sh --onboard` makes, and
+`TRUST_PROXY` set to the loopback address, from which a probe in the
+container named each client in `X-Forwarded-For` and called
+`/rest/ping.view` as a player does.
 
-- Upstream's image answered the eleventh wrong password from one address
-  with 200 and error 40, as the first ten, and then signed the right one
-  in.
+- Upstream's image answered the eleventh of each kind of wrong credential
+  below from one address as it answered the first ten, and signed the
+  right password in.
 - The built image answered ten wrong passwords with 200 and error 40, and
   the eleventh with 429 and a `Retry-After` of 900 seconds. The right
   password from that address was then refused 429 too, and was signed in
   from another address.
-- Wrong tokens, a name with no account and a password Aurral cannot decode
-  each counted, and the eleventh of each was refused. Fifteen calls missing
-  `u`, error 10, counted nothing, and the right password from that address
-  was signed in after them.
+- Wrong API keys, error 44, wrong tokens, error 41, a name with no account
+  and a password Aurral cannot decode each counted, and the eleventh of
+  each was refused. Fifteen calls missing `u`, error 10, counted nothing,
+  and the right password from that address was signed in after them.
 - Ten wrong passwords from `2001:db8:0:a::1` refused the next from
-  `2001:db8:0:b::9`, in the same /56.
+  `2001:db8:0:b::9`, in the same /56, and not one from `2001:db8:1::9`.
 - The patch failed, naming why, on a copy of Aurral's server with the call
-  reshaped, with the function's error for tokens renamed, and on its own
-  output run a second time.
+  in 3.3.0's shape, with the function's error for tokens renamed, with the
+  API key's error renumbered, and on its own output run a second time. The
+  patch before this change failed on 3.4.0's server, finding no call.
 - Not run: under Podman 5.4.2, the VM, or a player's whole session through
   the gateway.
 

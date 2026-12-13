@@ -17,7 +17,7 @@
 # that read is CrowdSec AppSec's, and it runs only for sources lan-only then
 # refuses. aliasHeadersStrategy arrived in 3.7.12. Older refuses the static
 # configuration outright ("field not found"), which is the failure wanted.
-FROM docker.io/library/traefik:v3.8.2@sha256:72627d0bb6cf903d5bf83bc5c7ed623172b1d1abc3dd750cc00fb8f6890fe531 AS upstream
+FROM docker.io/library/traefik:v3.8.2@sha256:2726607832a1f9475c4b011547ccc27bba3d29bca70841696e46fd3f3cdaf267 AS upstream
 
 # The site stage unpacks. The image is upstream's with only the plugin's
 # directory copied over it.

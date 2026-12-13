@@ -164,12 +164,18 @@ ConvertX 8 at rest, and SearXNG 8 once its server was bound to IPv4.
 
 Not run: on this VM, or ConvertX converting.
 
-### SearXNG (2026-12-06)
+### SearXNG (2026-12-12)
 
-At its pin, built here from this tree's Dockerfile and run in the sandbox's
-media box on Podman 5.4.2, with this stack's flags as `tools/quadlet.py`
-renders them, `settings.yml` and `limiter.toml`. The box has no network and
-cannot apply a PID limit, so neither was there.
+The build of 2026-12-12, `24d2ed53d`, taken before the three days the
+estate waits, changes Yandex's engine alone. Built from this tree's
+Dockerfile on Podman 4.9.3 and run as 977:977 with `settings.yml` and
+`limiter.toml`, `/healthz` answered 200, and the tracker list asked GitHub
+first, with no way out to reach it.
+
+On 2026-12-06, at the pin before, built here from this tree's Dockerfile
+and run in the sandbox's media box on Podman 5.4.2, with this stack's flags
+as `tools/quadlet.py` renders them, `settings.yml` and `limiter.toml`. The
+box has no network and cannot apply a PID limit, so neither was there.
 
 - The tracker list asked GitHub first, then ClearURLs' two hosts. Python
   3.14.8 on Void Linux.
@@ -186,13 +192,25 @@ cannot apply a PID limit, so neither was there.
 
 Not run: a search that reaches an engine. On this VM.
 
-### changedetection.io (2026-12-11)
+### changedetection.io (2026-12-12)
 
-0.71.2's image built from its Dockerfile beside 0.71.1's, the archives
-copied in, as Podman 4.9.3 refuses `ADD --checksum`. Each started as the
-stack starts it, as 2000:2000 with `SALTED_PASS` set, against a stand-in
-site on Podman 4.9.3. Its tag was taken before the three days the estate
-waits for a release.
+0.71.3, on 2026-12-12 and taken before the three days the estate waits:
+its image built from its Dockerfile on Podman 4.9.3, the archives
+downloaded, checked against the Dockerfile's sums and copied in. Every
+check of the build held, the fetcher's `verify=False` still at lines 142
+and 180. In the image: `verify=True` twice, and a fresh datastore's own
+watches off. Started as 1000:1000 on a read-only root with no capability,
+it wrote a datastore at schema 36 with no watch, every file 1000's. `/`
+answered 200 and `/mcp/v1` 404, and `/settings` gave no CORS header to a
+foreign `Origin`, as 0.71.3 allows other sites `/api/*` and `/rss*` alone.
+It stopped in 1.1 seconds, exit 0. Its other fixes escape what watches
+show and tighten MCP's permissions, which `DISABLE_MCP` leaves off.
+
+On 2026-12-11, 0.71.2's image built from its Dockerfile beside 0.71.1's,
+the archives copied in, as Podman 4.9.3 refuses `ADD --checksum`. Each
+started as the stack starts it, as 2000:2000 with `SALTED_PASS` set,
+against a stand-in site on Podman 4.9.3. Its tag was taken before the
+three days the estate waits for a release.
 
 - Every check of the build held at 0.71.2: the diff page asks jsDelivr
   for the two scripts alone, the fetcher passes `verify=False` twice, now
@@ -390,7 +408,7 @@ does not match the password, `convert` on without `CONVERTX_EMAIL`, and
 
 Not run: on this VM, and ConvertX's account through the gateway's route.
 
-### The Omada controller (2026-12-09)
+### The Omada controller (2026-12-12)
 
 6.3.0.112, the pinned digest, on Podman 4.9.3, as the stack runs it apart
 from its account: 1000:1000, read-only with `init`, no capability,
@@ -419,8 +437,8 @@ set, its data and logs bound from an empty directory:
   20 seconds, exit 0, or at the grace period, killed, exit 137: three of
   four after a minute or more idle. In every stop MongoDB logged its
   shutdown within 10 seconds of SIGTERM, and the controller's own hook said
-  it had stopped. A dump of the threads while one waited showed Spring closing a
-  task scheduler and waiting for it to end.
+  it had stopped. A dump of the threads while one waited showed Spring
+  closing a task scheduler and waiting for it to end.
 - The same release's rebuild of 2026-12-09, `sha256:09226ee2ed2c`, which
   moves MongoDB from 8.0.38 to 8.0.40 and takes Ubuntu's updates to glibc,
   Expat, HarfBuzz and zstd: over the data the earlier build wrote,
@@ -438,6 +456,14 @@ set, its data and logs bound from an empty directory:
   the keystore made again from the same certificates. Run as above with no
   network, `/api/info` answered 200 with 6.3.0.112 in 25 seconds,
   `configured` false, and `CapEff` read 0 as the account 1000.
+- On 2026-12-12, the tag's next rebuild (`sha256:c2b389125a77` in
+  `sha256:22ec0c53363d`'s place), taken before the three days the estate
+  waits. Its 48 differing files of 4,507 are Ubuntu's updates to tar
+  (1.35+dfsg-3ubuntu0.5) and GnuPG (2.4.4-2ubuntu17.7), Java's trusted
+  certificates, `data-html.tar.gz`, `/etc/shadow` and logs, the
+  controller's libraries as they were. Run as above with no network,
+  `/api/info` answered 200 with 6.3.0.112 and API version 3, `configured`
+  false. Its stop ran out the 10 seconds given here and was killed.
 
 Not run: on this VM or under its units, Podman 5.4.2's rootless relay, a
 device's adoption, the Backup Schedule writing `autobackup`, a restore, a

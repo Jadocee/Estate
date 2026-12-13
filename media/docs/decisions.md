@@ -3779,7 +3779,7 @@ Standard: every album it fetches is refused at import.
 ### qui (2026-12-01)
 
 qui, autobrr's web interface for qBittorrent, is qBittorrent's frontend at
-`qbit.${DOMAIN}` on `chain-admin`, at v1.37.0, pinned by tag and digest. It
+`qbit.${DOMAIN}` on `chain-admin`, at v1.38.0, pinned by tag and digest. It
 runs as the stack's account with no capability, a read-only root and `/tmp`
 a `noexec` tmpfs, on `media_ingress` and `media_apps` alone. It sees
 `torrents/` alone of `DATA_ROOT`, at qBittorrent's own path,
@@ -3792,7 +3792,7 @@ su-exec or chown (`distrib/docker/entrypoint.sh`), and it writes only
 alias with `QBITTORRENT_API_KEY`, the bearer key qBittorrent 5.3 takes for
 its API.
 
-Local Filesystem Access needs qBittorrent's files at the paths qBittorrent
+Local file access needs qBittorrent's files at the paths qBittorrent
 names, for the orphan scan, hardlink cross-seeding, file downloads and
 MediaInfo. Orphan scan deletes what no torrent names under a torrent's save
 path once it is older than its grace period. It deletes after a preview, or
@@ -3813,8 +3813,8 @@ change the log file path, and a new one must end in `.log`. Keys without
 write see no RSS or search links, notification URLs or a creation task's web
 seeds, and the proxy and e-mail passwords are not sent to the browser. Its
 proxy to qBittorrent drops a caller's Referer and Origin. Problem reports to
-bin.getqui.com sit behind an experimental switch, off as it ships, and
-`QUI__PROBLEM_REPORTS=false` refuses them as well.
+bin.getqui.com answer 404 unless an experimental feature names them, which
+nothing here does (the section on what qui asks for outside).
 
 **What a naive change would break.** `media_direct` would give it the
 internet for fetches it is told not to make. The library mounted would let
@@ -3907,10 +3907,10 @@ required variable halts every render on an install that lacks it.
 
 ### qui asks for nothing outside but Authentik, to sign people in (2026-12-01)
 
-`QUI__CHECK_FOR_UPDATES=false`, `QUI__DISABLE_SELF_UPDATE=true`,
-`QUI__TRACKER_ICONS_FETCH_ENABLED=false` and `QUI__PROBLEM_REPORTS=false`.
-Its Host allowlist is `qbit.${DOMAIN}` and `VM_MEDIA_HOST`, and it logs at
-`QUI__LOG_LEVEL=INFO`.
+`QUI__CHECK_FOR_UPDATES=false`, `QUI__DISABLE_SELF_UPDATE=true` and
+`QUI__TRACKER_ICONS_FETCH_ENABLED=false`, and no experimental feature names
+`problemReports`. Its Host allowlist is `qbit.${DOMAIN}` and
+`VM_MEDIA_HOST`, and it logs at `QUI__LOG_LEVEL=INFO`.
 
 **Why.** Its release check asks api.autobrr.com, a self-update replaces the
 binary from GitHub, and each tracker's icon comes from the tracker's own
@@ -3923,19 +3923,23 @@ by which the healthcheck passes.
 qui adds `localhost`, the loopback addresses and its container's hostname
 itself. The gateway's monitor asks by `VM_MEDIA_HOST`. Its default log level
 is DEBUG. A Problem report sends a report, logs among it, to
-`bin.getqui.com` at a click once the experimental switch `problemReports` is
-on. `QUI__PROBLEM_REPORTS=false` answers every report route 403 whatever
-that switch says (`internal/api/handlers/problem_reports.go`).
+`bin.getqui.com` at a click. Every report route answers 404 unless
+`experimentalFeatures`, in its file or as `QUI__EXPERIMENTAL_FEATURES`,
+names `problemReports` (`internal/experimental/experimental.go`). Past that,
+their only switch is in qui's Settings, stored in its database and on until
+someone turns it off (`internal/models/problem_report.go`), so no setting
+here holds them off. `validate.sh` fails either place naming them.
 
 **What a naive change would break.** An empty allowlist answers any Host,
 which a DNS rebinding needs. A self-update would move the binary off the pin
-`make check-tags` watches.
+`make check-tags` watches. `problemReports` among the experimental features
+would put Report a problem in qui's UI, switched on.
 
 ### qui's instance is `make downloads`'s (2026-12-01)
 
 `qui:` in `config/static/downloads/downloads.yaml` gives its name and
 qBittorrent at `http://qbittorrent:8080` by `QBITTORRENT_API_KEY`, with no
-WebUI account. Local Filesystem Access is on, the orphan scan's grace is
+WebUI account. Local file access is on, the orphan scan's grace is
 1440 minutes and its auto-cleanup is off, which `make smoke` compares. The
 converge signs in as `QUI_USER` with `QUI_PASSWORD`, carrying qui's session
 itself, and leaves a qui whose password changed as it is, saying so.
@@ -3968,7 +3972,7 @@ pinned to the Pi, and the firewall lets qui's fixed `172.30.2.76` on
 password of its own, as Jellyfin and Homarr do. The client admits
 `gateway-admins` alone, those who pass `qbit.${DOMAIN}`'s forward auth, and
 qui keeps one account, so nothing else decides who signs in. The password
-form only hides (`internal/api/handlers/oidc.go`, `auth.go` at v1.37.0), so
+form only hides (`internal/api/handlers/oidc.go`, `auth.go` at v1.38.0), so
 `make downloads` still signs in with the password, and hiding it costs
 nothing: every way to qui passes forward auth first, which needs Authentik
 anyway.
@@ -3985,7 +3989,7 @@ fall to whichever container took it.
 
 ### Aurral, the household's music app, with the `aurral` profile (2026-12-08)
 
-Aurral 3.3.0 serves `music.${DOMAIN}` on `chain-internal`, built here from
+Aurral 3.4.0 serves `music.${DOMAIN}` on `chain-internal`, built here from
 upstream's image pinned by tag and digest. It runs as `PUID` with no
 capability on a read-only root, `/tmp` a tmpfs, on `media_direct` at
 `172.30.1.97` and `media_apps` at `172.30.3.21`. Of `DATA_ROOT` it sees its
@@ -4005,7 +4009,7 @@ discovery reads and, from a fixed address, the Pi's 443 for Authentik. What
 Lidarr files, Aurral plays and never rewrites. `/config` holds every
 integration's key, so the folder browser stays out of it. Unset,
 `TRUST_PROXY` trusts every private address
-(`backend/middleware/clientAddress.ts` at v3.3.0), and the address it
+(`backend/middleware/clientAddress.ts` at v3.4.0), and the address it
 settles on is the one Aurral's limits count, on sign-in and on every
 request, the Subsonic API's included, and its sessions record. Every request
 from the Pi, Traefik's and its containers' alike, arrives from `PI_LAN_IP`,
@@ -4029,7 +4033,7 @@ on `PATH`. `make smoke` fails a running Aurral that holds it.
 
 **Why.** For a listen link with files, a friend's grant or a lounge, Aurral
 starts a Cloudflare quick tunnel to its own port
-(`backend/services/shareLinks/tunnel.ts` at v3.3.0). That reaches Aurral
+(`backend/services/shareLinks/tunnel.ts` at v3.4.0). That reaches Aurral
 from the internet past the gateway, its sign-in and its LAN rule, and no
 setting turns it off. Without the program, Aurral marks the tunnel
 unavailable and runs on (section 8). The estate's docs/upstream.md holds the
@@ -4041,9 +4045,9 @@ publishes Aurral to the internet.
 ### Aurral's Subsonic API limits wrong passwords (2026-12-09)
 
 images/aurral sends the one call of Subsonic's authentication in Aurral's
-server through `subsonic-guard.mjs`. After ten wrong passwords or tokens
-from an address in a quarter hour, Subsonic's errors 40 and 41, the API
-answers that address 429 until the quarter hour ends. An IPv6 address
+server through `subsonic-guard.mjs`. After ten wrong passwords, tokens or
+API keys from an address in a quarter hour, Subsonic's errors 40, 41 and 44,
+the API answers that address 429 until the quarter hour ends. An IPv6 address
 counts with the rest of its /56, as at Aurral's own limits. Its build fails
 unless `patch-subsonic.mjs` finds the call exactly once, in the function
 that answers with those errors, and the patched files parse. `make smoke`
@@ -4053,14 +4057,15 @@ fails a running Aurral without it.
 `/api/auth/login`, but its Subsonic API answers a wrong password with 200
 and the error in the body, under no limit but its 5000 requests a quarter
 hour from one address (`backend/routes/subsonic.ts` and `backend/app.ts`
-at v3.3.0). That was 20,000 guesses an hour from one address inside
+at v3.4.0). That was 20,000 guesses an hour from one address inside
 `chain-internal`, and CrowdSec cannot see a 200, nor `aurral-subsonic`,
 which writes no access log so that no password in a query is kept. A
 limit at Traefik sized to a player's bursts of covers would allow nearly
 as many. The limit counts failures alone, so a player's own requests
 never reach it, and it keys on the address `TRUST_PROXY` settles, which a
-forged `X-Forwarded-For` cannot reset. A call refused before
-authentication, such as one missing `u`, is no guess and is not counted.
+forged `X-Forwarded-For` cannot reset. A call refused before its
+credential is checked, such as one that names none or two kinds at once, is
+no guess and is not counted.
 The estate's docs/upstream.md holds the request for this in Aurral.
 
 **What a naive change would break.** Upstream's image: 20,000 guesses an
@@ -4086,7 +4091,7 @@ validate` holds the refusal.
 whoever completes it first and links Aurral to an aurral.org account, and
 its folder browser answers anyone (`backend/routes/onboarding.ts`,
 `backend/middleware/guards.ts` and `backend/routes/filesystem.ts` at
-v3.3.0). Done first, it is offered to no one. A password in the one-off's
+v3.4.0). Done first, it is offered to no one. A password in the one-off's
 arguments or environment would show in inspect, and on its standard input it
 does not. The gateway's refusal covers a database reset and started outside
 these commands.
@@ -4147,7 +4152,7 @@ revoked alone.
 
 **Why.** Aurral lets one origin besides its own call its API from a browser
 with credentials, music.aurral.org, its hosted player, unless told otherwise
-(`backend/middleware/security.ts` at v3.3.0). A page there, or anything
+(`backend/middleware/security.ts` at v3.4.0). A page there, or anything
 served as it, would act with a household member's session. Run, a preflight
 from music.aurral.org was refused and one from `music.${DOMAIN}` allowed
 (section 8).
@@ -4170,12 +4175,12 @@ form stays. The firewall lets Aurral's fixed `172.30.1.97` on
 
 **Why.** One Authentik session, second factor and all, opens Aurral, and the
 groups, read again at each sign-in, decide who listens and who administers
-(`backend/services/oidcAuth.ts` at v3.3.0). Aurral names an account by
+(`backend/services/oidcAuth.ts` at v3.4.0). Aurral names an account by
 `preferred_username` and needs no address, so no e-mail scope. The password
 form keeps `AURRAL_ADMIN_USER` able to sign in while Authentik is down.
 Without the secret Aurral keeps that account alone, so the VM needs nothing
 from the gateway to start. Aurral hands its front end `OIDC_LOGOUT_URL`
-while OpenID is on (`backend/services/oidcAuth.ts` at v3.3.0), and signing
+while OpenID is on (`backend/services/oidcAuth.ts` at v3.4.0), and signing
 out ends Aurral's session, then opens that page. Authentik says the member
 has left Aurral and offers to end the PurpleCoral session as well, so a
 shared device need not stay signed in to everything (section 8).

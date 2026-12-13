@@ -71,25 +71,20 @@ it).
 
 Not run: on Proxmox. Against GitHub with a real token.
 
-### Renovate at its pin, 45.28.5 (2026-12-11)
+### Renovate at its pin, 45.30.9 (2026-12-12)
 
-Its npm package beside 45.25.0's: 48 files differ, most of them source
-maps. Three managers and a datasource are new, unpkg, elm and rebar, none
-of them the estate's. The github-actions manager now takes its patterns
-for a commit from a shared helper, unchanged: 40 or 64 hex characters in
-full, 6 or 7 abbreviated. GitHub's platform logs a refused merge queue and reads
-SHA-256 repositories, and GitLab's and Composer's fixes touch nothing here.
-The files cited here, `lib/util/git/url.ts` among them, are 45.25.0's as
-built, and the sidecar image's default is still
+Its 25 commits since 45.28.5 change no manager, datasource or option the
+estate uses, and the files cited here, `lib/util/git/url.ts` among them,
+are unchanged. The sidecar image's default is still
 `ghcr.io/renovatebot/base-image` 14.9.5. It was taken before the three days
 the estate waits for a release. Under Podman 4.9.3 it validated
 `renovate.json5` strictly, as a global and as a repository configuration,
 and refused a planted tool name. The lookup of this tree, with the local
-platform and on the host's network to reach its proxy, exited 0 after 65
-seconds. It read 125 dependencies and proposed Debian's cloud image
-20261209-2687 and its own 45.28.5, held by the wait, each since taken.
-Without a token it could not look up `actions/checkout` or NVIDIA's
-container toolkit, whose newest tags, v7.0.1 and v1.20.2, are the pins.
+platform and on the host's network to reach its proxy, exited 0 after 61
+seconds. It read 126 dependencies and proposed no move, every pin being
+its newest. Its one warning was that a token is needed for some
+dependencies, as GitHub's tags of `actions/checkout` and NVIDIA's
+container toolkit are.
 
 Not run: on this VM. Against GitHub.
 
