@@ -56,6 +56,11 @@
 #   end or by Wake-on-LAN: selfhost-quiet, its timer and its units, with
 #   --sleep poweroff, the default, or suspend. --quiet-hours off removes them,
 #   and a run without it leaves them as they are (docs/08-proxmox.md §14).
+# - Wi-Fi and Bluetooth off: no driver for either from the next boot, as each
+#   needs cfg80211 or bluetooth, whose loading modprobe.d refuses, and every
+#   radio rfkill knows blocked at once. Refused, with nothing changed, while
+#   Wi-Fi is up. --radios on leaves them on, and a run without --radios keeps
+#   the choice made before (docs/08-proxmox.md §6).
 # --check also notes, without failing, the upgrades waiting, a kernel
 # installed that has not booted and a firewall that is off. It checks a card
 # handed over and a firewall that is on, if any, and the node's own address.
@@ -63,10 +68,10 @@ set -euo pipefail
 
 usage() {
   echo "usage: proxmox-host.sh [--check] [--gpu <address>] [--firewall <address or CIDR>[,...]]" >&2
-  echo "                       [--quiet-hours <domain> | off] [--sleep poweroff | suspend]" >&2
+  echo "                       [--quiet-hours <domain> | off] [--sleep poweroff | suspend] [--radios on | off]" >&2
   exit 2
 }
-mode=apply gpu="" firewall="" quiet="" sleep_mode=""
+mode=apply gpu="" firewall="" quiet="" sleep_mode="" radios=""
 while (( $# )); do
   case "$1" in
     --check) mode=check; shift ;;
@@ -74,6 +79,7 @@ while (( $# )); do
     --firewall) [[ $# -ge 2 && -n "$2" ]] || usage; firewall="$2"; shift 2 ;;
     --quiet-hours) [[ $# -ge 2 && -n "$2" ]] || usage; quiet="$2"; shift 2 ;;
     --sleep) [[ $# -ge 2 && -n "$2" ]] || usage; sleep_mode="$2"; shift 2 ;;
+    --radios) [[ $# -ge 2 && -n "$2" ]] || usage; radios="$2"; shift 2 ;;
     *) usage ;;
   esac
 done
@@ -1060,6 +1066,81 @@ power_check() {
   return 0
 }
 
+# --- Wi-Fi and Bluetooth ------------------------------------------------------
+RADIO_CONF=/etc/modprobe.d/selfhost-radios.conf
+RFKILL_SAVED=/var/lib/systemd/rfkill
+
+radios_off_text() {
+  cat <<EOF
+# Written by gateway/scripts/proxmox-host.sh: no Wi-Fi or Bluetooth on the
+# host, which reaches the LAN by its cable alone. Every Wi-Fi driver needs
+# cfg80211 and every Bluetooth driver needs bluetooth, and modprobe fails a
+# driver whose dependency's install command fails, so none of them loads
+# (docs/08-proxmox.md §6).
+install cfg80211 /bin/false
+install bluetooth /bin/false
+EOF
+}
+
+radios_on_text() {
+  cat <<EOF
+# Written by gateway/scripts/proxmox-host.sh --radios on: Wi-Fi and Bluetooth
+# left to their drivers. --radios off takes the drivers away from the next
+# boot (docs/08-proxmox.md §6).
+EOF
+}
+
+case "${radios}" in ""|on|off) ;; *) refuse "--radios takes on or off." ;; esac
+radios_wanted="${radios:-off}"
+if [[ -z "${radios}" ]] && same "${RADIO_CONF}" "$(radios_on_text)"; then radios_wanted=on; fi
+radios_text() { if [[ "${radios_wanted}" == on ]]; then radios_on_text; else radios_off_text; fi; }
+
+# Each Wi-Fi and Bluetooth radio with a driver, as rfkill shows it: its entry,
+# its name, and 1 or 0 for its block by software and by a switch.
+radio_list() {
+  local r t
+  for r in "${SYS}"/class/rfkill/rfkill*; do
+    t="$(cat "${r}/type" 2>/dev/null)" || continue
+    [[ "${t}" == wlan || "${t}" == bluetooth ]] || continue
+    printf '%s %s %s %s\n' "${r}" "$(cat "${r}/name" 2>/dev/null)" "$(cat "${r}/soft" 2>/dev/null || echo 0)" \
+      "$(cat "${r}/hard" 2>/dev/null || echo 0)"
+  done
+}
+# The names of the radios that are on, or of those that are blocked.
+radio_names() {
+  awk -v on="$1" '(on == "on") == ($3 != 1 && $4 != 1) {print $2}' <<<"$2" | paste -sd ',' | sed 's/,/, /g'
+}
+
+# The Wi-Fi interfaces that are up, which the host would lose with their driver.
+wifi_up() {
+  local n
+  for n in "${SYS}"/class/net/*; do
+    [[ -e "${n}/phy80211" && "$(cat "${n}/operstate" 2>/dev/null)" == up ]] && echo "${n##*/}"
+  done
+  return 0
+}
+
+radio_check() {
+  local list on blocked
+  if [[ "${radios_wanted}" == on ]]; then
+    if same "${RADIO_CONF}" "$(radios_on_text)"; then note "Wi-Fi and Bluetooth are left on, by --radios on (docs/08-proxmox.md §6)"
+    else bad "${RADIO_CONF} is not as --radios on writes it, so Wi-Fi and Bluetooth may have no driver at the next boot"; fi
+    return 0
+  fi
+  if same "${RADIO_CONF}" "$(radios_off_text)"; then ok "Wi-Fi and Bluetooth get no driver from each boot (${RADIO_CONF})"
+  else bad "${RADIO_CONF} is not as this script writes it, so a Wi-Fi or Bluetooth driver may load at boot: this script without --check writes it"; fi
+  if in_container; then
+    note "this host is a container, whose radios are its machine's, so they are neither blocked nor read here"
+    return 0
+  fi
+  list="$(radio_list)"
+  on="$(radio_names on "${list}")" blocked="$(radio_names blocked "${list}")"
+  if [[ -n "${on}" ]]; then bad "Wi-Fi or Bluetooth is on (${on}): this script without --check blocks it"
+  elif [[ -n "${blocked}" ]]; then ok "Wi-Fi and Bluetooth are blocked (${blocked})"
+  else ok "no Wi-Fi or Bluetooth radio has a driver on the host"; fi
+  return 0
+}
+
 [[ -z "${slot}" ]] || gpu_plan
 host_ip="$(node_ip)"
 node_named() { [[ -n "${host_ip}" && "${host_ip}" != 127.* ]]; }
@@ -1067,6 +1148,12 @@ node_why="this node's name, $(hostname), is ${host_ip:-nowhere} in /etc/hosts, w
 if [[ -n "${firewall}" ]]; then
   node_named || refuse "${node_why^}."
   fw_plan
+fi
+if [[ "${mode}" == apply && "${radios_wanted}" == off ]] && ! in_container; then
+  up_now="$(wifi_up | paste -sd ',' | sed 's/,/, /g')"
+  [[ -z "${up_now}" ]] ||
+    refuse "Wi-Fi is up here (${up_now}), and turning it off would take that network from the host." \
+      "Cable the host's port (docs/08-proxmox.md §2), or keep the radios with --radios on."
 fi
 
 if [[ "${mode}" == check ]]; then
@@ -1142,6 +1229,7 @@ if [[ "${mode}" == check ]]; then
   fi
   gpu_check
   power_check
+  radio_check
   mapfile -t pending < <(waiting)
   if (( ${#pending[@]} > 0 )); then
     more=""
@@ -1351,6 +1439,28 @@ elif [[ -n "${quiet}" ]]; then
   [[ "${supports}" == *g* ]] ||
     echo "${quiet_nic} offers no wake by magic packet (Supports Wake-on: ${supports:-nothing}): the firmware's Wake on LAN may be off (docs/08-proxmox.md §2)." >&2
   ethtool -s "${quiet_nic}" wol g 2>/dev/null || echo "Wake-on-LAN could not be armed on ${quiet_nic}." >&2
+fi
+if put_file "${RADIO_CONF}" "$(radios_text)"; then
+  changed=1
+  if [[ "${radios_wanted}" == on ]]; then
+    echo "Wi-Fi and Bluetooth are left to their drivers at every boot."
+    if ! in_container; then
+      while read -r r name soft _; do
+        [[ "${soft}" == 1 ]] || continue
+        { echo 0 >"${r}/soft"; } 2>/dev/null && echo "Unblocked ${name}."
+      done < <(radio_list)
+      rm -f "${RFKILL_SAVED:?}"/*:wlan "${RFKILL_SAVED:?}"/*:bluetooth
+    fi
+  else
+    echo "Wi-Fi and Bluetooth get no driver from the next boot."
+  fi
+fi
+if [[ "${radios_wanted}" == off ]] && ! in_container; then
+  while read -r r name soft _; do
+    [[ "${soft}" != 1 ]] || continue
+    if { echo 1 >"${r}/soft"; } 2>/dev/null; then echo "Blocked ${name} now."; changed=1
+    else echo "${name} could not be blocked: --check names it while it stays on." >&2; fi
+  done < <(radio_list)
 fi
 (( changed )) || echo "Nothing to change: the host is as this script leaves it."
 

@@ -889,7 +889,7 @@ schedule pausing it early on Sundays.
 `tests/proxmox-host.sh` ran `scripts/proxmox-host.sh` in a Debian 13 container
 dressed as a fresh Proxmox VE 9 host, its enterprise repositories on, trixie's
 OpenSSH running, root's `authorized_keys` a link into `/etc/pve` and the node's
-name its address in `/etc/hosts`: 177 of 177.
+name its address in `/etc/hosts`: 201 of 201.
 
 - With no key for root it exited 1, naming `ssh-copy-id`, and wrote no policy.
   It had turned the enterprise repositories off, in deb822 files and a `.list`,
@@ -968,11 +968,34 @@ name its address in `/etc/hosts`: 177 of 177.
   noted it. Outside the test, its functions read three stand-in cores on
   `performance` with `schedutil` offered, and `systemd-tmpfiles --create`
   given the line it writes set all three.
+- The radios, in the container, got their file and no rfkill block,
+  `--check` noted the machine's and `--radios maybe` was refused. Run as on
+  the host itself, against a sysfs of stand-ins for a Wi-Fi card, a Bluetooth
+  adapter and a modem, a run while the Wi-Fi interface was up was refused,
+  with nothing written or blocked. `--check` failed both radios on,
+  by name. With the interface down, it wrote the file, blocked both radios
+  and left the modem, and a second run changed nothing. `--check` passed
+  them blocked, Bluetooth blocked by its switch alone and, with their entries
+  gone as after a boot, no radio at all. `--radios on` emptied the file,
+  unblocked Wi-Fi and removed systemd-rfkill's saved blocks for Wi-Fi and
+  Bluetooth but not the modem's. A run without `--radios` kept that, and
+  `--radios off` turned both back.
+- Against Proxmox's own kernel, 7.0.14-33-pve, its package checked against
+  the no-subscription repository's index: `cfg80211` and `bluetooth` are
+  modules (`CONFIG_CFG80211=m`, `CONFIG_BT=m`). Of 195 modules under
+  `drivers/net/wireless` and 26 under `drivers/bluetooth`, all but three
+  helpers that drive no radio (`ath9k_pci_owl_loader`, `brcmutil`,
+  `wlcore_sdio`) depend on one of the two. kmod's `modprobe`, given the
+  file, ran its install command and inserted nothing after it for `iwlwifi`,
+  `iwlmvm`, `mt7921e`, `rtw88_8822ce`, `ath10k_pci`, `ath11k_pci`,
+  `brcmfmac`, `rtl8xxxu`, `r8723bs`, `btusb`, `hci_uart` and `btmtksdio`,
+  each module ahead of the core in its order given `/bin/true`.
 - Not run: on a Proxmox host. `pveversion` and `pve-firewall` were stand-ins,
   `/etc/pve` an ordinary directory and `pvesh` absent, so no test notification
   was sent and Proxmox never parsed the `cluster.fw` written.
   No card was bound to `vfio-pci` by a real boot. No host slept, woke by its
-  alarm or by a magic packet, or ran its cores on `schedutil`.
+  alarm or by a magic packet, or ran its cores on `schedutil`. No real radio
+  was blocked, and no host booted with the radios' file.
   The files follow Proxmox's own writer (proxmox-section-config), which
   writes each property as a tab, its name and its value, in order of name.
 

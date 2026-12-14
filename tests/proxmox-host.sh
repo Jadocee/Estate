@@ -176,6 +176,10 @@ expect "... no FAIL" lacks "${out}" "FAIL"
 expect "... OpenSSH at its floor" has "${out}" "at or above 1:10.6p2-1~bpo13+1"
 expect "... the kernel left to the machine, as this is a container" has "${out}" "NOTE  this host is a container, whose kernel is its machine's"
 expect "... and no kernel settings written" test ! -e /etc/sysctl.d/60-selfhost-hardening.conf
+expect "... Wi-Fi and Bluetooth without a driver from each boot" has "${out}" "OK    Wi-Fi and Bluetooth get no driver from each boot"
+expect "... the radios left to the machine" has "${out}" "NOTE  this host is a container, whose radios are its machine's"
+expect "... as cfg80211 and bluetooth do not load" test "$(grep -v '^#' /etc/modprobe.d/selfhost-radios.conf | paste -sd '|')" = \
+  "install cfg80211 /bin/false|install bluetooth /bin/false"
 floor="$(awk '$1 == "backports" && $2 == "openssh-server" {sub(/^>=/, "", $3); print $3}' /tree/tools/host-packages.txt)"
 expect "the script's floor is tools/host-packages.txt's" grep -qxF "SSH_FLOOR=\"${floor}\"" "${S}"
 
@@ -636,6 +640,73 @@ expect "--quiet-hours off: exit 0, saying so" bash -c '[[ $1 -eq 0 && "$2" == *"
 expect "... every file gone" bash -c '[[ ! -e "$1" && ! -e "$2" && ! -e /etc/systemd/system/selfhost-quiet.timer && ! -e /usr/lib/systemd/system-sleep/selfhost-quiet ]]' _ "${QCONF}" "${QBIN}"
 out="$(gpu_apply --check)"
 expect "--check: the quiet hours off, noted" has "${out}" "NOTE  the quiet hours are off, so the host never sleeps"
+
+section "12. Wi-Fi and Bluetooth"
+# A Wi-Fi card and a Bluetooth adapter as rfkill shows them, with a modem
+# beside them, and the script run as on the host itself, not a container.
+RADIOS=/etc/modprobe.d/selfhost-radios.conf SAVED=/var/lib/systemd/rfkill
+radio() {
+  mkdir -p "${F}/class/rfkill/$1"
+  printf '%s\n' "$2" >"${F}/class/rfkill/$1/type"
+  printf '%s\n' "$3" >"${F}/class/rfkill/$1/name"
+  echo "$4" >"${F}/class/rfkill/$1/soft"
+  echo 0 >"${F}/class/rfkill/$1/hard"
+}
+soft() { cat "${F}/class/rfkill/$1/soft"; }
+radio rfkill0 wlan phy0 0
+radio rfkill1 bluetooth hci0 0
+radio rfkill2 wwan wwan0 0
+mkdir -p "${F}/class/ieee80211/phy0" "${F}/class/net/wlp6s0" "${SAVED}" /tmp/host
+ln -sfn "${F}/class/ieee80211/phy0" "${F}/class/net/wlp6s0/phy80211"
+printf '#!/bin/sh\nexit 1\n' >/tmp/host/systemd-detect-virt
+chmod 0755 /tmp/host/systemd-detect-virt
+host_apply() { PATH="/tmp/host:${PATH}" gpu_apply "$@"; }
+rm -f "${RADIOS}"
+
+out="$(gpu_apply --radios maybe)"; rc=$?
+expect "--radios maybe: refused" bash -c '[[ $1 -eq 1 && "$2" == *"--radios takes on or off."* ]]' _ "${rc}" "${out}"
+echo up >"${F}/class/net/wlp6s0/operstate"
+out="$(host_apply)"; rc=$?
+expect "Wi-Fi up: exit 1" test "${rc}" -eq 1
+expect "... naming the interface, and --radios on" bash -c '[[ "$1" == *"Wi-Fi is up here (wlp6s0)"* && "$1" == *"--radios on"* ]]' _ "${out}"
+expect "... nothing written, nothing blocked" bash -c '[[ ! -e "$1" && "$2$3" == 00 ]]' _ "${RADIOS}" "$(soft rfkill0)" "$(soft rfkill1)"
+echo down >"${F}/class/net/wlp6s0/operstate"
+out="$(host_apply --check)"
+expect "--check before: both radios on, named" has "${out}" "FAIL  Wi-Fi or Bluetooth is on (phy0, hci0)"
+out="$(host_apply)"; rc=$?
+expect "Wi-Fi down: exit 0" test "${rc}" -eq 0
+expect "... cfg80211 and bluetooth refused from the next boot" test "$(grep -v '^#' "${RADIOS}" | paste -sd '|')" = \
+  "install cfg80211 /bin/false|install bluetooth /bin/false"
+expect "... both radios blocked now, the modem left alone" test "$(soft rfkill0)$(soft rfkill1)$(soft rfkill2)" = 110
+expect "... saying so" bash -c '[[ "$1" == *"Blocked phy0 now."* && "$1" == *"Blocked hci0 now."* ]]' _ "${out}"
+out="$(host_apply --check)"
+expect "--check: the file and both radios blocked" bash -c '[[ "$1" == *"OK    Wi-Fi and Bluetooth get no driver from each boot"* && "$1" == *"OK    Wi-Fi and Bluetooth are blocked (phy0, hci0)"* ]]' _ "${out}"
+expect "... and no FAIL for them" lacks "${out}" "FAIL  Wi-Fi"
+out="$(host_apply)"
+expect "again: nothing to change" has "${out}" "Nothing to change"
+echo 1 >"${F}/class/rfkill/rfkill1/hard"
+echo 0 >"${F}/class/rfkill/rfkill1/soft"
+out="$(host_apply --check)"
+expect "Bluetooth off by its switch alone: blocked" has "${out}" "OK    Wi-Fi and Bluetooth are blocked (phy0, hci0)"
+rm -rf "${F}/class/rfkill/rfkill0" "${F}/class/rfkill/rfkill1"
+out="$(host_apply --check)"
+expect "after the boot, neither driver: says so" has "${out}" "OK    no Wi-Fi or Bluetooth radio has a driver on the host"
+
+radio rfkill0 wlan phy0 1
+echo 1 >"${SAVED}/pci-0000:06:00.0:wlan"
+echo 1 >"${SAVED}/pci-0000:06:00.0-usb-0:1:1.0:bluetooth"
+echo 1 >"${SAVED}/pci-0000:07:00.0:wwan"
+out="$(host_apply --radios on)"; rc=$?
+expect "--radios on: exit 0" test "${rc}" -eq 0
+expect "... no driver refused" test -z "$(grep -v '^#' "${RADIOS}")"
+expect "... Wi-Fi unblocked, saying so" bash -c '[[ "$1" == 0 && "$2" == *"Unblocked phy0."* ]]' _ "$(soft rfkill0)" "${out}"
+expect "... and the blocks systemd-rfkill kept for Wi-Fi and Bluetooth gone, the modem's kept" test "$(ls "${SAVED}")" = "pci-0000:07:00.0:wwan"
+out="$(host_apply)"
+expect "again, without --radios: left on, nothing to change" bash -c '[[ -z "$(grep -v "^#" "$1")" && "$2" == *"Nothing to change"* ]]' _ "${RADIOS}" "${out}"
+out="$(host_apply --check)"
+expect "--check: left on, noted" has "${out}" "NOTE  Wi-Fi and Bluetooth are left on, by --radios on"
+out="$(host_apply --radios off)"
+expect "--radios off: refused again from the next boot, and blocked now" bash -c '[[ -n "$(grep -v "^#" "$1")" && "$2" == 1 ]]' _ "${RADIOS}" "$(soft rfkill0)"
 
 printf '\n%d passed, %d failed\n' "${passed}" "${failed}"
 (( failed == 0 ))
