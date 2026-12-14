@@ -300,15 +300,21 @@ if [[ ${agh_wizard} -eq 1 ]]; then
   printf '      answers on %s:53 until make adguard completes it from this host with .env'"'"'s account\n' "${PI_LAN_IP}"
   printf '      (docs/01-install.md, Post-install). The DNS checks below wait for it.\n'
 elif need dig; then
-  ask example.com "${PI_LAN_IP}"; rc=$?; public="${dns_addr}"
+  # The rewrite is the answer AdGuard gives on its own, so it alone says
+  # whether anything answers on 53. A public name waits on Unbound's
+  # recursion, which a WAN outage stops, and AdGuard's wait for its upstream
+  # outlasts dig's, so a public name unanswered is Unbound's, not AdGuard's.
+  ask "media.${DOMAIN}" "${PI_LAN_IP}"; rc=$?; rewrite="${dns_addr}"
   if [[ ${rc} -eq 9 ]]; then
     bad "nothing answers on ${PI_LAN_IP}:53. gw-adguardhome is down, or is not publishing 53 there"
   else
-    if [[ -n "${public}" ]]; then
-      pass "AdGuard answers a public name on ${PI_LAN_IP}:53"
+    if [[ "${rewrite}" == "${PI_LAN_IP}" ]]; then
+      pass "split horizon: *.${DOMAIN} resolves to ${PI_LAN_IP}"
+    elif [[ -z "${rewrite}" ]]; then
+      bad "media.${DOMAIN} does not resolve: the *.${DOMAIN} rewrite is missing from AdGuard"
     else
-      bad "AdGuard answers on ${PI_LAN_IP}:53 but has no address for example.com. Unbound cannot"
-      printf '      recurse (the WAN is down, or the clock is too stale for DNSSEC)\n'
+      bad "media.${DOMAIN} resolves to ${rewrite}, not ${PI_LAN_IP}: internal names are going"
+      printf '      out to the public record. Add the rewrite in AdGuard (docs/01-install.md)\n'
     fi
 
     # A public answer can come out of AdGuard's cache for minutes after Unbound
@@ -323,14 +329,12 @@ elif need dig; then
       printf '      is down, or AdGuard'"'"'s upstream is not 172.28.1.53:53 (docs/01-install.md, Post-install)\n'
     fi
 
-    ask "media.${DOMAIN}" "${PI_LAN_IP}"; rewrite="${dns_addr}"
-    if [[ "${rewrite}" == "${PI_LAN_IP}" ]]; then
-      pass "split horizon: *.${DOMAIN} resolves to ${PI_LAN_IP}"
-    elif [[ -z "${rewrite}" ]]; then
-      bad "media.${DOMAIN} does not resolve: the *.${DOMAIN} rewrite is missing from AdGuard"
+    ask example.com "${PI_LAN_IP}"; public="${dns_addr}"
+    if [[ -n "${public}" ]]; then
+      pass "AdGuard answers a public name on ${PI_LAN_IP}:53"
     else
-      bad "media.${DOMAIN} resolves to ${rewrite}, not ${PI_LAN_IP}: internal names are going"
-      printf '      out to the public record. Add the rewrite in AdGuard (docs/01-install.md)\n'
+      bad "AdGuard answers on ${PI_LAN_IP}:53 but has no address for example.com (${dns_status}). Unbound"
+      printf '      cannot recurse (the WAN is down, or the clock is too stale for DNSSEC)\n'
     fi
   fi
 else

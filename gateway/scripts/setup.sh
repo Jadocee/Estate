@@ -971,7 +971,7 @@ step_adguard() {
 # docs/10-work-devices.md §7).
 step_filters() {
   local args=() what="blocklists, topics and the rules for the vacuum, the television and the work network"
-  [[ ${RELOAD} -eq 1 ]] && args=(--rules) what="the topics and the rules for the vacuum, the television and the work network"
+  [[ ${RELOAD} -eq 1 ]] && args=(--rules) what="topics and the rules for the vacuum, the television and the work network"
   if [[ ! -f .env ]] || ! grep -qE '^[[:space:]]*ADGUARD_USER=.' .env; then
     skip "AdGuard's account is not in .env: run 'make adguard-filters' once it is"
     return 0
@@ -981,7 +981,7 @@ step_filters() {
     return 0
   fi
   ./scripts/adguard-filters.sh "${args[@]}" ||
-    echo "    ${what} not applied, for the reason above: make adguard-filters applies them once it is put right"
+    echo "    some or all of the ${what} did not apply, for the reasons above: make adguard-filters applies them once they are put right"
   return 0
 }
 

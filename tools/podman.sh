@@ -398,13 +398,13 @@ built = {s.get("image") for s in model["services"].values() if s.get("build")}
 print(("localhost/" if svc.get("build") or svc.get("image") in built else "") + svc["image"])' "${1:?a service}"
 }
 
-# One service run once, as docker compose run --rm ran it: its settings,
-# its environment from a file only the runner reads, no published port, and
-# the command given, removed when it ends. podman run's own options may come
-# first, up to a --: -i to hand it standard input, -d to leave it running in
-# the background, as docker compose up -d started a service whose profile was
-# off, -e KEY=VALUE for a value over the service's, never a secret, which ps
-# shows. STACK_RUN_AS names the container.
+# One service run once, as docker compose run --rm ran it: its settings, its
+# environment from a file only the runner reads, no published port, and the
+# command given in place of the service's own, removed when it ends. podman
+# run's own options may come first, up to a --: -i to hand it standard input,
+# -d to leave it running in the background, as docker compose up -d started a
+# service whose profile was off, -e KEY=VALUE for a value over the service's,
+# never a secret, which ps shows. STACK_RUN_AS names the container.
 #
 #   stack_run SERVICE [ARG...]
 #   stack_run -i -e KEY=VALUE -- SERVICE [ARG...]
@@ -422,6 +422,7 @@ stack_run() {
   [[ "${STACK_ROOTLESS:-0}" == 1 && "$(id -u)" != "$(stack_uid)" ]] && chown "$(stack_uid)" "${envf}"
   [[ "${STACK_ROOTLESS:-0}" == 1 || "$(id -u)" != 0 ]] && extra+=(--rootless)
   [[ -n "${STACK_RUN_AS:-}" ]] && extra+=(--name "${STACK_RUN_AS}")
+  (( $# )) && extra+=(--no-command)
   mapfile -d '' -t args < <(python3 "${STACK_TOOLS}/quadlet.py" run-args "${ROOT}" "${svc}" --env-file "${envf}" "${extra[@]}")
   if (( ${#args[@]} == 0 )); then
     rm -f -- "${envf}"

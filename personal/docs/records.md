@@ -55,7 +55,7 @@ In a Debian 13 test host with systemd 257 as PID 1, `schedule.sh` ran with
 Not run: a calendar timer at its time (docs/gaps.md, item 7). This VM's own
 `backup.sh --nightly`.
 
-### Setup from nothing, and after a purge (2026-12-07)
+### Setup from nothing, and after a purge (2026-12-14)
 
 By `tests/sandbox.sh fresh` (`../docs/sandbox.md`), in a new isolated box,
 Debian 13 with OpenSSH 10.6p2 from the backports and Podman 5.4.2, rootless,
@@ -63,24 +63,54 @@ with the fixture's `.env` and the run's own Ed25519 key set over it as
 `ADMIN_SSH_KEYS`.
 
 - `make purge YES=1` on a box no install had touched found nothing and
-  exited 0. Before the fix the Renovate VM's records give, it refused, the
-  service account not yet made.
+  exited 0.
 - `setup.sh` ran packages, preflight, validate, host and firewall from
   nothing. Preflight found `ens18`, the fixture's `LAN_IF`, holding the VM's
   address. The host step made the account, the trees and the 7 networks, put
-  sudo-rs in place and applied the SSH policy. `estate` then logged in over
-  SSH by the key, and `host-baseline.sh --check` and
-  `host-packages.sh --check` passed with no FAIL line. The firewall step
-  applied `table inet personal` and kept it.
+  sudo-rs in place and applied the SSH policy. The firewall step applied
+  `table inet personal` and kept it.
+- `estate` then logged in over SSH by the key from the admin's address on
+  the box's stand-in LAN, through that table, and `host-baseline.sh --check`
+  and `host-packages.sh --check` passed with no FAIL line.
 - `make purge YES=1` then removed the 7 networks and `CONFIG_ROOT`, and
   exited 0. The host step ran again from there, and the baseline's check
   passed again.
-- Found and fixed in `fresh`: the fixture gives no key, so the host step had
-  left passwords on, and both checks exit 0, so their FAIL lines had gone
-  unread. The entry this replaces said the policy was applied, which it was
-  not. `fresh` now gives each box a key, logs in with it and fails a step on
-  a FAIL line.
-- Not run: the stack and the steps after it, which need the internet.
+- Not run: the stack and the steps after it, which the next entry ran.
+
+### The whole install in a box (2026-12-14)
+
+In the sandbox's personal box on its LAN, on Ubuntu 24.04.5 with cgroup v1,
+with no gateway. That machine reaches the internet only through a proxy on
+its own loopback, so the box's Podman went through a relay to it, trusting
+its certificate, and a rule inserted for the test let the account reach the
+relay, which `table inet personal` refuses as it should. Each one-off run
+of a service with a PID limit had the test's own override of it
+(`../docs/sandbox.md`, "On a cgroup v1 machine").
+
+- packages, preflight, validate, host and firewall passed. The stack step
+  pulled the images and built the household job's, Wallos's and Inbox
+  Zero's in the account's store. 16 of the 17 units came up healthy. Inbox
+  Zero's relay never did, since the fixture's service account key holds no
+  key its decoder reads.
+- That stopped the step before Wallos's account, Ghostfolio's set-up and
+  openNutrition's food data were made, and `make smoke` found Wallos open
+  to its first visitor. Run by hand, each did its part: the couple's Wallos
+  account made in AUD and keyed to its claim, and 363 of USDA's foods and 14
+  supplement labels loaded.
+- household, schedule and backup passed, the backup snapshotting 4 SQLite
+  databases.
+- `make smoke` passed 64 checks. Each FAIL left came of the missing gateway
+  and its Authentik, Actual unbootstrapped without it, the relay's key, the
+  missing internet, the test's own rule or the SSH policy, with no key in
+  that box.
+- Found and fixed: the stack step made those three only once every unit was
+  healthy, so a service that never was left Wallos's and Ghostfolio's
+  sign-ups to whoever came first until the fault was found. Each is now
+  made whatever `stack.sh up` found, and the step still fails. Run again,
+  the step waited out the relay, found Wallos's account and the food data
+  in place, and failed.
+- Not run: a sign-in through Authentik, the egress checks with the
+  internet, or the VM (docs/gaps.md, item 41).
 
 ### A clean install (2026-12-01)
 

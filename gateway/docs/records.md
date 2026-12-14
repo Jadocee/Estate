@@ -236,37 +236,70 @@ On the machine of the entry above.
 - Not run: on the Pi, a real handover or a reinstall through a real backup and
   restore. The purge under Podman is the next entry's.
 
-### A purge and setup from nothing (2026-12-07)
+### A purge and setup from nothing (2026-12-14)
 
 By `tests/sandbox.sh fresh` (`../docs/sandbox.md`), in a new isolated box, on
 Debian 13 with OpenSSH 10.6p2 from the backports and Podman 5.4.2, with the
 fixture's `.env` and the run's own Ed25519 key set over it as `ADMIN_SSH_KEYS`.
 
 - `make purge YES=1` on a box no install had touched found nothing and exited 0.
-- `setup.sh` ran packages, preflight, validate and host from nothing. The host
-  step made the 8 networks, 22 volumes and 4 secret files, put sudo-rs in place
-  and applied the SSH policy: keys alone, post-quantum key exchange alone and no
-  root. `estate` then logged in over SSH by the key. `host-baseline.sh --check`
-  passed, and `host-packages.sh --check` too, its one FAIL line naming the
-  bouncer step, which the run did not take.
-- `make purge YES=1` then removed 21 volumes and 8 networks and kept
+- `setup.sh` ran packages, preflight, validate, host and firewall from nothing.
+  The host step made the 8 networks, 21 volumes and the secret files, put
+  sudo-rs in place and applied the SSH policy: keys alone, post-quantum key
+  exchange alone and no root.
+- The firewall step switched `eth0` to its static address, made VLAN 20 and
+  loaded the default-drop ruleset, then found the router answering on the box's
+  stand-in LAN. `fresh` logged in afresh as `estate` by the key from
+  192.168.0.225, the first address in `ADMIN_SUBNET`, through that ruleset, and
+  answered `y` and `keep`. The step persisted the ruleset.
+- `host-baseline.sh --check` passed, and `host-packages.sh --check` too, its one
+  FAIL line naming the bouncer step, which the run did not take.
+- `make purge YES=1` then removed 20 volumes and 8 networks and kept
   `gw_traefik_acme`. The host step ran again over what was kept, and the
   baseline's check passed again.
-- Found and fixed in `fresh`: no fixture but the media VM's gives a key, so the
-  host step had left passwords on, and both checks exit 0, so their FAIL lines
-  had gone unread. The entry this replaces said the policy was applied, which it
-  was not. `fresh` now gives each box a key, logs in with it and fails a step on
-  a FAIL line.
-- Found and fixed: the purge's list of what it keeps ran past the terminal's
-  width and ended in a serial comma. Its summary joined what it kept with a
-  semicolon and counted "1 networks". It now brackets it and counts in the
-  singular.
-- A box on the sandbox's LAN network stopped the host step at
-  `/etc/resolv.conf`, which Podman mounts into it, so the gateway's box is made
-  `--isolated`, as the sandbox's page shows.
-- Not run: the firewall step, which asks whether a new login from another host
-  still gets in. The stack and the steps after it, which need the internet. The
-  whole install of 2026-11-28 above ran them.
+- Found and fixed in `fresh`: it had skipped the firewall step, whose question
+  whether a new login gets in had no computer to log in from. The box's LAN
+  interface is now a veth pair's end, whose other end holds the admin's address
+  and the router's in the namespace `lan`, and `fresh` logs in from there. Its
+  first runs sent from the router's address, which the VMs' rules refuse as they
+  should, so the admin's address is now the one it sends from.
+- Not run: the stack and the steps after it, which the next entry's whole
+  install ran.
+
+### The whole install in an isolated box (2026-12-14)
+
+In the sandbox's gateway box, `--isolated --images`, on the machine of the
+sandbox's entries above, Traefik's image built there for amd64 from its
+downloads checked by hand, since its Podman 4.9.3 lacks `ADD --checksum`.
+`setup.sh` ran every step, then `make reload`, `make smoke` and the filters
+step, with no internet.
+
+- packages, env, sso, preflight, validate and host passed. The stack step waited
+  out its 600 seconds on wg-easy, with no WireGuard module, CrowdSec, which
+  could not fetch its hub, and Unbound, which could not recurse. Every other
+  unit came up healthy.
+- adguard, authentik and monitors converged. vpn, bouncer and crowdsec failed
+  for the reasons above.
+- `make reload` stopped at the stack step on wg-easy. Resumed from adguard,
+  authentik found the last apply of `look.yaml` failed, on the deadlock
+  docs/failure-modes.md gives, applied it again and converged.
+- The firewall step, on the box's stand-in LAN, applied and kept. SSH from the
+  admin's address got in, and port 3000 from it was dropped.
+- schedule loaded every timer. `gateway-geo.service` failed on its download.
+- The filters step took 2 minutes 9 seconds and applied the rules, with no list
+  to download.
+- `make smoke` passed 70 checks. Each FAIL left came of the missing internet
+  and WireGuard module, the bouncer step not taken, akadmin without MFA or a
+  restart planted to test the check.
+- Found and fixed: with AdGuard up and Unbound unable to recurse, `smoke.sh`
+  said nothing answered on 53, since it asked first for example.com, whose
+  answer waits on Unbound. It now asks first for `media.${DOMAIN}`, which
+  AdGuard answers on its own, and names Unbound when only the public name goes
+  unanswered.
+- Found and fixed: the filters step said its lists and rules were not applied
+  when only some had failed, and named one reason where there were several.
+- Not run: the internet's part, which the whole install of 2026-11-28 above
+  ran, or the Pi's arm64.
 
 ### sudo-rs in sudo's place (2026-11-23)
 
