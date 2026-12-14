@@ -9535,10 +9535,10 @@ fi
 # The household's blocked topics (docs/decisions.md, The household's blocked
 # topics follow .env), resolved as make reload resolves them before it asks
 # AdGuard's catalogue, which refuses a topics.tsv it cannot read, a list there
-# that filters.tsv also holds, and a word that is not one in lower case. A
-# word that is no topic must be a service or group of AdGuard's catalogue,
-# which only AdGuard holds, so make reload judges it, and changes nothing
-# while one is unknown.
+# that filters.tsv also holds, a names file it cannot write rules from, and a
+# word that is not one in lower case. A word that is no topic must be a
+# service or group of AdGuard's catalogue, which only AdGuard holds, so make
+# reload judges it, and changes nothing while one is unknown.
 if ! topics="$(./scripts/adguard-filters.sh --print-topics 2>&1)"; then
   bad "ADGUARD_BLOCK cannot be applied: ${topics}"
 elif ! said="$(python3 -c 'import json, sys
@@ -9546,7 +9546,12 @@ d = json.loads(sys.argv[1])
 def words(xs):
     return ", ".join(xs[:-1]) + " and " + xs[-1] if len(xs) > 1 else "".join(xs)
 t, o = d["topics"], d["others"]
-said = "the %s %s of topics.tsv, each with its list" % ("topic" if len(t) == 1 else "topics", words(t)) if t \
+listed = [x["topic"] for x in d["lists"]]
+named = [x["topic"] for x in d["files"] if x["on"]]
+n = sum(1 for r in d["rules"] if r.startswith("||"))
+how = (["the list%s of %s" % ("" if len(listed) == 1 else "s", words(listed))] if listed else []) + \
+    (["%d name%s of %s in Custom filtering rules" % (n, "" if n == 1 else "s", words(named))] if named else [])
+said = "the %s %s of topics.tsv, with %s" % ("topic" if len(t) == 1 else "topics", words(t), " and ".join(how)) if t \
     else "no topic of topics.tsv"
 if o:
     said += ", besides %s, which AdGuard'"'"'s catalogue must hold at make reload" % words(o)

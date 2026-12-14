@@ -1462,12 +1462,14 @@ gives.
 ### The household's blocked topics follow `.env` (2026-12-09)
 
 `ADGUARD_BLOCK` names what AdGuard blocks for the whole household beyond its
-blocklists, comma-separated, and `.env.example` ships `tiktok,dating,gambling`.
-A word that is a topic of `config/static/adguard/topics.tsv`, `tiktok`,
-`dating`, `gambling` or `adult`, blocks that topic's services in AdGuard's own
-catalogue and adds the topic's list for the names the catalogue misses. Any
-other word is a service or a group of that catalogue, as its Blocked services
-page lists them, such as `roblox` or `ai`.
+blocklists, comma-separated, and `.env.example` ships
+`tiktok,dating,gambling,delivery,ps5_updates`. A word that is a topic of
+`config/static/adguard/topics.tsv`, `tiktok`, `dating`, `gambling` or `adult`,
+blocks that topic's services in AdGuard's own catalogue and adds the topic's
+list for the names the catalogue misses. `delivery` and `ps5_updates` refuse
+the names of their own files instead (Food delivery and PlayStation 5 updates
+are topics of names). Any other word is a service or a group of that catalogue,
+as its Blocked services page lists them, such as `roblox` or `ai`.
 
 `adguard-filters.sh` applies it at the filters step of setup and of every
 reload. The household's blocked services become exactly what it gives, and the
@@ -1503,9 +1505,9 @@ catalogue before anything changes, and a mistyped word changes nothing.
 The services follow `.env` exactly, unlike `filters.tsv`, because one line is
 the household's whole choice, and a choice kept on the page alone is lost at a
 rebuild. The standby sync carries the services, which its guard compares, and
-not the lists, so the standby blocks the topics by their services alone while it
-holds `${DNS_VIP}`. The work network's client has blocked services off, and its
-exception lifts the lists, so no topic reaches a work device.
+not the lists, so the standby blocks the topics of lists by their services alone
+while it holds `${DNS_VIP}`. The work network's client has blocked services off,
+and its exception lifts the lists, so no topic reaches a work device.
 
 **What a naive change would break.** A service ticked on the page is unticked at
 the next reload, so a lasting change goes in `ADGUARD_BLOCK`. A topic's list
@@ -1513,6 +1515,73 @@ named in `filters.tsv` too would follow no `.env` value, and the script refuses
 it. Gambling's full tier in the medium's place costs the Pi 140 MiB. Applying
 the words before resolving them would turn one typo into a refusal of the whole
 request, after the lists had already moved.
+
+### Food delivery and PlayStation 5 updates are topics of names (2026-12-14)
+
+`ADGUARD_BLOCK`'s `delivery` refuses the household the food delivery services,
+and `ps5_updates` the PlayStation 5's system software updates. Both are in
+`.env.example`'s default. Each is a topic whose source in `topics.tsv` is a file
+of names beside it, `delivery.txt` and `ps5_updates.txt`, not a list's address.
+`adguard-filters.sh` writes the names of every such topic the value names into
+one block of Custom filtering rules, from `! BEGIN selfhost-gateway topics` to
+its END mark, as plain `||name^` rules. The block is written whole at each run
+and removed once the value names no such topic, and every names file is read
+either way, so a malformed one fails `make validate` before it is named. The
+script proves the block with `check_host`: each name refused the household and,
+with `WORK_SUBNET` set, the first answered for the work network. `make smoke`
+holds AdGuard to it daily. The latest run is in docs/records.md, under The
+topics of names files.
+
+**Why.** AdGuard v1.0.2's catalogue of 296 services holds no delivery service,
+and its `playstation` service refuses the whole of PSN, sign-in and the store
+among it. No maintained list of delivery services was found on 2026-12-14, and
+HaGeZi's native lists name no Sony host. A names file is the repository's own
+list, reviewed with the rest of it. Custom filtering rules reach the standby
+whole with the sync, so the standby refuses these names too while it holds
+`${DNS_VIP}`, as it refuses no topic's list. A plain rule is outranked by an
+exception, so the work network's exception keeps its devices out of the block,
+and one line of the operator's own lets a single name back. None of the
+household's lists held an exception for any of these names that day.
+
+The PlayStation 5 asks a host for its region under
+`ps5.update.playstation.net`, and every region tried resolved, so the block
+refuses the name above them all rather than a list of regions.
+
+**What a naive change would break.**
+
+- `uber.com` in `delivery.txt` would refuse Uber's rides too. Without it, the
+  Uber Eats app may still reach the servers it shares with them.
+- An `$important` rule would outrank the work network's exception, and refuse
+  its devices the household's choices.
+- A list of the update hosts by region misses each region it leaves out.
+- With `ps5_updates` named, PSN's online features wait for the latest system
+  software once Sony releases it: take `ps5_updates` out of `ADGUARD_BLOCK`,
+  reload, update the console, then put it back. Game patches come from the game
+  download network, which stays open, and a game disc may carry a system update,
+  which no DNS rule stops.
+- An `.env` that sets `ADGUARD_BLOCK` keeps its own value, so the two topics
+  reach that house only once its line names them.
+
+### The game consoles' trackers are a default list (2026-12-14)
+
+Dandelion Sprout's Game Console Adblock List, `filter_6`, is the twentieth list
+of `filters.tsv`, applied to the whole household whatever `.env` says.
+
+**Why.** It refuses the PlayStation 5's two telemetry hosts, the Nintendo
+Switch's telemetry and error reports, and the advertising and telemetry hosts of
+the Xbox and the PlayStation 3. Measured on 2026-12-14 against the union of the
+nineteen lists then in the file, 1,437,633 names, it is 18 rules, 16 of them
+names that union lets through, and none of its exceptions touches them. It is
+the one list for consoles in AdGuard's registry, and no other maintained list
+for the PlayStation 5 was found.
+
+**What a naive change would break.** Its rule for `arc.msn.com`, the Xbox's
+advertising, spares only a client AdGuard knows as a Windows PC by its tags, and
+the house tags none, so Windows Spotlight's lock screen pictures stop changing
+and the Xbox's Game Pass Perks go empty. An exception for that one name in
+Custom filtering rules brings both back. Its maintainer marks one Switch host,
+`sprofile-lp1.cdn.nintendo.net`, as of unknown use, so a game that fails on the
+Switch at home may need it excepted too.
 
 ### AdGuard wears the household's liquid glass (2026-12-01)
 

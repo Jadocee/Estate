@@ -884,6 +884,39 @@ schedule pausing it early on Sundays.
 - Not run: against a Samsung television, on the Pi or with the lists from their
   own hosts.
 
+### The topics of names files (2026-12-14)
+
+AdGuard Home v1.0.2 at its pinned digest, with `TV_HOST`, `IOT_VACUUM_HOST` and
+`WORK_SUBNET` set, the operator's own rules holding `||operator-own.example^`
+and a comment, and `ADGUARD_BLOCK=delivery,ps5_updates,roblox`. AdGuard reached
+no list's host, so no topic of a list was named.
+
+- `adguard-filters.sh --rules` set Roblox's service and wrote the topics' block
+  of 58 names after the vacuum's, the television's and the work network's.
+  `check_host` found each name refused the household under `probe.`, and the
+  first answered for `192.168.40.3` by the work network's exception. A second
+  run changed nothing, and `--check` passed.
+- On the wire, busybox `nslookup` as the household got `0.0.0.0` for
+  `doordash.com`, `www.ubereats.com`, `api.menulog.com.au`, and `fus01` and
+  `feu01` under `ps5.update.playstation.net`. From `192.168.40.23`, on a bridge
+  standing in for the work network, AdGuard sent `doordash.com` and
+  `fus01.ps5.update.playstation.net` upstream instead.
+- Faults, each failed by `--check` and put right by the next run: a name of the
+  block edited, the block deleted, and `ADGUARD_BLOCK` moved to `delivery`, to
+  `roblox`, after which the run removed the block, and to `ps5_updates` with
+  `WORK_SUBNET` emptied. An exception for `wolt.com` among the operator's own
+  rules failed the run, naming it, which is the operator's to remove. The
+  operator's own rules stayed first throughout.
+- Offline, `--print-topics` refused a malformed `delivery.txt` while
+  `ADGUARD_BLOCK` left `delivery` out, an empty `ps5_updates.txt`, and in
+  `topics.tsv` a names file that is `tv.txt`, one that is missing, a source that
+  is neither a file nor an https URL and services not in lower case.
+- The Game Console list's 18 rules among the custom rules: `check_host`, asked
+  for a client with no tags, found `arc.msn.com` refused by its `$ctag` rule,
+  and the PlayStation 5's, the Switch's and the Xbox's telemetry hosts refused.
+- Not run: against a PlayStation 5 or a delivery app, on the Pi, or with the
+  Game Console list from its own host.
+
 ### The Proxmox host's script (2026-12-14)
 
 `tests/proxmox-host.sh` ran `scripts/proxmox-host.sh` in a Debian 13 container

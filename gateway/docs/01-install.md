@@ -45,7 +45,7 @@ root, and every later command as you could not read it.
 | `failover` | yes | with `DNS_VIP` and `STANDBY_LAN_IP` set, keepalived: this Pi holds the floating DNS address while healthy and hands it to the standby otherwise. With both empty, failover is off and the step removes what an earlier run installed |
 | `heartbeat` | no | with `HEALTHCHECKS_API_KEY` set and `HEARTBEAT_URL` empty, makes the heartbeat's check on healthchecks.io, or finds the one already named `gateway heartbeat`, stores its ping URL as `HEARTBEAT_URL` and empties the key (`../tools/healthchecks.py`, and [Being told when the Pi goes quiet](#being-told-when-the-pi-goes-quiet)). A refused key fails the step. healthchecks.io out of reach leaves `.env` as it was, for the next `make reload` |
 | `schedule` | yes | rotation, pruning, nightly backup, weekly drill, daily smoke test, CrowdSec's daily upkeep, the dashboard's CrowdSec and updates summaries, the off-box copy once `BACKUP_OFFBOX_REMOTE` and `BACKUP_AGE_RECIPIENT` are set, the standby sync once its account is in `.env`, the heartbeat once `HEARTBEAT_URL` is and the WireGuard geoblock's list once `GEO_ALLOW` is, its first list loaded at once ([03-security.md](03-security.md#geoblocking-wireguard)) |
-| `filters` | no | the default AdGuard blocklists, nineteen of them, the topics `ADGUARD_BLOCK` names, and the rules for the robot vacuum, the television and the work network. A reload applies all but the blocklists |
+| `filters` | no | the default AdGuard blocklists, twenty of them, the topics `ADGUARD_BLOCK` names, and the rules for the robot vacuum, the television and the work network. A reload applies all but the blocklists |
 
 The `env` step reads the LAN from this host's default route: `LAN_IF`,
 `LAN_SUBNET`, `PI_LAN_IP` as the address the Pi has now, `ROUTER_IP` and
@@ -1597,14 +1597,16 @@ make pg-upgrade DROP_OLD=1
    standby, which owns a lean set of its own.
 
    What AdGuard blocks beyond them is `ADGUARD_BLOCK` in `.env`:
-   `tiktok,dating,gambling` by default, with `adult` the fourth topic, and any
-   service or group on AdGuard's Blocked services page beside them, such as
-   `roblox`. Each topic blocks its services in AdGuard's catalogue and adds a
-   list for the names the catalogue misses. Facebook, Reddit and X stay open
-   unless named. Change the line and run `make reload`. The page's services
-   follow the line, so a service ticked there is unticked at the next reload,
-   while its schedule stays yours (docs/decisions.md, The household's blocked
-   topics follow `.env`).
+   `tiktok,dating,gambling,delivery,ps5_updates` by default, with `adult` the
+   sixth topic, and any service or group on AdGuard's Blocked services page
+   beside them, such as `roblox`. The first four topics block their services in
+   AdGuard's catalogue and add a list for the names the catalogue misses.
+   `delivery`, the food delivery services, and `ps5_updates`, the PlayStation
+   5's system updates, refuse the names in their own files. Facebook, Reddit
+   and X stay open unless named. Change the line and run `make reload`. The
+   page's services follow the line, so a service ticked there is unticked at
+   the next reload, while its schedule stays yours (docs/decisions.md, The
+   household's blocked topics follow `.env`).
 
    AdGuard holds its rules in memory: the first eighteen lists came to about 1.9
    million rules in 381 MiB, against 20 MiB empty, and the default topics add
