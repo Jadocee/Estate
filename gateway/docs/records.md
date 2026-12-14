@@ -1285,6 +1285,15 @@ and dark, wide and phone-sized:
   focused or pressed. `validate.sh`'s checks of the look refused each of the 45
   faults planted on copies of the files in three runs, and passed the files as
   they stand.
+- On 2026-12-14, `look.css` in a stand-in page, in its head and adopted into
+  shadow roots named as Authentik's, in Chromium, light and dark. Each glass
+  button and tile, the second factor's choices and the library's tiles among
+  them, brightened over 0.35 seconds, where the file before it snapped at once.
+  With less transparency asked for, each stayed opaque under the pointer, where
+  before it turned translucent and the tertiary buttons were translucent
+  throughout. At rest each drew as before. Mixed by `color-mix()`, a hovered
+  fill's top reached the colour the file before it drew, 0.2 white dark and
+  0.88 light.
 - Not run: Firefox, Safari, a phone's own browser or a screen reader
   (docs/gaps.md, item 51).
 
@@ -1791,10 +1800,15 @@ jsDelivr's, and no tile here names an icon.
 - Podman 4.9.3 on the test host takes no `uid=` on a tmpfs, so the cache was
   mounted with its `U` option, which gives it to the same user.
 - Its tag was taken before the three days the estate waits for a release.
-- The liquid glass, on 2026-11-30 at v2.8.0, with stand-ins for every tile: in
-  Chromium, light and dark, wide and as an iPhone 14, every pane drew in glass
-  with rows of equal height. Less transparency, more contrast and less motion
-  each drew as the file intends.
+- The liquid glass, on 2026-12-14 at v2.10.0, with stand-ins for every tile and
+  the engine: in Chromium, light and dark, from an iPhone 14 to 2560 px wide.
+  The banner stood apart from the tiles and was never wider than 7.2 to 1. The
+  Pi's figures and the clock drew as one line of tiles from 1280 px, two even
+  lines of three at 820 to 1180 px and lines of two on the phone. A card's
+  hover, taken at 80, 200 and 700 ms, brightened its rim at the edge with no
+  second outline inside it. A collapsed group left no gap, and the console
+  stayed clear. Quick launch, keyboard focus, less transparency, more contrast
+  and less motion each drew as the file intends.
 - Renovate's two tiles, on 2026-11-20, drew from a summary of the fixture's.
 - Not run: on the Pi, or in Safari.
 

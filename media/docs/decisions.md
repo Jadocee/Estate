@@ -2072,6 +2072,14 @@ in the same palette and material (its
 transparency, firmer edges for more contrast and a still field for less
 motion. The banner's rule sits at its end (the next section).
 
+A pane rises a little under the pointer, and its glass, rim and sheen
+brighten together through one registered property, `--lg-lift`, which the
+stylesheet registers for the whole page from Homarr's `<style>` in the
+page's head. A registered property animates where a gradient does not, so no layer
+moves. The sheen once slid as a box, and its edge showed inside the pane
+as a second, smaller rim, while the fill snapped from one gradient to the
+next.
+
 It hides the notebook's count of words and characters, which no option of
 Homarr's hides, and every board's colours, which `homarr.sh` holds, are
 purplecoral's violet and coral, `#8b5cf6` and `#ff6b5b`, for Homarr's own
@@ -2107,7 +2115,9 @@ A stylesheet grown past 16,384 characters fails `make validate` before
 Homarr's own schema refuses it at `make dashboard`
 (`brandingServerSettingsUpdateSchema`,
 `packages/api/src/router/serverSettings.ts`), and one holding `</` fails it
-rather than ending Homarr's `<style>` early.
+rather than ending Homarr's `<style>` early. Moving the sheen or the rim as
+a box under the pointer shows its edge inside the pane again, and a hover
+that swaps one gradient for another snaps.
 
 ### The boards open under the household's banner (2026-10-11)
 

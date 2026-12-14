@@ -1271,3 +1271,25 @@ time left, so the bar shows the time taken.
   rely on may go with it.
 - Estimate the time left from the step count. The gateway's stack step alone
   can take most of a run.
+
+## Looks
+
+### The looks are written for a current browser (2026-12-14)
+
+The stylesheets the estate gives its apps assume a current browser. They use
+`@property`, `color-mix()`, `:autofill` and the unprefixed `backdrop-filter`,
+`mask`, `background-clip: text` and `hyphens`, with no `-webkit-` copy and no
+`@supports` fallback. A prefixed property stays only where no standard one
+exists, as `-webkit-text-fill-color` and `-webkit-font-smoothing` do.
+
+**Why.** The estate's pages are opened in current browsers alone. Each
+fallback doubled a rule, or kept a second look that no run tested, for a
+browser that never opens them. Chromium parsed each stylesheet without its
+fallbacks to the same rules as before, less those.
+
+**Do not:**
+
+- Add a prefixed copy of a property current browsers read unprefixed, or an
+  `@supports` fallback for one. It is a second rule that nothing exercises.
+- Drop a prefixed property with no standard form. Current browsers still read
+  it under the prefix alone.

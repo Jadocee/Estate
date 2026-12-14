@@ -3099,6 +3099,14 @@ hidden from the managers too (docs/gaps.md, item 51). The admin interface draws
 the same with the styles and without them. The latest run is in docs/records.md,
 under PurpleCoral's look.
 
+A glass button or tile brightens under the pointer through `--lg-lift`,
+registered as `--lg-spin` is, so the copy in the page's head registers it for
+every shadow root. The top of its fill is mixed by `color-mix()` from the
+glass's colour towards the hover's as the lift rises, so the hover fades in.
+The hover once swapped one gradient for another. That snapped, since a
+gradient does not transition, and it outranked the opaque fill given to a
+browser asking for less transparency.
+
 `make validate` refuses a rule outside those scopes, an angle bracket or
 ampersand anywhere in `look.css`, any address but the logo's two files as
 `look.yaml` names them, and a backslash escape outside a string. It refuses a
@@ -3119,7 +3127,8 @@ no reef while the brand's fields read as declared. A look set in the admin
 interface lasts until the next `make reload`, and `make smoke` reports it. An
 angle bracket, even in a comment, breaks the rule after it in every page's head,
 and a script in an SVG there runs as Authentik when the file is opened at its
-own address.
+own address. A hover that sets a background of its own snaps, and turns the
+opaque fill for less transparency translucent again.
 
 Without the signing-out flow's entry its page takes upstream's "Signing out..."
 again, and without the logo's rule a screen reader reads "authentik Logo" on
@@ -5951,43 +5960,67 @@ the LAN. A pin at v2.5.0 or older reopens GHSA-qxcr-4rv3-v23r, and shows the
 defaults at the first view after each start. A status asking another address
 than the route's monitor is green while the tool is down.
 
-### The admin dashboard in liquid glass (2026-11-30)
+### The admin dashboard in liquid glass (2026-12-14)
 
-`custom.css` draws every pane of the admin dashboard translucent over a slow
-field of PurpleCoral's colours, and `settings.yaml` gives sections of equal
-height and a quick launch that searches descriptions.
+`custom.css` draws every pane of the admin dashboard as glass over a slow field
+of PurpleCoral's colours, after Apple's liquid glass. The banner is a pane of
+its own, and the Pi's figures and the clock sit below it as separate tiles
+under the title "Pi". `settings.yaml` gives sections of equal height and a
+quick launch that searches descriptions.
 
 **Why.** The household's Homarr wears the same palette and material
 (media/docs/decisions.md), and so does Uptime Kuma's status page (Uptime Kuma
 keeps one declared status page). Each pane is blurred and saturated over what
-lies behind it, with a hairline edge, a rim lit along its upper edge, a sheen
-and a lifting shadow. It rises a little under the pointer. Group titles carry a
-gradient bead, and statuses glow in their state's colour. Gauges fill with the
+lies behind it. Its fill is lighter at the top, with a hairline edge, a lensing
+glow just inside it and a lifting shadow. A 1px rim catches the light at its
+upper left and, fainter, at its lower right, and a sheen pools at the upper
+left. Under the pointer a card rises and its glass, rim and sheen brighten
+together, and it gives a little when pressed. Group titles carry a gradient
+bead, and statuses glow in their state's colour. Gauges fill with the
 household's gradient, and figures and sections sit in wells. Quick launch,
 opened by typing anywhere, is a glass sheet over a veiled page. Homepage's
 styles sit in cascade layers, which an unlayered rule outranks, but it paints
 `html`, `body` and `#__next` unlayered after this file, so the field is the
 root's.
 
+The hover is one registered custom property, `--lg-lift`, from 0 to 1, which
+the fill, the rim's gradient and the sheen's position all read. A registered
+property animates where a gradient does not, so all three brighten together
+and no layer moves. The sheen once moved as a box under the pointer, and its
+rounded edge showed inside the card as a smaller second rim. Homepage clips
+each group's panes to its panel for its collapse, so the panel takes room
+around its edges for their shadows and gives it back to the layout.
+
+The resources widget and the clock step aside with `display: contents`, so the
+Pi's figures and the clock share one row of tiles, which wraps. Below 80rem
+Homepage keeps its content 952px wide, so there they sit three to a line, and
+on a phone two.
+
 Light follows Homepage's own switch. A browser asking for less transparency gets
 opaque panes. One asking for more contrast gets firmer edges and text, and one
-asking for less motion a still field. The stylesheet names no address but the
-banner and holds no backslash, as `make validate` requires, so nothing is
-fetched elsewhere. No search provider is set, so quick launch sends nothing
-typed anywhere, and `hideVisitURL` offers no address typed as one to visit.
+asking for less motion a still field and still panes. The stylesheet names no
+address but the banner and holds no backslash, as `make validate` requires, so
+nothing is fetched elsewhere. No search provider is set, so quick launch sends
+nothing typed anywhere, and `hideVisitURL` offers no address typed as one to
+visit.
 
 **What a naive change would break.** Removing the root's field leaves the panes
-over Homepage's flat colour, glass with nothing to bend. Turning off
-`useEqualHeights` breaks the grid into steps. A search provider sends each typed
-name off-box.
+over Homepage's flat colour, glass with nothing to bend. Moving the sheen or
+the rim as a box under the pointer shows its edge inside the card again, and a
+hover carried by a gradient alone snaps, since a gradient does not transition.
+Dropping the panel's padding cuts each group's shadows in a hard line. Turning
+off `useEqualHeights` breaks the grid into steps. A search provider sends each
+typed name off-box. Homepage's markup moving in a release, the widget's label
+or `#information-widgets-right` among it, breaks the row of tiles, which only a
+look at the page after a bump shows.
 
 ### Homepage shows the household's banner (2026-10-11)
 
 Homepage shows the household's banner,
 `config/static/homepage/purplecoral-header.jpg`, mounted as one file, read-only,
 in `/app/public/images`, which Homepage serves at `/images/`. `custom.css` draws
-it as a full line of `#information-widgets`' section, above the Pi's figures,
-and names no other address.
+it as a pane of its own, a full line of `#information-widgets`' section above
+the Pi's tiles, and names no other address.
 
 **Why.** The file is the household's banner, 2064 by 512 and 55,311 bytes, with
 its metadata dropped losslessly: an EXIF block carrying a unique image ID, and
@@ -6002,8 +6035,10 @@ its edges meet the widgets' and the tiles'.
 
 The brand fills x 483 to 1586 and y 143 to 368 of the image, and the edges are
 glow, so `background-size: cover` keeps it whole from 3 to 1 on a phone to 7.2
-to 1 at 1720 px, Homepage's widest column without `fullWidth`. The file is in
-`STATIC_READS`, so `make reload` recreates Homepage for a changed image.
+to 1 at 1720 px, Homepage's widest column without `fullWidth`. From 40rem the
+box is 5 to 1, up to 15rem tall, so the banner never dwarfs the tiles below.
+The file is in `STATIC_READS`, so `make reload` recreates Homepage for a
+changed image.
 
 **What a naive change would break.** A directory mounted at `/app/public/images`
 hides the image's own files. A stylesheet naming another host makes every
