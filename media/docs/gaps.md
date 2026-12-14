@@ -134,9 +134,10 @@ upstream's next release. It sits behind `chain-admin` until then.
 
 Each piece the move to Podman rests on ran in a Debian 13 test host, and
 five of the stack's services ran there with the stack's own capability flags
-(docs/records.md). Not run:
+(docs/records.md). On 2026-12-14 the whole install ran in a sandbox box,
+every unit outside gluetun's namespace healthy. Not run:
 
-- the stack's own services on their units
+- the services in gluetun's namespace on their units
 - heal's repair of a member stranded otherwise
 - gluetun's tunnel and its health check
 - the GPU (item 5)

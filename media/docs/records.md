@@ -61,7 +61,7 @@ host step run.
 
 Not run: the other readers under the stack's units, or this VM.
 
-### Setup from nothing, and after a purge (2026-12-07)
+### Setup from nothing, and after a purge (2026-12-14)
 
 By `tests/sandbox.sh fresh` (`../docs/sandbox.md`), in a new isolated box,
 Debian 13 with OpenSSH 10.6p2 from the backports and Podman 5.4.2, with the
@@ -73,18 +73,45 @@ fixture's `.env` and the run's own Ed25519 key set over it as
 - `setup.sh` ran packages, preflight, validate, host and firewall from
   nothing. Preflight found `ens18`, the fixture's `LAN_IF`, holding the VM's
   address. The host step made the account, the trees, the 5 networks and the
-  secret files, put sudo-rs in place and applied the SSH policy. `estate`
-  then logged in over SSH by the key, and `host-baseline.sh --check` and
-  `host-packages.sh --check` passed with no FAIL line. The firewall step
-  applied `table inet media` and kept it.
+  secret files, put sudo-rs in place and applied the SSH policy. The firewall
+  step applied `table inet media` and kept it.
+- `estate` then logged in over SSH by the key from the admin's address on
+  the box's stand-in LAN, through that table, and `host-baseline.sh --check`
+  and `host-packages.sh --check` passed with no FAIL line.
 - `make purge YES=1` then removed the 5 networks and `CONFIG_ROOT`, and
   exited 0. The host step ran again from there, and the baseline's check
   passed again.
-- Found and fixed in `fresh`: the checks exit 0 whatever they find, and
-  their FAIL lines had gone unread. A FAIL line now fails its step. Of the
-  fixtures, this VM's alone gives a key, so its host step had applied the
-  SSH policy before. `fresh` now gives every box one.
-- Not run: the stack and the steps after it, which need the internet.
+- Not run: the stack and the steps after it, which the next entry ran.
+
+### The whole install in a box (2026-12-14)
+
+In the sandbox's media box, `--isolated --images`, on Ubuntu 24.04.5 with
+cgroup v1, with no internet and no gateway. The images were pulled on that
+machine, FlareSolverr's built there, and Aurral's and Bazarr's in the box.
+Each one-off run of a service with a PID limit had the test's own override
+of it (`../docs/sandbox.md`, "On a cgroup v1 machine").
+
+- The stack step made qui's and autobrr's accounts and Dispatcharr's secret,
+  then waited out its 600 seconds. gluetun, with no provider to reach, never
+  connected, so the 11 services in its namespace never started. Every other
+  unit came up healthy.
+- jellyfin, dashboard, transcode and schedule passed. firstrun stopped on
+  Bazarr, and downloads, seeding and aurral on the services behind gluetun.
+- With both plugins' archives served at their pins by `serve`, the plugins
+  step installed them and Jellyfin ran both. The sso step then waited for the
+  gateway's Authentik, which was not there, and was stopped after 15 minutes.
+- `make smoke` passed 51 checks. Each FAIL left came of gluetun's tunnel, the
+  gateway's absence, the firstrun step it stopped or the backup never pushed.
+- Found and fixed: `stack.sh run` added a one-off's arguments to the
+  service's own command, so qui's `serve` took `create-user`'s flags,
+  refused them as unknown and left qui's account unmade, as it would on the
+  VM. A run given arguments now runs them in place of the command
+  (`tools/quadlet.py run-args --no-command`).
+- Found and fixed in the sandbox: every build in the box stopped at its first
+  step, crun refusing Buildah's open-files and process limits, which the
+  box's root could not raise.
+- Not run: gluetun's tunnel and the services behind it, a sign-in through
+  Authentik, the GPU or the VM itself (docs/gaps.md, item 48).
 
 ### A clean install (2026-12-01)
 

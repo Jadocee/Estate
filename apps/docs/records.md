@@ -50,7 +50,7 @@ In a Debian 13 test host with systemd 257 as PID 1, `schedule.sh` ran with
 
 Not run: a calendar timer at its time. On the VM.
 
-### Setup from nothing, as far as the test kernel allows (2026-12-07)
+### Setup from nothing, as far as the test kernel allows (2026-12-14)
 
 By `tests/sandbox.sh fresh` (`../docs/sandbox.md`), in a new isolated box,
 Debian 13 with OpenSSH 10.6p2 from the backports and Podman 5.4.2, rootless,
@@ -58,8 +58,7 @@ with the fixture's `.env` and the run's own Ed25519 key set over it as
 `ADMIN_SSH_KEYS`.
 
 - `make purge YES=1` on a box no install had touched found nothing and
-  exited 0. Before the fix the Renovate VM's records give, it refused, the
-  service account not yet made.
+  exited 0.
 - `setup.sh` ran packages, preflight, validate and firewall from nothing.
   Preflight found `ens18`, the fixture's `LAN_IF`, holding the VM's address.
   The firewall step applied `table inet apps` and kept it. A purge after
@@ -67,7 +66,41 @@ with the fixture's `.env` and the run's own Ed25519 key set over it as
 - `fresh` skipped the host step, which stops at its first check on a kernel
   without IPv6 (docs/gaps.md, item 8), and with it the login and the checks
   that judge it, and said why.
-- Not run: the host step and the steps after it.
+- Not run: the host step and the steps after it, which the next entry ran.
+
+### The whole install in a box (2026-12-14)
+
+In the sandbox's apps box on its LAN, on Ubuntu 24.04.5 with cgroup v1,
+with no gateway. The box's Podman reached the internet through a relay to
+its machine's proxy, and a rule inserted for the test let the account reach
+the relay, as the personal VM's records give. The kernel has no IPv6, so
+the box's copy of the host step went on past that check.
+
+- packages, preflight, env, validate, host and firewall passed.
+- Buildah fetches an `ADD` URL itself, past any proxy, so each of the 44
+  the images' Dockerfiles name was fetched on that machine and checked
+  against its pinned checksum, and every one matched. The box's copies of
+  the Dockerfiles took each by `COPY` in its place. BentoPDF's,
+  changedetection.io's, IT-Tools' and SearXNG's images then built in the
+  account's store.
+- The Omada controller, changedetection.io, CyberChef and SearXNG came up
+  healthy. BentoPDF, IT-Tools and PrivateBin stopped at start on their
+  `[::]:8080` listens (docs/gaps.md, item 8).
+- With `convert` added to `COMPOSE_PROFILES`, ConvertX came up and
+  `convertx-account.sh` made its account. A second run left it as it was.
+- schedule passed. backup stopped, as docs/03-services.md says it does,
+  since the Omada controller, its wizard unfinished, had written no backup.
+  Run once without `omada`, it archived the one SQLite database, and
+  `make drill` restored that archive and passed.
+- `make smoke` passed 46 checks. Each FAIL left came of the missing IPv6,
+  gateway or internet, the Omada controller's unfinished wizard, the test's
+  own rule or the SSH policy, with no key in that box.
+- Found and fixed: the stack step made ConvertX's account only once every
+  unit was healthy, so a service that never was left ConvertX to whoever
+  opened it first until the fault was found. It is now made whatever
+  `stack.sh up` found, and the step still fails.
+- Not run: the three nginx images with their IPv6 listens, a sign-in
+  through Authentik, the Omada controller's own backup or the VM.
 
 ### A clean install (2026-12-01)
 
