@@ -5350,6 +5350,39 @@ for proto in model:
             problems.append("%s router %s is defined by both the file provider and a label. Every check that names "
                             "a router, and every monitor, would mean either" % (proto.upper(), name))
 
+# wake (wake.yaml) is the page a guest's route shows while the guest does not
+# answer, and it grants and refuses nothing. So it is held to its own rule
+# here, then set aside, and every check below reads the chain alone: last on
+# every route in the guests' files whose service is a guest's, and on no other
+# route, where it would wake the Proxmox host for an outage of the Pi's own
+# (docs/08-proxmox.md §14).
+GUEST_FILES = {"media.yaml", "apps.yaml", "personal.yaml", "proxmox.yaml", "dmz-web.yaml", "dmz-api.yaml"}
+for key, r in model["http"]["routers"].items():
+    mws = [str(m) for m in r.get("middlewares") or []]
+    at = [i for i, m in enumerate(mws) if m.split("@")[0] == "wake"]
+    service = str(r.get("service") or "").split("@")[0]
+    guest = key.endswith("@file") and r.get("source") in GUEST_FILES and service not in ("noop", "waker")
+    if guest and at != [len(mws) - 1]:
+        problems.append("router %s forwards to a guest of the Proxmox host without wake last: while the host "
+                        "sleeps its page wakes nothing" % key.rsplit("@", 1)[0])
+    elif not guest and at:
+        problems.append("router %s carries wake, which belongs on a guest's route alone: here it would wake the "
+                        "Proxmox host for an outage of the Pi's own" % key.rsplit("@", 1)[0])
+    if at:
+        r["middlewares"] = [m for i, m in enumerate(mws) if i not in at]
+    if guest and model["http"]["services"].get(service + "@file", {}).get("source") not in GUEST_FILES:
+        problems.append("router %s forwards to %s, which no guest's file defines, so the waker counts none of its "
+                        "requests and the Proxmox host may sleep while it is used" % (key.rsplit("@", 1)[0], service))
+# The waker's cgi-bin/quiet counts the requests of the services these files
+# define, so it names the same files.
+try:
+    named = re.search(r'^files="([^"]*)"$', open("config/static/waker/cgi-bin/quiet").read(), re.M)
+except OSError:
+    named = None
+if not named or {f + ".yaml" for f in named.group(1).split()} != GUEST_FILES:
+    problems.append("config/static/waker/cgi-bin/quiet does not name the guests' files, %s, in its files=, so the "
+                    "Proxmox host's guests are not the services it counts" % ", ".join(sorted(GUEST_FILES)))
+
 with open(out_path, "w") as f:
     json.dump(model, f, indent=1)
 print("\n".join(["FAIL " + p for p in dict.fromkeys(problems)] + ["DONE"]))
@@ -10833,7 +10866,7 @@ fi
 # ---------------------------------------------------------------------------
 # Deliberately not setup steps: sourced libraries, things other scripts call,
 # work the schedule timers run, and operator tools.
-outside=(lib.sh pg-lib.sh trusted-admin.sh render.sh setup.sh gateway-ctl.sh backup.sh backup-push.sh restore.sh cache-report.sh check-tags.sh alert.sh heartbeat.sh client-check.sh lan-inventory.sh failover-ctl.sh standby-sync.sh invite.sh authentik-password.sh wg-easy-totp.sh geo-allow.sh crowdsec-summary.sh updates-summary.sh renovate-key.sh personal-profile.sh log-prune.sh proxmox-host.sh proxmox-vm.sh wan.sh smoke.sh)
+outside=(lib.sh pg-lib.sh trusted-admin.sh render.sh setup.sh gateway-ctl.sh backup.sh backup-push.sh restore.sh cache-report.sh check-tags.sh alert.sh heartbeat.sh client-check.sh lan-inventory.sh failover-ctl.sh standby-sync.sh invite.sh authentik-password.sh wg-easy-totp.sh geo-allow.sh crowdsec-summary.sh updates-summary.sh renovate-key.sh personal-profile.sh log-prune.sh proxmox-host.sh proxmox-vm.sh wan.sh smoke.sh wake.sh)
 uncovered=""
 for script in scripts/*.sh; do
   base="$(basename "${script}")"

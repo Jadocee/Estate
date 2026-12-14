@@ -291,6 +291,10 @@
         description: Serves security.txt
         server: gateway
         container: gw-security-txt
+    - waker:
+        description: The page that wakes the Proxmox host
+        server: gateway
+        container: gw-waker
     - crowdsec:
         description: Decides who is banned
         server: gateway

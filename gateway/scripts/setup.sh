@@ -717,6 +717,9 @@ STATIC_READS=(
   "dozzle|dozzle/dozzle.yml"
   "homepage|homepage/purplecoral-header.jpg"
   "unbound|unbound/unbound.conf"
+  "waker|waker/waking.html"
+  "waker|waker/cgi-bin/wake"
+  "waker|waker/cgi-bin/quiet"
 )
 # Every reader the stack step follows, the rendered trees' first, and the
 # files STATIC_READS gives each, as rendered_state names them, between spaces.

@@ -7,7 +7,7 @@ STACK := ../tools/stack.sh .
         backup-push backup-verify check-tags cache-report schedule adguard adguard-filters vacuum-report smoke client-env \
         inventory inventory-baseline wan vm-env \
         ban unban decisions crowdsec crowdsec-enrol dmz bouncer clean invite authentik-password wg-easy-totp monitors \
-        failover handover reclaim failover-status standby-sync geo secret-files pg-upgrade renovate-key nametag nutrition
+        failover handover reclaim failover-status standby-sync geo secret-files pg-upgrade renovate-key nametag nutrition wake
 
 help:
 	@grep -E '^[a-z-]+:.*?## .*$$' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  \033[36m%-14s\033[0m %s\n", $$1, $$2}'
@@ -211,6 +211,9 @@ standby-sync: ## Push AdGuard settings to the standby now and verify (FORCE=1 ov
 
 schedule: ## Install log rotation, pruning, the nightly backup and its off-box copy, weekly drill, daily smoke test, CrowdSec's daily upkeep, the dashboard's CrowdSec and updates summaries, standby sync, heartbeat and geoblock list
 	@sudo ./scripts/schedule.sh
+
+wake: ## Wake the Proxmox host by its magic packet, unless it answers already (PROXMOX_MAC, docs/08-proxmox.md §14)
+	@sudo ./scripts/wake.sh
 
 decisions: ## List active CrowdSec bans
 	$(STACK) exec crowdsec cscli decisions list

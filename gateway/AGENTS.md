@@ -207,7 +207,10 @@ directories.
    a `POST`, which must be refused.
 2. **Every Traefik HTTP router has exactly one chain.** No HTTP router may be
    defined without a `middlewares:` entry, and that entry is one `chain-*` from
-   the file provider. See §4 for which. A TCP router takes TCP middlewares,
+   the file provider. See §4 for which. A route to a guest of the Proxmox host
+   adds `wake` after it, last, and no other route carries it: the page a
+   sleeping host's guest shows, which grants and refuses nothing
+   (docs/08-proxmox.md §14). A TCP router takes TCP middlewares,
    which no chain is, and invariant 3 covers it. `validate.sh` enforces this for
    both file-provider routers and the stacks' labels, read as Traefik reads
    them. Labels come from the stacks' merged model, every profile and any

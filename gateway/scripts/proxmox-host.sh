@@ -48,18 +48,32 @@
 #   management set the entries given. Refused, with nothing changed, for an
 #   entry that holds the host's own address, and over SSH from an address
 #   none of them holds. A run without it leaves the firewall as it is.
+# - Every core on the schedutil governor, its frequency following its load,
+#   from each boot, where the kernel offers it. Proxmox's kernel starts them
+#   on performance (docs/08-proxmox.md §14).
+# - With --quiet-hours <domain>, the host asleep through the quiet hours the
+#   gateway at that domain names, once its guests are idle, and awake at their
+#   end or by Wake-on-LAN: selfhost-quiet, its timer and its units, with
+#   --sleep poweroff, the default, or suspend. --quiet-hours off removes them,
+#   and a run without it leaves them as they are (docs/08-proxmox.md §14).
 # --check also notes, without failing, the upgrades waiting, a kernel
 # installed that has not booted and a firewall that is off. It checks a card
 # handed over and a firewall that is on, if any, and the node's own address.
 set -euo pipefail
 
-usage() { echo "usage: proxmox-host.sh [--check] [--gpu <address>] [--firewall <address or CIDR>[,...]]" >&2; exit 2; }
-mode=apply gpu="" firewall=""
+usage() {
+  echo "usage: proxmox-host.sh [--check] [--gpu <address>] [--firewall <address or CIDR>[,...]]" >&2
+  echo "                       [--quiet-hours <domain> | off] [--sleep poweroff | suspend]" >&2
+  exit 2
+}
+mode=apply gpu="" firewall="" quiet="" sleep_mode=""
 while (( $# )); do
   case "$1" in
     --check) mode=check; shift ;;
     --gpu) [[ $# -ge 2 && -n "$2" ]] || usage; gpu="$2"; shift 2 ;;
     --firewall) [[ $# -ge 2 && -n "$2" ]] || usage; firewall="$2"; shift 2 ;;
+    --quiet-hours) [[ $# -ge 2 && -n "$2" ]] || usage; quiet="$2"; shift 2 ;;
+    --sleep) [[ $# -ge 2 && -n "$2" ]] || usage; sleep_mode="$2"; shift 2 ;;
     *) usage ;;
   esac
 done
@@ -728,6 +742,324 @@ gpu_check() {
   return 0
 }
 
+# --- power: the cores' governor and the quiet hours ---------------------------
+GOV_CONF=/etc/tmpfiles.d/selfhost-cpufreq.conf
+GOVERNOR=schedutil
+QUIET_CONF=/etc/default/selfhost-quiet
+QUIET_BIN=/usr/local/sbin/selfhost-quiet
+QUIET_UNIT=/etc/systemd/system/selfhost-quiet.service
+QUIET_TIMER=/etc/systemd/system/selfhost-quiet.timer
+WAKE_UNIT=/etc/systemd/system/selfhost-wake.service
+SLEEP_HOOK=/usr/lib/systemd/system-sleep/selfhost-quiet
+CPUS="${SYS}/devices/system/cpu"
+RTC="${SYS}/class/rtc/rtc0/wakealarm"
+
+# Each core's governor now, as "schedutil" when all agree, or every one.
+gov_now() { cat "${CPUS}"/cpu[0-9]*/cpufreq/scaling_governor 2>/dev/null | sort -u | paste -sd ' '; }
+gov_offered() { grep -qw "${GOVERNOR}" "${CPUS}/cpu0/cpufreq/scaling_available_governors" 2>/dev/null; }
+
+gov_text() {
+  cat <<EOF
+# Written by gateway/scripts/proxmox-host.sh: every core on ${GOVERNOR}, its
+# frequency following its load, from each boot. Proxmox's kernel starts them
+# on performance, at the highest frequency busy or idle (docs/08-proxmox.md §14).
+w ${CPUS}/cpu*/cpufreq/scaling_governor - - - - ${GOVERNOR}
+EOF
+}
+
+# The bridge's physical port, which the magic packet reaches.
+host_nic() {
+  local p n
+  for p in "${SYS}"/class/net/vmbr0/brif/*; do
+    n="${p##*/}"
+    [[ -e "${SYS}/class/net/${n}/device" ]] && { echo "${n}"; return 0; }
+  done
+  return 0
+}
+
+conf_value() { sed -n "s/^$1=//p" "${QUIET_CONF}" 2>/dev/null | head -n 1; }
+nic_mac() { cat "${SYS}/class/net/$1/address" 2>/dev/null || true; }
+
+quiet_conf_text() {
+  cat <<EOF
+# Written by gateway/scripts/proxmox-host.sh --quiet-hours: what
+# selfhost-quiet asks the Pi, how the host sleeps, and the port its magic
+# packet reaches (docs/08-proxmox.md §14).
+URL=${quiet_url}
+SLEEP=${quiet_sleep}
+NIC=${quiet_nic}
+EOF
+}
+
+quiet_bin_text() {
+  cat <<'QUIET'
+#!/usr/bin/env bash
+# Written by gateway/scripts/proxmox-host.sh --quiet-hours (docs/08-proxmox.md
+# §14). selfhost-quiet.timer runs it every five minutes. Within the quiet
+# hours the Pi names, once no request has reached a guest for IDLE minutes,
+# the guests move no more than KBPS between them and nothing holds the host
+# up, it sleeps as SLEEP says until the hours end, by the clock's alarm. Its
+# magic packet wakes it sooner, from the Pi's wake page.
+#   selfhost-quiet            decide, and sleep if it is time
+#   selfhost-quiet --dry-run  say what it would do, and do nothing
+#   selfhost-quiet --woke     what each boot and resume runs: Wake-on-LAN
+#                             armed, the alarm cleared, and the guests it
+#                             stopped started again
+# touch /run/selfhost-quiet.hold keeps the host up until its next boot.
+set -uo pipefail
+
+CONF=/etc/default/selfhost-quiet
+STATE=/var/lib/selfhost-quiet
+HOLD=/run/selfhost-quiet.hold
+SYS=/sys
+IDLE=30
+AWAKE=30
+KBPS=64
+URL="" SLEEP=poweroff NIC=""
+# shellcheck source=/dev/null
+[[ -r "${CONF}" ]] && . "${CONF}"
+RTC="${SYS}/class/rtc/rtc0/wakealarm"
+mkdir -p "${STATE}"
+now="$(date +%s)"
+say() { printf '%s\n' "$*"; }
+arm() { [[ -z "${NIC}" ]] || ethtool -s "${NIC}" wol g || say "Wake-on-LAN could not be armed on ${NIC}."; }
+
+# Each guest stopped for the sleep, or running at a power-off, as "qm <id>"
+# or "pct <id>", started again unless it runs.
+restart() {
+  local kind id
+  [[ -s "${STATE}/restart" ]] || return 0
+  while read -r kind id; do
+    [[ ( "${kind}" == qm || "${kind}" == pct ) && "${id}" =~ ^[0-9]+$ ]] || continue
+    "${kind}" status "${id}" 2>/dev/null | grep -q 'status: running' && continue
+    "${kind}" start "${id}" || say "${kind} start ${id} failed."
+  done <"${STATE}/restart"
+  rm -f "${STATE}/restart"
+}
+
+if [[ "${1:-}" == --woke ]]; then
+  echo "${now}" >"${STATE}/woke"
+  [[ -w "${RTC}" ]] && echo 0 >"${RTC}"
+  arm
+  restart
+  exit 0
+fi
+dry=0
+[[ "${1:-}" == --dry-run ]] && dry=1
+
+# The guests' traffic since the last run, over their tap and veth ports.
+bytes=0
+for d in "${SYS}"/class/net/tap* "${SYS}"/class/net/veth*; do
+  [[ -r "${d}/statistics/rx_bytes" ]] || continue
+  bytes=$(( bytes + $(<"${d}/statistics/rx_bytes") + $(<"${d}/statistics/tx_bytes") ))
+done
+read -r was before 2>/dev/null <"${STATE}/sample" || { was=0; before=0; }
+(( dry )) || echo "${now} ${bytes}" >"${STATE}/sample"
+
+[[ -n "${URL}" ]] || { say "${CONF} names no URL, so the host stays up."; exit 0; }
+if ! answer="$(curl -fsS --max-time 15 --proto =https "${URL}" 2>&1)"; then
+  say "The Pi did not answer at ${URL}, so the host stays up: ${answer}"
+  exit 0
+fi
+get() { sed -n "s/^$1=//p" <<<"${answer}" | head -n 1; }
+window="$(get window)" zone="$(get tz)" last="$(get last)"
+if [[ -z "${window}" ]]; then
+  say "The Pi names no quiet hours (its PROXMOX_QUIET_HOURS), so the host stays up."
+  exit 0
+fi
+if ! [[ "${window}" =~ ^([01][0-9]|2[0-3]):([0-5][0-9])-([01][0-9]|2[0-3]):([0-5][0-9])$ ]]; then
+  say "The Pi's quiet hours, ${window}, are not HH:MM-HH:MM, so the host stays up."
+  exit 1
+fi
+start=$(( 10#${BASH_REMATCH[1]} * 60 + 10#${BASH_REMATCH[2]} ))
+end=$(( 10#${BASH_REMATCH[3]} * 60 + 10#${BASH_REMATCH[4]} ))
+in_zone() { if [[ -n "${zone}" ]]; then TZ="${zone}" "$@"; else "$@"; fi; }
+minute=$(( 10#$(in_zone date -d "@${now}" +%H) * 60 + 10#$(in_zone date -d "@${now}" +%M) ))
+if (( start < end )); then inside=$(( minute >= start && minute < end ))
+else inside=$(( minute >= start || minute < end )); fi
+if (( ! inside )); then
+  (( dry )) && say "Outside the quiet hours, ${window} ${zone:-here}."
+  exit 0
+fi
+
+held=()
+[[ -e "${HOLD}" ]] && held+=("${HOLD} holds it up until the next boot")
+woke="$(cat "${STATE}/woke" 2>/dev/null || echo 0)"
+(( now - woke < AWAKE * 60 )) && held+=("it woke $(( (now - woke) / 60 )) minutes ago, and stays up ${AWAKE} at least")
+users="$(who 2>/dev/null | awk '{print $1}' | sort -u | paste -sd ' ')"
+[[ -n "${users}" ]] && held+=("${users} logged in")
+pgrep -x vzdump >/dev/null 2>&1 && held+=("a vzdump runs")
+locked="$(grep -l '^lock:' /etc/pve/qemu-server/*.conf /etc/pve/lxc/*.conf 2>/dev/null | sed 's#.*/##; s#\.conf$##' | paste -sd ' ')"
+[[ -n "${locked}" ]] && held+=("guest ${locked} is locked, by a backup, a snapshot or a migration")
+if (( was == 0 || now <= was || now - was > 900 )); then
+  held+=("the guests' traffic has no measure from a run in the last 15 minutes yet")
+else
+  rate=$(( (bytes - before) / (now - was) / 1024 ))
+  (( rate > KBPS )) && held+=("the guests move ${rate} KiB/s, more than ${KBPS}")
+fi
+if [[ -z "${last}" ]]; then
+  held+=("the Pi could not read Traefik's request counts, so a request within ${IDLE} minutes cannot be ruled out")
+elif ! at="$(date -d "${last}" +%s 2>/dev/null)"; then
+  held+=("the Pi's time of the last request, ${last}, is not a time")
+elif (( now - at < IDLE * 60 )); then
+  held+=("a guest was asked $(( (now - at) / 60 )) minutes ago, within ${IDLE}")
+fi
+if (( ${#held[@]} )); then
+  printf 'Within the quiet hours, and staying up: %s.\n' "${held[@]}"
+  exit 0
+fi
+
+hhmm="$(printf '%02d:%02d' $(( end / 60 )) $(( end % 60 )))"
+wake_at="$(in_zone date -d "${hhmm}" +%s)"
+(( wake_at > now )) || wake_at="$(in_zone date -d "tomorrow ${hhmm}" +%s)"
+until="$(in_zone date -d "@${wake_at}" '+%F %H:%M %Z')"
+if (( dry )); then
+  say "Would ${SLEEP} now, until ${until}."
+  exit 0
+fi
+if [[ ! -w "${RTC}" ]]; then
+  say "The clock has no wake alarm here (${RTC}), so the host would not wake by itself: it stays up."
+  exit 1
+fi
+echo 0 >"${RTC}"
+echo "${wake_at}" >"${RTC}"
+arm
+: >"${STATE}/restart"
+if [[ "${SLEEP}" == suspend ]]; then
+  # A card or USB device passed through does not live through the host's
+  # suspend, so a VM holding one stops first and starts again after it.
+  for conf in /etc/pve/qemu-server/*.conf; do
+    [[ -e "${conf}" ]] || continue
+    id="${conf##*/}"
+    id="${id%.conf}"
+    sed '/^\[/,$d' "${conf}" | grep -qE '^(hostpci|usb)[0-9]+:' || continue
+    qm status "${id}" 2>/dev/null | grep -q 'status: running' || continue
+    if ! qm shutdown "${id}" --timeout 300; then
+      say "VM ${id} did not shut down within five minutes, so the host stays up."
+      echo 0 >"${RTC}"
+      restart
+      exit 1
+    fi
+    echo "qm ${id}" >>"${STATE}/restart"
+  done
+  say "Suspending until ${until}."
+  systemctl suspend
+else
+  { qm list 2>/dev/null | awk 'NR > 1 && $3 == "running" {print "qm " $1}'
+    pct list 2>/dev/null | awk 'NR > 1 && $2 == "running" {print "pct " $1}'; } >"${STATE}/restart"
+  say "Powering off until ${until}."
+  systemctl poweroff
+fi
+QUIET
+}
+
+quiet_unit_text() {
+  cat <<'EOF'
+# Written by gateway/scripts/proxmox-host.sh --quiet-hours.
+[Unit]
+Description=Sleep through the quiet hours once the guests are idle (docs/08-proxmox.md §14)
+After=pve-guests.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/selfhost-quiet
+TimeoutStartSec=20min
+EOF
+}
+
+quiet_timer_text() {
+  cat <<'EOF'
+# Written by gateway/scripts/proxmox-host.sh --quiet-hours.
+[Unit]
+Description=Ask every five minutes whether the host may sleep
+
+[Timer]
+OnCalendar=*:0/5
+AccuracySec=30s
+
+[Install]
+WantedBy=timers.target
+EOF
+}
+
+wake_unit_text() {
+  cat <<'EOF'
+# Written by gateway/scripts/proxmox-host.sh --quiet-hours.
+[Unit]
+Description=Arm Wake-on-LAN, clear the wake alarm and start the guests the quiet hours stopped
+Wants=network-online.target
+After=network-online.target pve-guests.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/selfhost-quiet --woke
+
+[Install]
+WantedBy=multi-user.target
+EOF
+}
+
+sleep_hook_text() {
+  cat <<'EOF'
+#!/bin/sh
+# Written by gateway/scripts/proxmox-host.sh --quiet-hours: after a resume,
+# what a boot runs.
+[ "$1" = post ] && systemctl --no-block start selfhost-wake.service
+exit 0
+EOF
+}
+
+quiet_on() { [[ -e "${QUIET_CONF}" ]]; }
+
+quiet_url="" quiet_sleep="" quiet_nic=""
+if [[ -n "${quiet}" && "${quiet}" != off ]]; then
+  [[ "${quiet}" =~ ^([a-z0-9]([a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,}$ ]] ||
+    refuse "'${quiet}' is no domain: --quiet-hours takes the gateway's DOMAIN, whose wake.<DOMAIN> the host asks, or off."
+  quiet_url="https://wake.${quiet}/cgi-bin/quiet"
+  quiet_sleep="${sleep_mode:-$(conf_value SLEEP)}"
+  quiet_sleep="${quiet_sleep:-poweroff}"
+  quiet_nic="$(host_nic)"
+  [[ -n "${quiet_nic}" ]] ||
+    refuse "vmbr0 has no physical port here, so no port can take the magic packet (docs/08-proxmox.md §14)."
+elif [[ -n "${sleep_mode}" ]]; then
+  refuse "--sleep goes with --quiet-hours <domain>."
+fi
+case "${sleep_mode:-poweroff}" in poweroff|suspend) ;; *) refuse "--sleep takes poweroff or suspend." ;; esac
+
+power_check() {
+  local nic url w
+  if in_container; then
+    note "this host is a container, whose cores are its machine's, so their governor is neither written nor read here"
+  elif [[ -z "$(gov_now)" ]]; then
+    note "the kernel shows no cpufreq governor here, so the firmware sets the cores' frequency"
+  elif ! gov_offered; then
+    note "the cores offer no ${GOVERNOR}, so they stay on $(gov_now)"
+  elif [[ "$(gov_now)" == "${GOVERNOR}" ]] && same "${GOV_CONF}" "$(gov_text)"; then
+    ok "every core on ${GOVERNOR}, from each boot (${GOV_CONF})"
+  else
+    bad "the cores run $(gov_now), or ${GOV_CONF} is not as this script writes it: this script without --check sets ${GOVERNOR}"
+  fi
+  if ! quiet_on; then
+    note "the quiet hours are off, so the host never sleeps (docs/08-proxmox.md §14)"
+    return 0
+  fi
+  url="$(conf_value URL)" nic="$(conf_value NIC)"
+  if [[ -x "${QUIET_BIN}" ]] && same "${QUIET_BIN}" "$(quiet_bin_text)" && same "${QUIET_UNIT}" "$(quiet_unit_text)" &&
+     same "${QUIET_TIMER}" "$(quiet_timer_text)" && same "${WAKE_UNIT}" "$(wake_unit_text)" && same "${SLEEP_HOOK}" "$(sleep_hook_text)"; then
+    ok "the quiet hours' script and units are as this script writes them ($(conf_value SLEEP), asking ${url})"
+  else
+    bad "selfhost-quiet or its units are not as this script writes them: run it with --quiet-hours <domain>"
+  fi
+  systemctl is-enabled --quiet selfhost-quiet.timer 2>/dev/null || bad "selfhost-quiet.timer is not enabled, so the host never sleeps"
+  [[ -w "${RTC}" ]] || bad "the clock has no wake alarm here (${RTC}), so the host would not wake by itself at the hours' end"
+  w="$(ethtool "${nic}" 2>/dev/null | sed -n 's/^[[:space:]]*Wake-on: //p')"
+  if [[ "${w}" == *g* ]]; then ok "Wake-on-LAN is armed on ${nic}, whose address, the Pi's PROXMOX_MAC, is $(nic_mac "${nic}")"
+  else bad "Wake-on-LAN is not armed on ${nic:-no port} (Wake-on: ${w:-unknown}), so the Pi's magic packet wakes nothing"; fi
+  if out="$("${QUIET_BIN}" --dry-run 2>&1)"; then ok "selfhost-quiet --dry-run: ${out//$'\n'/ }"
+  else bad "selfhost-quiet --dry-run: ${out//$'\n'/ }"; fi
+  return 0
+}
+
 [[ -z "${slot}" ]] || gpu_plan
 host_ip="$(node_ip)"
 node_named() { [[ -n "${host_ip}" && "${host_ip}" != 127.* ]]; }
@@ -809,6 +1141,7 @@ if [[ "${mode}" == check ]]; then
     bad "${node_why}"
   fi
   gpu_check
+  power_check
   mapfile -t pending < <(waiting)
   if (( ${#pending[@]} > 0 )); then
     more=""
@@ -972,6 +1305,52 @@ if [[ -n "${slot}" ]]; then
   fi
   others="$(vfio_devices | awk -v s="${slot}." 'index($1, s) != 1 {printf "%s%s", sep, $1; sep = ", "}')"
   [[ -z "${others}" ]] || echo "Note: ${others} share the card's IDs, so vfio-pci takes them too."
+fi
+if in_container; then
+  echo "This host is a container, whose cores are its machine's, so their governor is left to the machine."
+elif [[ -n "$(gov_now)" ]] && gov_offered; then
+  put_file "${GOV_CONF}" "$(gov_text)" && changed=1
+  if [[ "$(gov_now)" != "${GOVERNOR}" ]]; then
+    for f in "${CPUS}"/cpu[0-9]*/cpufreq/scaling_governor; do echo "${GOVERNOR}" >"${f}" 2>/dev/null; done
+    echo "The cores run $(gov_now) now, and from every boot."
+    changed=1
+  fi
+fi
+if [[ "${quiet}" == off ]]; then
+  if quiet_on || [[ -e "${QUIET_TIMER}" ]]; then
+    systemctl disable --now selfhost-quiet.timer >/dev/null 2>&1 || true
+    systemctl disable selfhost-wake.service >/dev/null 2>&1 || true
+    rm -f "${QUIET_CONF:?}" "${QUIET_BIN:?}" "${QUIET_UNIT:?}" "${QUIET_TIMER:?}" "${WAKE_UNIT:?}" "${SLEEP_HOOK:?}"
+    systemctl daemon-reload
+    echo "The quiet hours are off: the host no longer sleeps."
+    changed=1
+  fi
+elif [[ -n "${quiet}" ]]; then
+  if ! command -v ethtool >/dev/null; then
+    quietly apt-get install -y -qq --no-install-recommends ethtool
+    echo "Installed ethtool, which arms Wake-on-LAN."
+  fi
+  quiet_changed=0
+  put_file "${QUIET_CONF}" "$(quiet_conf_text)" && quiet_changed=1
+  put_file "${QUIET_BIN}" "$(quiet_bin_text)" && quiet_changed=1
+  put_file "${QUIET_UNIT}" "$(quiet_unit_text)" && quiet_changed=1
+  put_file "${QUIET_TIMER}" "$(quiet_timer_text)" && quiet_changed=1
+  put_file "${WAKE_UNIT}" "$(wake_unit_text)" && quiet_changed=1
+  put_file "${SLEEP_HOOK}" "$(sleep_hook_text)" && quiet_changed=1
+  chmod 0755 "${QUIET_BIN}" "${SLEEP_HOOK}"
+  if (( quiet_changed )); then
+    systemctl daemon-reload
+    systemctl enable --now selfhost-quiet.timer >/dev/null 2>&1
+    systemctl enable selfhost-wake.service >/dev/null 2>&1
+    echo "Within the quiet hours wake.${quiet} names, the host now sleeps (${quiet_sleep}) once its guests are idle,"
+    echo "and wakes at their end or by its magic packet on ${quiet_nic}. selfhost-quiet --dry-run says what it would do now."
+    [[ -z "$(nic_mac "${quiet_nic}")" ]] || echo "The Pi's PROXMOX_MAC is $(nic_mac "${quiet_nic}"), ${quiet_nic}'s address."
+    changed=1
+  fi
+  supports="$(ethtool "${quiet_nic}" 2>/dev/null | sed -n 's/^[[:space:]]*Supports Wake-on: //p')"
+  [[ "${supports}" == *g* ]] ||
+    echo "${quiet_nic} offers no wake by magic packet (Supports Wake-on: ${supports:-nothing}): the firmware's Wake on LAN may be off (docs/08-proxmox.md §2)." >&2
+  ethtool -s "${quiet_nic}" wol g 2>/dev/null || echo "Wake-on-LAN could not be armed on ${quiet_nic}." >&2
 fi
 (( changed )) || echo "Nothing to change: the host is as this script leaves it."
 

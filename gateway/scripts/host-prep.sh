@@ -146,6 +146,13 @@ if ! cmp -s "${ROOT}/config/static/adguard/theme/adguard-theme.css" "${theme_dir
   mv -f "${theme_dir}/.adguard-theme.css.new" "${theme_dir}/adguard-theme.css"
 fi
 
+# Where gw-waker's page leaves its request to wake the Proxmox host, which
+# gateway-wake.path watches (scripts/schedule.sh): nobody's, as the page runs,
+# and 0700. The file is made here too, so that the path unit has a file to
+# watch from the start. The waker binds the directory with create_host_path off.
+install -d -o 65534 -g 65534 -m 0700 /var/lib/gateway-wake
+[[ -e /var/lib/gateway-wake/request ]] || install -o 65534 -g 65534 -m 0600 /dev/null /var/lib/gateway-wake/request
+
 # The pair Dozzle and its agents authenticate each other with
 # (scripts/dozzle-pair.sh), from .env's DOZZLE_AGENT_CERT and DOZZLE_AGENT_KEY,
 # each the base64 of its DER, written out as PEM where stacks/observability.yaml

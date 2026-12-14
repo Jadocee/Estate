@@ -7088,8 +7088,9 @@ The Proxmox host resolves through `${PI_LAN_IP}`, then `1.1.1.1`, with
 **Why.** The single resolver of docs/05-router.md §2 is for DHCP clients, which
 choose among resolvers freely. Debian's resolver asks in order and moves on only
 when the first fails, so AdGuard answers while it is up and the hypervisor can
-still update while it is down. The host needs no name in `${DOMAIN}`
-(docs/08-proxmox.md §5).
+still update while it is down. The host needs one name in `${DOMAIN}`, for the
+quiet hours alone, and stays up while it does not resolve (docs/08-proxmox.md
+§5).
 
 **What a naive change would break.** Without the fallback, the hypervisor cannot
 update or download while the Pi is down. With the public resolver first, every
@@ -7199,6 +7200,75 @@ fail to start or Proxmox swap, since its 6 GiB is taken whole. A floor below the
 stated ones lets the balloon push a guest's databases into swap. ZFS on 16 GB
 takes the DMZ's margin. The media VM set to start at boot before its card is
 proven turns one hang at the handover into one at every boot.
+
+### The Proxmox host's cores run `schedutil` (2026-12-14)
+
+`scripts/proxmox-host.sh` puts every core on the `schedutil` governor at each
+boot, in place of the `performance` that Proxmox's kernel starts them on
+(docs/08-proxmox.md §14).
+
+**Why.** Proxmox's kernel build makes `performance` the default
+(`debian/rules.d/config-common.opts`), which holds every core of the Ryzen 5
+2600 at its highest frequency all day, for guests that are idle most of it.
+`schedutil` takes the scheduler's own measure of each core's load, so it raises
+a busy core within milliseconds and lets an idle one fall. A tmpfiles.d line
+sets it at each boot, with no package or daemon to keep. The card keeps its own
+clocks, so transcoding is untouched.
+
+**What a naive change would break.** `powersave`, under acpi-cpufreq, this
+CPU's driver, holds every core at its lowest frequency, and every guest slows
+with it. A governor set by hand in sysfs is lost at the next boot, and
+`--check` would not notice.
+
+### The Proxmox host sleeps through the quiet hours by its own decision (2026-12-14)
+
+With `PROXMOX_QUIET_HOURS` set on the Pi and `--quiet-hours` run on the host,
+the host powers off within the hours once its guests are idle. It boots at
+their end by the clock's alarm, or sooner by the magic packet the Pi sends when
+a guest's route is asked for (docs/08-proxmox.md §14).
+
+**Why.**
+
+- **The host decides, from what the Pi tells it.** The Pi alone sees every
+  request, and the host alone sees its guests' traffic, its logins and its
+  backups. So the host asks the Pi and adds what it knows. Neither holds a key
+  to the other: the question is a route Traefik serves to the host's address
+  alone, and the answer carries the hours and one time, never a path or a name.
+- **Traefik's counts, not its access log.** Seven guests' routes keep no access
+  log, for the paths they would record (SearXNG's router writes no access log,
+  and Actual's, Ghostfolio's and Inbox Zero's routers write no access log).
+  Traefik counts every service's requests with no
+  path and no client, theirs included, so the waker sums the guests' counts and
+  reads no log at all. A sum that moved since the host last asked is a request
+  then, five minutes late at most.
+- **Every doubt keeps the host up.** No answer from the Pi, a log too short to
+  rule a request out, no measure of the traffic yet and a locked guest each
+  hold it up, and the next run asks again five minutes later. A host left up
+  costs a few watts. A host asleep while in use costs the household its
+  services.
+- **The waking page is the innermost middleware, on the guests' routes
+  alone.** It turns only the 502, 503 and 504 of the guest's own service into
+  the page, after the route's chain has let the request in, so a request the
+  chain refuses wakes nothing. `make validate` holds every guest's route to it,
+  last, and every other route to its absence.
+- **Uptime Kuma pauses, by a declared window.** A maintenance window over the
+  host's group and its guests', converged by `make reload` like the monitors,
+  keeps a sleeping host from alerting. The Pi's own monitors stay on.
+- **Poweroff by default.** A passed-through card does not live through the
+  host's suspend, so the media VM stops for it either way. Poweroff draws the
+  least, and costs a few minutes' boot. Suspend stays an option for a board
+  that proves it.
+
+**What a naive change would break.** A sleep the Pi orders, by SSH or an API
+token, gives the one host facing the internet a credential that powers the
+hypervisor off. Reading the access log for requests misses the seven routes
+that keep none, and the host would power off under someone using Actual at
+night. The waking middleware ahead of the chain answers the chain's
+own failures, such as Authentik's 502 while it restarts, with the waking page,
+and wakes the host for nothing. Counting Uptime Kuma's checks or the host's own
+question as requests keeps the host up all night. Without the window, every
+guest's monitor alerts on every night the host sleeps, and the alerts that
+matter drown.
 
 ## The house's network
 

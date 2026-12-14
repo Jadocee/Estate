@@ -19,6 +19,7 @@ http:
       service: jellyfin
       middlewares:
         - chain-internal-sameorigin
+        - wake
       tls:
         certResolver: letsencrypt
         domains:
@@ -36,6 +37,7 @@ http:
       service: qbit-frontend
       middlewares:
         - chain-admin
+        - wake
       tls:
         certResolver: letsencrypt
         domains:
@@ -50,6 +52,7 @@ http:
       service: prowlarr
       middlewares:
         - chain-admin
+        - wake
       tls:
         certResolver: letsencrypt
         domains:
@@ -64,6 +67,7 @@ http:
       service: sonarr
       middlewares:
         - chain-admin
+        - wake
       tls:
         certResolver: letsencrypt
         domains:
@@ -78,6 +82,7 @@ http:
       service: radarr
       middlewares:
         - chain-admin
+        - wake
       tls:
         certResolver: letsencrypt
         domains:
@@ -95,6 +100,7 @@ http:
       service: seerr
       middlewares:
         - chain-internal
+        - wake
       tls:
         certResolver: letsencrypt
         domains:
@@ -114,6 +120,7 @@ http:
       service: homarr
       middlewares:
         - chain-household
+        - wake
       tls:
         certResolver: letsencrypt
         domains:
@@ -159,6 +166,7 @@ http:
       service: aurral
       middlewares:
         - chain-internal
+        - wake
       tls:
         certResolver: letsencrypt
         domains:
@@ -180,6 +188,7 @@ http:
       service: aurral
       middlewares:
         - chain-internal
+        - wake
       observability:
         accessLogs: false
       tls:
@@ -217,6 +226,7 @@ http:
       service: bazarr
       middlewares:
         - chain-admin
+        - wake
       tls:
         certResolver: letsencrypt
         domains:
@@ -231,6 +241,7 @@ http:
       service: lidarr
       middlewares:
         - chain-admin
+        - wake
       tls:
         certResolver: letsencrypt
         domains:
@@ -245,6 +256,7 @@ http:
       service: bookshelf
       middlewares:
         - chain-admin
+        - wake
       tls:
         certResolver: letsencrypt
         domains:
@@ -259,6 +271,7 @@ http:
       service: sabnzbd
       middlewares:
         - chain-admin
+        - wake
       tls:
         certResolver: letsencrypt
         domains:
@@ -273,6 +286,7 @@ http:
       service: slskd
       middlewares:
         - chain-admin
+        - wake
       tls:
         certResolver: letsencrypt
         domains:
@@ -287,6 +301,7 @@ http:
       service: autobrr
       middlewares:
         - chain-admin
+        - wake
       tls:
         certResolver: letsencrypt
         domains:
@@ -301,6 +316,7 @@ http:
       service: dispatcharr
       middlewares:
         - chain-admin
+        - wake
       tls:
         certResolver: letsencrypt
         domains:
@@ -337,6 +353,7 @@ http:
       service: jellystat
       middlewares:
         - chain-admin
+        - wake
       tls:
         certResolver: letsencrypt
         domains:
@@ -351,6 +368,7 @@ http:
       service: tdarr
       middlewares:
         - chain-admin
+        - wake
       tls:
         certResolver: letsencrypt
         domains:
@@ -365,6 +383,7 @@ http:
       service: profilarr
       middlewares:
         - chain-admin
+        - wake
       tls:
         certResolver: letsencrypt
         domains:
