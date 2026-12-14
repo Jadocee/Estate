@@ -141,6 +141,8 @@ are AGENTS.md's, and a decision is cited by its title in
 | A guest's page says "This service is not answering yet" for more than five minutes | The host was asleep and did not wake. `make wake` on the Pi says whether the host answers. If it does, the guest itself is down. If the packet wakes nothing, Wake-on-LAN is off in the firmware, ErP is on, or `PROXMOX_MAC` is not the bridge port's address, which `proxmox-host.sh --check` prints (docs/08-proxmox.md §14) |
 | The host never sleeps within the quiet hours | `ssh root@${PROXMOX_HOST} selfhost-quiet --dry-run` says why, one reason a line. A recent request is a client polling a guest through Traefik. Traffic over 64 KiB/s is a stream, a download or a torrent. "Could not read Traefik's request counts" is the waker unable to reach Traefik on `gw_edge` |
 | The host sleeps but does not wake at the hours' end | The firmware ignores the clock's alarm from power-off, which ErP often causes. Turn ErP off and test with `rtcwake` (docs/08-proxmox.md §14), or use `--sleep suspend` if suspend proves itself |
+| `proxmox-host.sh` says Wi-Fi is up here, and changes nothing | The host is on a Wi-Fi network, which turning the radios off would take from it. Cable its port (docs/08-proxmox.md §2), or keep the radios with `--radios on` |
+| A Wi-Fi card or Bluetooth adapter does nothing on the host, and `modprobe` or the journal says `Error running install command '/bin/false'` for `cfg80211` or `bluetooth` | By design: the radios are off (docs/08-proxmox.md §6). For a radio the host itself needs, run the script with `--radios on`, then reboot. One passed through to a guest needs no host driver, and works either way |
 
 ## The VMs and their apps' sign-in
 

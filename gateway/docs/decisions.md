@@ -7270,6 +7270,50 @@ question as requests keeps the host up all night. Without the window, every
 guest's monitor alerts on every night the host sleeps, and the alerts that
 matter drown.
 
+### Wi-Fi and Bluetooth off on the Proxmox host (2026-12-14)
+
+`scripts/proxmox-host.sh` writes `/etc/modprobe.d/selfhost-radios.conf`, which
+holds `install cfg80211 /bin/false` and `install bluetooth /bin/false`, and
+blocks each Wi-Fi and Bluetooth radio by rfkill at once. `--radios on` leaves
+them on, and later runs keep that choice (docs/08-proxmox.md §6). The Pi turns
+its radios off in its firmware (Wi-Fi and Bluetooth off on the Pi).
+
+**Why.**
+
+- **Nothing here uses them.** The host reaches the LAN by its cable, through
+  `vmbr0`, which holds the address plan's one address for it. Bluetooth has no
+  job.
+- **A loaded driver listens to everyone in range.** A Wi-Fi driver reads the
+  frames of every network nearby while it scans, and the kernel's Bluetooth
+  stack answers whoever is near. Both have had flaws open that way to an
+  attacker with no password and no pairing: CVE-2022-41674, an overflow in
+  mac80211 that injected frames reach, and BleedingTooth's CVE-2020-12351, in
+  Bluetooth's L2CAP. On the host that holds every guest, the radios' range
+  should be no way in. With no driver, nothing reads a frame.
+- **The cores, not each driver.** Proxmox's kernel, 7.0.14-33-pve, builds
+  `cfg80211` and `bluetooth` as modules, beside 195 Wi-Fi and 26 Bluetooth
+  modules. Every one of them that drives a radio depends on one of the two,
+  and modprobe runs an install command for a dependency too, ending the load
+  when it fails. So two lines cover every card, one bought later included,
+  where a `blacklist` line stops one driver's load by its device alone.
+- **rfkill for now, the file from the next boot.** A hypervisor can run for
+  months between boots. rfkill stops each radio at once, without unloading a
+  driver from under the running system, and systemd-rfkill keeps the block
+  across boots.
+- **Refused while Wi-Fi is up**, as the Pi leaves its radios on when `LAN_IF`
+  is Wi-Fi. A host on Wi-Fi would lose its network.
+- **The firmware's switch is better still**, where the board has one, as the
+  radio then draws nothing and no kernel sees it (docs/08-proxmox.md §2). The
+  script cannot read that switch, so it holds the kernel's side.
+
+**What a naive change would break.** A `blacklist` line per driver misses a
+driver loaded by name or as another's dependency, and every card it does not
+name. `/bin/true` in place of `/bin/false` lets modprobe go on to the driver,
+which then fails on the symbols `cfg80211` never gave it, at every boot. The
+file deleted by hand brings the drivers back at the next boot but not the
+radios, which systemd-rfkill restores blocked. `--radios on` clears its saved
+blocks as well.
+
 ## The house's network
 
 ### The wired TV stays on the LAN, unsegmented (2026-10-03)

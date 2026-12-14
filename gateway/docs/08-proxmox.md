@@ -157,6 +157,10 @@ AM4 boards. Where each sits, and its exact label, varies by maker:
   Configuration*. ErP, or *Deep Sleep*, cuts the network port's power while
   the machine is off, so no magic packet reaches it, and on many boards it
   ignores the clock's wake alarm too.
+- **Onboard Wi-Fi and Bluetooth off**, where the board has them, often among
+  its onboard devices. The host reaches the LAN by its cable alone. Off here,
+  the radios draw nothing and no kernel sees them. `scripts/proxmox-host.sh`
+  keeps them off either way (§6).
 - **UEFI boot, with CSM off.** The host then boots the way
   media/docs/01-proxmox.md §3 expects, on the card's UEFI firmware. Secure Boot
   may stay on: Proxmox VE's boot chain is signed.
@@ -427,6 +431,14 @@ compares alone, exiting 1 on any difference. It:
    `performance` (§14).
 10. With `--quiet-hours <DOMAIN>`, has the host sleep through the quiet hours
     the Pi names (§14). A run without it leaves them as they are.
+11. Keeps Wi-Fi and Bluetooth off. `/etc/modprobe.d/selfhost-radios.conf`
+    refuses `cfg80211` and `bluetooth`, which every Wi-Fi and every Bluetooth
+    driver in Proxmox's kernel needs, so none loads from the next boot, and
+    rfkill blocks each radio at once. It refuses, with nothing changed, while
+    Wi-Fi is up, as the host would lose that network. `--radios on` leaves
+    them on, for a radio the host itself uses, and a run without `--radios`
+    keeps the choice made before. A card or adapter passed through to a guest
+    is the guest's kernel's to drive, so the guest keeps it.
 
 It ends by printing the host keys as a `known_hosts` file takes them. Log in
 afresh from another terminal before closing this one, as a reload spares the
@@ -437,7 +449,8 @@ container dressed as a fresh Proxmox VE 9 host (records.md).
 `--check` also notes, without failing, the upgrades that wait and a kernel
 installed but not yet booted. With a card handed over, it fails one whose
 functions are not yet `vfio-pci`'s, or a kernel started without the options
-`--gpu` wrote: reboot the host after `--gpu`, then check.
+`--gpu` wrote: reboot the host after `--gpu`, then check. With the radios off,
+it fails one that rfkill does not block.
 
 Then upgrade, as **Updates > Upgrade** would. `-t` gives the upgrade a
 terminal, for a question about a changed configuration file:
