@@ -3099,6 +3099,13 @@ hidden from the managers too (docs/gaps.md, item 51). The admin interface draws
 the same with the styles and without them. The latest run is in docs/records.md,
 under PurpleCoral's look.
 
+A glass button or tile brightens under the pointer through `--lg-lift`,
+registered as `--lg-spin` is, so the copy in the page's head registers it for
+every shadow root. Its fill is two layers, the glass and white over it as
+strong as the lift, so the hover fades in. The hover once swapped one gradient
+for another. That snapped, since a gradient does not transition, and it
+outranked the opaque fill given to a browser asking for less transparency.
+
 `make validate` refuses a rule outside those scopes, an angle bracket or
 ampersand anywhere in `look.css`, any address but the logo's two files as
 `look.yaml` names them, and a backslash escape outside a string. It refuses a
@@ -3119,7 +3126,8 @@ no reef while the brand's fields read as declared. A look set in the admin
 interface lasts until the next `make reload`, and `make smoke` reports it. An
 angle bracket, even in a comment, breaks the rule after it in every page's head,
 and a script in an SVG there runs as Authentik when the file is opened at its
-own address.
+own address. A hover that sets a background of its own snaps, and turns the
+opaque fill for less transparency translucent again.
 
 Without the signing-out flow's entry its page takes upstream's "Signing out..."
 again, and without the logo's rule a screen reader reads "authentik Logo" on

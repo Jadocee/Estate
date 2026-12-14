@@ -1285,6 +1285,13 @@ and dark, wide and phone-sized:
   focused or pressed. `validate.sh`'s checks of the look refused each of the 45
   faults planted on copies of the files in three runs, and passed the files as
   they stand.
+- On 2026-12-14, `look.css` in a stand-in page, in its head and adopted into
+  shadow roots named as Authentik's, in Chromium, light and dark. Each glass
+  button and tile, the second factor's choices and the library's tiles among
+  them, brightened over 0.35 seconds, where the file before it snapped at once.
+  With less transparency asked for, each stayed opaque under the pointer, where
+  before it turned translucent and the tertiary buttons were translucent
+  throughout. At rest each drew as before.
 - Not run: Firefox, Safari, a phone's own browser or a screen reader
   (docs/gaps.md, item 51).
 

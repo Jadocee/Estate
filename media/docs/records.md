@@ -667,6 +667,13 @@ turned Homarr's PID limit off.
   drops, or drawn with `<use>`, was refused at upload, and a `javascript:`
   link was gone from the served file. On a one-off, `reset-password` as
   `PUID` gave a password that signed in.
+- On 2026-12-14, `custom.css` in a stand-in page, in a `<style>` in its
+  head as v2.16.0's root layout puts it, in Chromium, light and dark. A
+  pane brightened over 0.45 seconds, past half its lift after a tenth of a
+  second, and its sheen's box stayed still, with no outline inside the
+  pane. The file before it snapped the fill at once and moved the sheen's
+  box 9.2 by 7.8 pixels, whose edge showed inside the pane. At rest the two
+  drew alike.
 
 Not run: on this VM, or against a real \*arr, Jellyfin, Seerr or Authentik.
 

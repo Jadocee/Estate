@@ -67,6 +67,7 @@
   --lg-fill-top: rgb(255 255 255 / 0.74);
   --lg-fill-bottom: rgb(255 255 255 / 0.42);
   --lg-fill-hover: rgb(255 255 255 / 0.88);
+  --lg-fill-up: 0.54;
   --lg-solid: rgb(250 248 255 / 0.97);
   --lg-edge: rgb(42 32 104 / 0.1);
   --lg-rim: rgb(255 255 255 / 0.95);
@@ -101,6 +102,7 @@ html[data-theme="dark"] {
   --lg-fill-top: rgb(255 255 255 / 0.14);
   --lg-fill-bottom: rgb(255 255 255 / 0.05);
   --lg-fill-hover: rgb(255 255 255 / 0.2);
+  --lg-fill-up: 0.07;
   --lg-solid: rgb(30 33 46 / 0.97);
   --lg-edge: rgb(255 255 255 / 0.12);
   --lg-rim: rgb(255 255 255 / 0.5);
@@ -121,6 +123,17 @@ html[data-theme="dark"] {
   syntax: "\3C angle\3E";
   inherits: false;
   initial-value: 0deg;
+}
+
+/* The lift a glass button or tile takes under the pointer, registered as
+ * --lg-spin is so it animates. A pane's fill is two layers: the glass, and
+ * white over it as strong as the lift, which at full lift brings the top to
+ * --lg-fill-hover. Swapping one gradient for another would snap, since a
+ * gradient does not transition. */
+@property --lg-lift {
+  syntax: "\3C number\3E";
+  inherits: false;
+  initial-value: 0;
 }
 
 /* The field, the reef swaying over it and a slow glow, on a flow's page
@@ -464,7 +477,8 @@ html[data-theme="dark"] ak-interface-user {
     transform 0.5s var(--lg-spring),
     box-shadow 0.35s var(--lg-ease),
     background-position 0.8s var(--lg-ease),
-    background-color 0.35s var(--lg-ease);
+    background-color 0.35s var(--lg-ease),
+    --lg-lift 0.35s var(--lg-ease);
 }
 
 :host([part~="challenge"]) .pf-c-button.pf-m-primary,
@@ -531,7 +545,9 @@ html[data-theme="dark"] ak-interface-user {
 :host(ak-stage-authenticator-validate-webauthn) .pf-c-button.pf-m-secondary,
 :host(ak-stage-authenticator-validate-webauthn) .pf-c-button.pf-m-tertiary {
   color: var(--lg-text);
-  background: linear-gradient(165deg, var(--lg-fill-top), var(--lg-fill-bottom));
+  background:
+    linear-gradient(165deg, rgb(255 255 255 / calc(var(--lg-lift) * var(--lg-fill-up))), rgb(255 255 255 / 0)),
+    linear-gradient(165deg, var(--lg-fill-top), var(--lg-fill-bottom));
   -webkit-backdrop-filter: blur(12px) saturate(1.6);
   backdrop-filter: blur(12px) saturate(1.6);
   box-shadow:
@@ -548,7 +564,7 @@ html[data-theme="dark"] ak-interface-user {
 :host(ak-stage-authenticator-validate-webauthn) .pf-c-button.pf-m-secondary:hover,
 :host(ak-stage-authenticator-validate-webauthn) .pf-c-button.pf-m-tertiary:hover {
   transform: translateY(-1px);
-  background: linear-gradient(165deg, var(--lg-fill-hover), var(--lg-fill-bottom));
+  --lg-lift: 1;
   box-shadow:
     inset 0 1px 0 var(--lg-rim),
     inset 0 0 0 1px rgb(var(--lg-violet) / 0.3),
@@ -600,7 +616,9 @@ html[data-theme="dark"] ak-interface-user {
   border-radius: calc(var(--lg-radius-inner) + 0.375rem);
   color: var(--lg-text);
   text-align: start;
-  background: linear-gradient(165deg, var(--lg-fill-top), var(--lg-fill-bottom));
+  background:
+    linear-gradient(165deg, rgb(255 255 255 / calc(var(--lg-lift) * var(--lg-fill-up))), rgb(255 255 255 / 0)),
+    linear-gradient(165deg, var(--lg-fill-top), var(--lg-fill-bottom));
   box-shadow:
     inset 0 1px 0 var(--lg-rim),
     inset 0 0 0 1px var(--lg-edge),
@@ -609,7 +627,7 @@ html[data-theme="dark"] ak-interface-user {
 
 :host([part~="challenge"]) .pf-c-button.authenticator-button:hover {
   transform: translateY(-1px);
-  background: linear-gradient(165deg, var(--lg-fill-hover), var(--lg-fill-bottom));
+  --lg-lift: 1;
   box-shadow:
     inset 0 1px 0 var(--lg-rim),
     inset 0 0 0 1px rgb(var(--lg-violet) / 0.35),
@@ -720,7 +738,9 @@ html[data-theme="dark"] ak-interface-user {
   --pf-c-card--BackgroundColor: transparent;
   border: 0;
   border-radius: 1.25rem;
-  background: linear-gradient(165deg, var(--lg-fill-top), var(--lg-fill-bottom)) var(--lg-tint);
+  background:
+    linear-gradient(165deg, rgb(255 255 255 / calc(var(--lg-lift) * var(--lg-fill-up))), rgb(255 255 255 / 0)),
+    linear-gradient(165deg, var(--lg-fill-top), var(--lg-fill-bottom)) var(--lg-tint);
   -webkit-backdrop-filter: blur(18px) saturate(1.6);
   backdrop-filter: blur(18px) saturate(1.6);
   box-shadow:
@@ -730,13 +750,13 @@ html[data-theme="dark"] ak-interface-user {
   transition:
     transform 0.5s var(--lg-spring),
     box-shadow 0.35s var(--lg-ease),
-    background 0.35s var(--lg-ease);
+    --lg-lift 0.35s var(--lg-ease);
 }
 
 :host(ak-library-impl) [part="card"]:hover,
 :host(ak-library-impl) [part="card"]:focus-within {
   transform: translateY(-2px);
-  background: linear-gradient(165deg, var(--lg-fill-hover), var(--lg-fill-bottom)) var(--lg-tint);
+  --lg-lift: 1;
   box-shadow:
     inset 0 1px 0 var(--lg-rim),
     inset 0 0 0 1px rgb(var(--lg-violet) / 0.35),
@@ -803,7 +823,9 @@ html[data-theme="dark"] ak-interface-user {
   border-radius: 999px;
   color: var(--lg-text);
   font-weight: 600;
-  background: linear-gradient(165deg, var(--lg-fill-top), var(--lg-fill-bottom)) var(--lg-tint);
+  background:
+    linear-gradient(165deg, rgb(255 255 255 / calc(var(--lg-lift) * var(--lg-fill-up))), rgb(255 255 255 / 0)),
+    linear-gradient(165deg, var(--lg-fill-top), var(--lg-fill-bottom)) var(--lg-tint);
   -webkit-backdrop-filter: blur(12px) saturate(1.6);
   backdrop-filter: blur(12px) saturate(1.6);
   box-shadow:
@@ -813,12 +835,12 @@ html[data-theme="dark"] ak-interface-user {
   transition:
     transform 0.5s var(--lg-spring),
     box-shadow 0.35s var(--lg-ease),
-    background 0.35s var(--lg-ease);
+    --lg-lift 0.35s var(--lg-ease);
 }
 
 :host(ak-interface-user) .pf-c-button.pf-m-secondary:hover {
   transform: translateY(-1px);
-  background: linear-gradient(165deg, var(--lg-fill-hover), var(--lg-fill-bottom)) var(--lg-tint);
+  --lg-lift: 1;
   box-shadow:
     inset 0 1px 0 var(--lg-rim),
     inset 0 0 0 1px rgb(var(--lg-violet) / 0.3),
@@ -897,6 +919,7 @@ html[data-theme="dark"] ak-interface-user {
 @media (prefers-reduced-transparency: reduce) {
   :host(ak-flow-executor) .pf-c-login__main,
   :host([part~="challenge"]) .pf-c-button.pf-m-secondary,
+  :host([part~="challenge"]) .pf-c-button.pf-m-tertiary,
   :host([part~="challenge"]) .pf-c-button.source-button:not(.pf-m-primary),
   :host([part~="challenge"]) .pf-c-button.authenticator-button,
   :host(ak-library-impl) [part="card"],
@@ -905,7 +928,9 @@ html[data-theme="dark"] ak-interface-user {
   :host(ak-user-settings-flow-executor) .pf-c-card,
   :host(ak-user-settings-password) .pf-c-card,
   :host(ak-stage-authenticator-validate-code) .pf-c-button.pf-m-secondary,
-  :host(ak-stage-authenticator-validate-webauthn) .pf-c-button.pf-m-secondary {
+  :host(ak-stage-authenticator-validate-code) .pf-c-button.pf-m-tertiary,
+  :host(ak-stage-authenticator-validate-webauthn) .pf-c-button.pf-m-secondary,
+  :host(ak-stage-authenticator-validate-webauthn) .pf-c-button.pf-m-tertiary {
     background: var(--lg-solid);
     -webkit-backdrop-filter: none;
     backdrop-filter: none;
