@@ -784,9 +784,15 @@ answered Monaco's `loader.js` as JavaScript and its CSS as CSS.
 
 Not run: on this VM, `smoke.sh` whole or a transcode.
 
-### Unpackerr 1.1.0 (2026-12-02)
+### Unpackerr (2026-12-14)
 
-On the rendered file, against stand-ins for Sonarr and Radarr each holding
+On 2026-12-14, 1.1.1, read against 1.1.0 and taken before the three days
+the estate waits for a release. It changes ntfy's hooks and the hooks'
+help, adds an Arabic translation and moves its base to Alpine 3.25. The
+files the stack and `validate.sh` cite are unchanged. Under Podman 4.9.3
+it started as v1.1.1 and logged no error.
+
+On 2026-12-02, 1.1.0 on the rendered file, against stand-ins for Sonarr and Radarr each holding
 one finished download, on a test host's Docker.
 
 - Both were extracted within 15 seconds, at 664 and 775 under `UMASK` 002
@@ -801,11 +807,23 @@ one finished download, on a test host's Docker.
 
 Not run: against the real Starr apps.
 
-### The \*arrs and qBittorrent (2026-12-12)
+### The \*arrs and qBittorrent (2026-12-14)
 
 Each from an empty `/config`, with the stack's capabilities, account and Forms
 authentication, on a test host's Docker unless a line names Podman.
 
+- On 2026-12-14, qBittorrent 5.3.1's build ls494, under Podman 4.9.3, taken
+  before the three days the estate waits. It changes apk-tools to 3.0.12
+  alone, and gave its version, v5.3.1.
+- On 2026-12-14, Bazarr 1.6.3's build ls377, built under `images/bazarr`'s
+  rewrite with Podman 4.9.3, taken before the three days the estate waits.
+  The rewrite applied and left no Python naming jsDelivr. From an empty
+  `/config` its page answered 200 in 15 seconds and its API 401 without a
+  key, and it asked GitHub for its announcements. Its new allowlist of host
+  names and its trusted proxies are both empty by default, so it answers
+  any host and takes `X-Forwarded-Proto` from any client, as before. Read,
+  not run: its sign-in by OpenID, its new translation services and its
+  backup upload, none of which the estate sets.
 - On 2026-12-12, qBittorrent 5.3.1's build ls493 and Sonarr 4.0.20's ls9,
   under Podman 4.9.3, taken before the three days the estate waits.
   Sonarr's changes SQLite's library to 3.54.1 and xz to 5.8.5 alone, and
@@ -834,11 +852,6 @@ authentication, on a test host's Docker unless a line names Podman.
   sent to `/login`, an XHR without a session was answered 401, and it logged
   no error. `PUID` owned all of `/config` but the read-only plugins
   directory, which stayed empty.
-- On 2026-12-09, Bazarr 1.6.2's build ls376, under Podman 4.9.3 with no
-  network, which changes Alpine's packages alone: apk-tools 3.0.11, BusyBox
-  1.37.0-r31, libffi 3.8.3 and xz 5.8.5, its Python packages as they were.
-  Under `images/bazarr`'s rewrite its page answered in 18 seconds, and it
-  asked GitHub for its announcements.
 - On 2026-12-07, Radarr 7.0.3's and qBittorrent 5.3.1's builds of
   2026-12-06, under Podman 4.9.3 with no network, which change Alpine's
   packages alone: OpenSSL 3.5.10, apk-tools 3.0.11, BusyBox 1.37.0-r32 and

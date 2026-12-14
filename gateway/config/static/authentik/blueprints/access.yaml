@@ -967,7 +967,7 @@ entries:
           return {"opengym_groups": []}
     # openGym asks for openid, profile, email and opengym with PKCE (S256),
     # sends its secret by HTTP Basic, and accepts an ID token only from the
-    # issuer its discovery document names, exactly (api/oidc at 1.4.6). It
+    # issuer its discovery document names, exactly (api/oidc at 1.4.7). It
     # keys a profile on iss and sub, and makes one at a first sign-in only
     # for someone the claim above places in personal.
     - model: authentik_providers_oauth2.oauth2provider
@@ -1057,7 +1057,7 @@ entries:
       identifiers: {target: !KeyOf app-nametag, group: !KeyOf personal}
       attrs: {order: 0}
 
-    # openNutrition has accounts of its own and no OpenID sign-in (0.3.2):
+    # openNutrition has accounts of its own and no OpenID sign-in (0.3.3):
     # forward auth, bound to personal alone, stands in front of them. The
     # two routes openGym's web app calls cross-origin are on chain-internal,
     # never here (personal.yaml.tmpl).

@@ -71,22 +71,18 @@ it).
 
 Not run: on Proxmox. Against GitHub with a real token.
 
-### Renovate at its pin, 45.30.9 (2026-12-12)
+### Renovate at its pin, 45.32.5 (2026-12-14)
 
-Its 25 commits since 45.28.5 change no manager, datasource or option the
-estate uses, and the files cited here, `lib/util/git/url.ts` among them,
-are unchanged. The sidecar image's default is still
-`ghcr.io/renovatebot/base-image` 14.9.5. It was taken before the three days
-the estate waits for a release. Under Podman 4.9.3 it validated
-`renovate.json5` strictly, as a global and as a repository configuration,
-and refused a planted tool name. The lookup of this tree, with the local
-platform and on the host's network to reach its proxy, exited 0 after 61
-seconds. It read 126 dependencies and proposed no move, every pin being
-its newest. Its one warning was that a token is needed for some
-dependencies, as GitHub's tags of `actions/checkout` and NVIDIA's
-container toolkit are.
+Its 20 commits since 45.30.9 move its base image to 14.11.3 and its
+dependencies alone, and change no manager, datasource or option the
+estate uses. The files cited here, `lib/util/git/url.ts` among them, are
+unchanged. The sidecar image's default is now
+`ghcr.io/renovatebot/base-image` 14.11.3, which no run here uses, as
+tools are installed in the container. It was taken before the three days
+the estate waits for a release. Under Podman 4.9.3 it gave its version
+and validated `renovate.json5` strictly as a global configuration.
 
-Not run: on this VM. Against GitHub.
+Not run: the lookup of this tree, on this VM or against GitHub.
 
 ### The post-upgrade tasks' Python (2026-12-09)
 

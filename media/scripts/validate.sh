@@ -701,7 +701,7 @@ YAML
   [[ "${tree}" == real && ! -f "${work}/real/unpackerr/unpackerr.conf" ]] && continue
   # From 1.0.0 Unpackerr serves a web interface and API unless listen_addr is
   # empty, and keeps its history beside its configuration unless keep_history
-  # is 0 (pkg/unpackerr/start.go and historyfile.go at 1.1.0).
+  # is 0 (pkg/unpackerr/start.go and historyfile.go at 1.1.1).
   toml_out="$(python3 - "${work}/${tree}/unpackerr/unpackerr.conf" 2>&1 <<'TOML'
 import sys
 try:
@@ -2222,7 +2222,7 @@ if "lidarr" in services:
         fail("lidarr does not bind CONFIG_ROOT/.empty read-only at /config/plugins: it would install a plugin from"
              " GitHub for whoever holds LIDARR_API_KEY, and run it as Lidarr, with all of DATA_ROOT, at its next start")
 # Unpackerr reads no UMASK, and Podman starts it under 0022, which takes the
-# group's write from file_mode and dir_mode (pkg/unpackerr/start.go at 1.1.0).
+# group's write from file_mode and dir_mode (pkg/unpackerr/start.go at 1.1.1).
 # The model keeps the stack file's $$, which the container is handed as $.
 if "unpackerr" in services:
     want = ["/bin/sh", "-c", 'umask "$$UMASK" && exec /unpackerr']

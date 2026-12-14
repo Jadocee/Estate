@@ -1892,7 +1892,7 @@ PINS = {
 }
 # openGym signs in through Authentik, and by passkey to an administrator's
 # profile alone, bound to its route's name (api/oidc and api/server.js at
-# 1.4.6).
+# 1.4.7).
 PINS["opengym-api"] = {
     "OIDC_ISSUER": (f"https://auth.{domain}/application/o/opengym/",
                     "it would find another application's client, or none, at discovery"),
@@ -1958,7 +1958,7 @@ if "nametag" in services:
              " Postgres would refuse it")
 # openNutrition keeps accounts of its own behind forward auth, reads openGym's
 # server on its own network, and sends no meal photo to a model's provider
-# (src/server/config.ts and src/modules/integration/opengym.ts at 0.3.2).
+# (src/server/config.ts and src/modules/integration/opengym.ts at 0.3.3).
 PINS["opennutrition"] = {
     "APP_URL": (f"https://nutrition.{domain}", "its cookies, links and passkeys would name an address the route does"
                                                " not serve"),
@@ -2010,7 +2010,7 @@ for app, pins in PINS.items():
             fail(f"{app}'s {k} is {repr(have[k]) if k in have else 'unset'}, not {want!r}: {why}")
 # openGym's first profile is made admin by nothing, nobody signs in by
 # password, and its server answers its web container alone (api/server.js and
-# web/nginx.conf.template at 1.4.6).
+# web/nginx.conf.template at 1.4.7).
 for k, why in (("FIRST_USER_ADMIN", "whoever made the first profile would be admin, seeing every profile's workouts"),
                ("PASSWORD_LOGIN", "a password would sign in beside the passkeys, throttled per address, and every"
                                   " address here is the Pi's")):
