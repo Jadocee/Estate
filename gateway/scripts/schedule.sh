@@ -4,7 +4,8 @@
 # BACKUP_AGE_RECIPIENT are set, the weekly restore drill, the daily smoke test,
 # the admin dashboard's summaries of CrowdSec and of the pins with an update,
 # the standby sync once failover is on and both AdGuard accounts are in .env,
-# the off-box heartbeat when HEARTBEAT_URL is set, and the WireGuard geoblock's
+# the off-box heartbeat when HEARTBEAT_URL is set, the Proxmox host's wake on
+# request when PROXMOX_HOST and PROXMOX_MAC are, and the WireGuard geoblock's
 # weekly list when GEO_ALLOW is.
 #
 # All of it runs outside the stack because it has to. Rotating Traefik's access
@@ -632,6 +633,48 @@ else
   HEARTBEAT="heartbeat not configured              set HEARTBEAT_URL: a Pi that is off, or offline, tells nobody (docs/01-install.md)"
 fi
 
+# Wake on request, guarded on PROXMOX_HOST and PROXMOX_MAC (docs/08-proxmox.md
+# §14). gw-waker's page touches its request file each time a guest's route
+# fails, and this path unit starts scripts/wake.sh, which sends the host its
+# magic packet only while the host does not answer. A page asked for again
+# while the service runs is one start, not two. No alert and no push monitor:
+# a host that does not wake tells whoever asked, and Uptime Kuma watches the
+# waker.
+if [[ -n "${PROXMOX_HOST:-}" && -n "${PROXMOX_MAC:-}" ]]; then
+  cat >/etc/systemd/system/gateway-wake.service <<WAKE
+[Unit]
+Description=Wake the Proxmox host for a page that asked one of its guests
+
+[Service]
+Type=oneshot
+WorkingDirectory=${ROOT}
+ExecStart=${ROOT}/scripts/wake.sh
+TimeoutStartSec=30s
+${SANDBOX}
+WAKE
+
+  cat >/etc/systemd/system/gateway-wake.path <<WAKEPATH
+[Unit]
+Description=Watch gw-waker's request to wake the Proxmox host
+
+[Path]
+PathModified=/var/lib/gateway-wake/request
+
+[Install]
+WantedBy=paths.target
+WAKEPATH
+
+  chmod 0644 /etc/systemd/system/gateway-wake.path
+  systemctl daemon-reload
+  systemctl enable --now gateway-wake.path
+  WAKE="gateway-wake.path                     the Proxmox host's magic packet when a page asks a guest it holds"
+else
+  systemctl disable --now gateway-wake.path >/dev/null 2>&1 || true
+  rm -f /etc/systemd/system/gateway-wake.{service,path}
+  systemctl daemon-reload
+  WAKE="wake on request not configured        set PROXMOX_HOST and PROXMOX_MAC (docs/08-proxmox.md §14)"
+fi
+
 # The WireGuard geoblock's list, guarded on GEO_ALLOW (docs/03-security.md).
 # Every load of the ruleset declares geo_allow as every address again: a boot,
 # an nftables restart, the try-restart Debian's package runs on each upgrade,
@@ -771,6 +814,7 @@ Installed:
   ${OFFBOX}
   ${STANDBY_SYNC}
   ${HEARTBEAT}
+  ${WAKE}
   ${GEO}
 
 Archive:  ${ARCHIVE}

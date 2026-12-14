@@ -251,6 +251,71 @@ services:
       traefik.http.routers.security-txt.tls.domains[0].sans: "*.${DOMAIN}"
       traefik.http.services.security-txt.loadbalancer.server.port: "8080"
 
+  # The page a Proxmox guest's route shows while the guest does not answer,
+  # through Traefik's wake middleware, and the quiet hours' one question from
+  # the host (docs/08-proxmox.md §14). Its page touches the one file it may
+  # write, which the Pi's gateway-wake.path watches, and scripts/wake.sh sends
+  # the host its magic packet from there: nothing here reaches the LAN. It
+  # reads Traefik's request counts, never its access log, for when a guest
+  # last had a request. busybox's httpd as nobody, on a read-only root with
+  # no capabilities, as security.txt's. Its environment holds the hours alone.
+  waker:
+    image: docker.io/library/busybox:1.38.0-musl@sha256:80e38f9a1b39188b8bdb28879178edb322a4402b081a9aedda1924609decd6f6
+    container_name: gw-waker
+    restart: unless-stopped
+    user: "65534:65534"
+    command: ["httpd", "-f", "-p", "8080", "-h", "/www"]
+    environment:
+      TZ: ${TZ}
+      QUIET_HOURS: ${PROXMOX_QUIET_HOURS:-}
+    volumes:
+      # Each file alone, as setup.sh's STATIC_READS follows it.
+      - type: bind
+        source: ../config/static/waker/waking.html
+        target: /www/waking.html
+        read_only: true
+      - type: bind
+        source: ../config/static/waker/cgi-bin/wake
+        target: /www/cgi-bin/wake
+        read_only: true
+      - type: bind
+        source: ../config/static/waker/cgi-bin/quiet
+        target: /www/cgi-bin/quiet
+        read_only: true
+      # Made by scripts/host-prep.sh, nobody's and 0700.
+      - type: bind
+        source: /var/lib/gateway-wake
+        target: /run/wake
+        bind:
+          create_host_path: false
+      # Where cgi-bin/quiet reads which services are the Proxmox host's guests.
+      # The templates, which hold no secret, and never the rendered files.
+      - type: bind
+        source: ../config/templates/traefik/dynamic
+        target: /routes
+        read_only: true
+    # Fixed, where Traefik's waker service and Uptime Kuma's monitor find it.
+    networks:
+      edge:
+        ipv4_address: 172.28.0.18
+    extra_hosts:
+      # Where cgi-bin/quiet reads Traefik's counts: no network here has a name
+      # service.
+      - "traefik:172.28.0.10"
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/waking.html"]
+      interval: 120s
+      start_interval: 5s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+    security_opt:
+      - no-new-privileges:true
+    pids_limit: 2048
+    cap_drop:
+      - ALL
+    read_only: true
+
 networks:
   edge:
     external: true

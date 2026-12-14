@@ -483,5 +483,159 @@ expect "... refreshed by proxmox-boot-tool, not update-grub" test "$(calls)" = "
 expect "... and no GRUB file" test ! -e "${GRUBD}"
 rm -f /etc/kernel/cmdline /etc/kernel/proxmox-boot-uuids
 
+section "11. the cores' governor and the quiet hours"
+# The Ryzen 5 2600's cores on Proxmox's default, the bridge's one port, a VM
+# with the card at 101, and every tool the quiet hours call, each logging.
+for c in 0 1; do
+  mkdir -p "${F}/devices/system/cpu/cpu${c}/cpufreq"
+  echo performance >"${F}/devices/system/cpu/cpu${c}/cpufreq/scaling_governor"
+  echo 'conservative ondemand userspace powersave performance schedutil' >"${F}/devices/system/cpu/cpu${c}/cpufreq/scaling_available_governors"
+done
+mkdir -p "${F}/class/net/vmbr0/brif/enp5s0" "${F}/class/net/enp5s0/device" "${F}/class/net/tap101i0/statistics" "${F}/class/rtc/rtc0"
+echo bc:24:11:00:00:10 >"${F}/class/net/enp5s0/address"
+echo 0 >"${F}/class/rtc/rtc0/wakealarm"
+tap_bytes() { echo "$1" >"${F}/class/net/tap101i0/statistics/rx_bytes"; echo 0 >"${F}/class/net/tap101i0/statistics/tx_bytes"; }
+tap_bytes 1000
+mkdir -p /etc/pve/qemu-server /etc/pve/lxc
+printf 'boot: order=scsi0\nhostpci0: 0000:01:00,pcie=1\nonboot: 1\n' >/etc/pve/qemu-server/101.conf
+printf 'boot: order=scsi0\nonboot: 1\n[before-upgrade]\nhostpci0: 0000:01:00\n' >/etc/pve/qemu-server/102.conf
+cat >/usr/local/sbin/systemctl <<'STUB'
+#!/bin/bash
+echo "systemctl $*" >>/tmp/calls
+p="$(cat /run/sshd.pid 2>/dev/null)"
+case "$1" in
+  reload) [[ -n "${p}" ]] && kill -HUP "${p}" && sleep 2 ;;
+  is-enabled) grep -q "^systemctl enable .*${*: -1}" /tmp/calls ;;
+  daemon-reload|enable|disable|suspend|poweroff|start) ;;
+  *) echo "systemctl $*: not in this test" >&2; exit 1 ;;
+esac
+STUB
+cat >/usr/local/sbin/ethtool <<'STUB'
+#!/bin/bash
+echo "ethtool $*" >>/tmp/calls
+if [[ "$1" == -s ]]; then echo "$4" >/tmp/wol; exit 0; fi
+printf 'Settings for %s:\n\tSupports Wake-on: pumbg\n\tWake-on: %s\n' "$1" "$(cat /tmp/wol 2>/dev/null || echo d)"
+STUB
+cat >/usr/local/sbin/qm <<'STUB'
+#!/bin/bash
+echo "qm $*" >>/tmp/calls
+case "$1" in
+  status) echo "status: $(cat "/tmp/vm-$2" 2>/dev/null || echo running)" ;;
+  shutdown|stop) echo stopped >"/tmp/vm-$2" ;;
+  start) echo running >"/tmp/vm-$2" ;;
+  list) printf '      VMID NAME   STATUS     MEM(MB)\n       101 media  running    15360\n       102 apps   running    4096\n' ;;
+esac
+STUB
+cat >/usr/local/sbin/pct <<'STUB'
+#!/bin/bash
+echo "pct $*" >>/tmp/calls
+[[ "$1" == list ]] && printf 'VMID       Status     Lock         Name\n'
+exit 0
+STUB
+cat >/usr/local/bin/curl <<'STUB'
+#!/bin/bash
+[[ -s /tmp/quiet-answer ]] || { echo "curl: (7) Failed to connect" >&2; exit 7; }
+cat /tmp/quiet-answer
+STUB
+chmod 0755 /usr/local/sbin/systemctl /usr/local/sbin/ethtool /usr/local/sbin/qm /usr/local/sbin/pct /usr/local/bin/curl
+: >/tmp/calls
+QCONF=/etc/default/selfhost-quiet QBIN=/usr/local/sbin/selfhost-quiet QSTATE=/var/lib/selfhost-quiet
+RTCF="${F}/class/rtc/rtc0/wakealarm"
+answer() {
+  local last="${3--180}"
+  printf 'window=%s-%s\ntz=UTC\nlast=%s\n' "$(date -u -d "$1 min" +%H:%M)" "$(date -u -d "$2 min" +%H:%M)" \
+    "${last:+$(date -u -d "${last} min" +%FT%TZ)}" >/tmp/quiet-answer
+}
+
+out="$(gpu_apply --sleep suspend)"; rc=$?
+expect "--sleep alone: exit 1" test "${rc}" -eq 1
+expect "... saying it goes with --quiet-hours" has "${out}" "--sleep goes with --quiet-hours <domain>"
+out="$(gpu_apply --quiet-hours 'home example')"; rc=$?
+expect "--quiet-hours with no domain: refused" has "${out}" "'home example' is no domain"
+expect "... and nothing written" test ! -e "${QCONF}"
+
+out="$(gpu_apply --quiet-hours home.example.net --sleep suspend)"; rc=$?
+expect "--quiet-hours home.example.net --sleep suspend: exit 0" test "${rc}" -eq 0
+expect "... the governor left to the container's machine" has "${out}" "so their governor is left to the machine"
+expect "... asking wake.home.example.net, suspending, the magic packet to enp5s0" test "$(grep -v '^#' "${QCONF}" | paste -sd '|')" = \
+  "URL=https://wake.home.example.net/cgi-bin/quiet|SLEEP=suspend|NIC=enp5s0"
+expect "... naming the port's address as the Pi's PROXMOX_MAC" has "${out}" "The Pi's PROXMOX_MAC is bc:24:11:00:00:10, enp5s0's address."
+expect "... the script and the resume hook executable" test -x "${QBIN}" -a -x /usr/lib/systemd/system-sleep/selfhost-quiet
+expect "... the timer on, and the wake unit at boot" grep -qx 'systemctl enable --now selfhost-quiet.timer' /tmp/calls
+expect "... Wake-on-LAN armed on the bridge's port" grep -qx 'ethtool -s enp5s0 wol g' /tmp/calls
+out="$(gpu_apply --quiet-hours home.example.net)"; rc=$?
+expect "again, without --sleep: suspend kept, nothing to change" bash -c 'grep -qx SLEEP=suspend "$1" && [[ "$2" == *"Nothing to change"* ]]' _ "${QCONF}" "${out}"
+
+rm -f /tmp/quiet-answer
+out="$("${QBIN}" --dry-run)"; rc=$?
+expect "the Pi not answering: the host stays up, exit 0" bash -c '[[ $1 -eq 0 && "$2" == *"The Pi did not answer"* ]]' _ "${rc}" "${out}"
+printf 'window=\ntz=UTC\nlast=\n' >/tmp/quiet-answer
+out="$("${QBIN}" --dry-run)"
+expect "no PROXMOX_QUIET_HOURS on the Pi: stays up" has "${out}" "names no quiet hours"
+answer 60 120
+out="$("${QBIN}" --dry-run)"
+expect "outside the hours: says so" has "${out}" "Outside the quiet hours"
+answer -60 60
+out="$("${QBIN}" --dry-run)"
+expect "within them, no measure of the traffic yet: stays up" has "${out}" "the guests' traffic has no measure"
+mkdir -p "${QSTATE}"
+echo "$(( $(date +%s) - 300 )) 0" >"${QSTATE}/sample"
+answer -60 60 -5
+out="$("${QBIN}" --dry-run)"
+expect "a guest asked five minutes ago: stays up" has "${out}" "a guest was asked 5 minutes ago, within 30"
+answer -60 60 ""
+out="$("${QBIN}" --dry-run)"
+expect "no count of the requests from the Pi: stays up" has "${out}" "the Pi could not read Traefik's request counts"
+answer -60 60 -120
+tap_bytes $(( 300 * 1024 * 100 ))
+out="$("${QBIN}" --dry-run)"
+expect "a stream of about 100 KiB/s: stays up" has "${out}" "KiB/s, more than 64"
+tap_bytes 1000
+touch /run/selfhost-quiet.hold
+out="$("${QBIN}" --dry-run)"
+rm -f /run/selfhost-quiet.hold
+expect "the hold file: stays up" has "${out}" "/run/selfhost-quiet.hold holds it up"
+out="$("${QBIN}" --dry-run)"
+expect "idle, within the hours: would suspend until their end" has "${out}" "Would suspend now, until $(date -u -d '60 min' '+%F %H:%M') UTC"
+
+: >/tmp/calls
+"${QBIN}" >/tmp/quiet-out 2>&1
+end_hhmm="$(date -u -d '60 min' +%H:%M)"
+end_at="$(date -u -d "${end_hhmm}" +%s)"
+(( end_at > $(date +%s) )) || end_at="$(date -u -d "tomorrow ${end_hhmm}" +%s)"
+expect "the run: the clock's alarm at the hours' end" test "$(cat "${RTCF}")" = "${end_at}"
+expect "... the VM with the card shut down, the one whose card is in a snapshot alone left running" test "$(grep '^qm shutdown' /tmp/calls)" = "qm shutdown 101 --timeout 300"
+expect "... and suspended" grep -qx 'systemctl suspend' /tmp/calls
+expect "... with VM 101 to start again" test "$(cat "${QSTATE}/restart")" = "qm 101"
+: >/tmp/calls
+"${QBIN}" --woke
+expect "--woke: VM 101 started" grep -qx 'qm start 101' /tmp/calls
+expect "... the alarm cleared, the list gone and the wake noted" bash -c '[[ "$(cat "$1")" == 0 && ! -e "$2/restart" && -s "$2/woke" ]]' _ "${RTCF}" "${QSTATE}"
+out="$("${QBIN}" --dry-run)"
+expect "just woken: stays up for 30 minutes" has "${out}" "it woke 0 minutes ago, and stays up 30 at least"
+
+sed -i 's/^SLEEP=suspend$/SLEEP=poweroff/' "${QCONF}"
+rm -f "${QSTATE}/woke"
+echo "$(( $(date +%s) - 300 )) 0" >"${QSTATE}/sample"
+: >/tmp/calls
+"${QBIN}" >/tmp/quiet-out 2>&1
+expect "poweroff: every running VM listed, and no VM shut down by the script" bash -c '[[ "$(paste -sd "|" "$1/restart")" == "qm 101|qm 102" ]] && ! grep -q "^qm shutdown" /tmp/calls' _ "${QSTATE}"
+expect "... and powered off" grep -qx 'systemctl poweroff' /tmp/calls
+sed -i 's/^SLEEP=poweroff$/SLEEP=suspend/' "${QCONF}"
+
+rm -f /tmp/quiet-answer
+out="$(gpu_apply --check)"
+expect "--check: the quiet hours as written" has "${out}" "OK    the quiet hours' script and units are as this script writes them (suspend, asking https://wake.home.example.net/cgi-bin/quiet)"
+expect "... Wake-on-LAN armed, with the port's address" has "${out}" "OK    Wake-on-LAN is armed on enp5s0, whose address, the Pi's PROXMOX_MAC, is bc:24:11:00:00:10"
+echo d >/tmp/wol
+out="$(gpu_apply --check)"
+expect "--check with Wake-on-LAN off: names it" has "${out}" "FAIL  Wake-on-LAN is not armed on enp5s0 (Wake-on: d)"
+
+out="$(gpu_apply --quiet-hours off)"; rc=$?
+expect "--quiet-hours off: exit 0, saying so" bash -c '[[ $1 -eq 0 && "$2" == *"The quiet hours are off"* ]]' _ "${rc}" "${out}"
+expect "... every file gone" bash -c '[[ ! -e "$1" && ! -e "$2" && ! -e /etc/systemd/system/selfhost-quiet.timer && ! -e /usr/lib/systemd/system-sleep/selfhost-quiet ]]' _ "${QCONF}" "${QBIN}"
+out="$(gpu_apply --check)"
+expect "--check: the quiet hours off, noted" has "${out}" "NOTE  the quiet hours are off, so the host never sleeps"
+
 printf '\n%d passed, %d failed\n' "${passed}" "${failed}"
 (( failed == 0 ))

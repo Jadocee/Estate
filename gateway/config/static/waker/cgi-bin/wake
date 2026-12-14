@@ -1,0 +1,12 @@
+#!/bin/sh
+# Traefik's wake middleware asks this for the page a Proxmox guest's route
+# shows in place of its 502, 503 or 504. Touching the request file is all it
+# does: the Pi's gateway-wake.path sees it, and scripts/wake.sh sends the host
+# its magic packet only while the host does not answer. Traefik keeps the
+# original status and passes these headers on (customerrors at v3.8.2).
+: >/run/wake/request 2>/dev/null
+printf 'Content-Type: text/html; charset=utf-8\r\n'
+printf 'Cache-Control: no-store\r\n'
+printf 'Retry-After: 20\r\n'
+printf "Content-Security-Policy: default-src 'none'; style-src 'unsafe-inline'\r\n\r\n"
+cat /www/waking.html

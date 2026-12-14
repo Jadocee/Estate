@@ -81,7 +81,7 @@ import yaml
 
 mode, tree, static = sys.argv[1], sys.argv[2], sys.argv[3]
 env = os.environ
-groups, monitors, unmonitored, defaults, pages = {}, {}, {}, {}, []
+groups, monitors, unmonitored, defaults, pages, windows = {}, {}, {}, {}, [], {}
 for path in sorted(glob.glob(os.path.join(tree, "*.yaml"))):
     doc = yaml.safe_load(open(path)) or {}
     defaults.update(doc.get("defaults") or {})
@@ -89,6 +89,10 @@ for path in sorted(glob.glob(os.path.join(tree, "*.yaml"))):
     unmonitored.update(doc.get("unmonitored") or {})
     if doc.get("status_page") is not None:
         pages.append(doc["status_page"])
+    for key, w in (doc.get("maintenance") or {}).items():
+        if key in windows:
+            sys.exit("maintenance %s is declared twice" % key)
+        windows[key] = w
     for key, m in (doc.get("monitors") or {}).items():
         if key in monitors:
             sys.exit("monitor %s is declared twice" % key)
@@ -157,7 +161,25 @@ PROFILES = {"media": "MEDIA_PROFILES", "apps": "APPS_PROFILES", "personal": "PER
 profiles = {group: {p.strip() for p in env.get(var, "").split(",") if p.strip()} for group, var in PROFILES.items()}
 password = env.get("UPTIME_KUMA_PASSWORD", "")
 out = {"groups": groups, "unmonitored": unmonitored, "monitors": {}, "skipped": {}, "status_page": page,
-       "order": {"groups": list(groups), "monitors": list(monitors)}}
+       "order": {"groups": list(groups), "monitors": list(monitors)}, "maintenance": []}
+
+# A window is HH:MM-HH:MM in the server's zone, which the settings below make
+# TZ's, every day: Kuma's cron strategy, from its start for its length. It
+# covers the groups it names, and Kuma holds a group's monitors under their
+# group's maintenance (server/model/monitor.js L1602-L1624 at 2.5.13). A group
+# its block left out, as one whose host is unset, is passed over.
+for key, w in windows.items():
+    title, hours = str(w.get("title") or "").strip(), str(w.get("window") or "")
+    hit = re.fullmatch(r"([01]\d|2[0-3]):([0-5]\d)-([01]\d|2[0-3]):([0-5]\d)", hours)
+    if not title:
+        sys.exit("maintenance %s has no title" % key)
+    if not hit or hours[:5] == hours[6:]:
+        sys.exit("maintenance %s's window %r is not HH:MM-HH:MM, two different times" % (key, hours))
+    h1, m1, h2, m2 = (int(x) for x in hit.groups())
+    out["maintenance"].append({
+        "key": key, "title": title, "cron": "%d %d * * *" % (m1, h1),
+        "durationMinutes": ((h2 * 60 + m2) - (h1 * 60 + m1)) % 1440,
+        "groups": [g for g in (w.get("groups") or []) if g in groups]})
 for key, m in monitors.items():
     kind = m.get("type", "http")
     d = {"name": m["name"], "type": kind, "group": m.get("group"), "routers": m.get("routers") or [],
@@ -210,10 +232,11 @@ const { io } = require("socket.io-client");
 const input = JSON.parse(require("fs").readFileSync(0, "utf8"));
 const say = (key, value) => console.log(key + "=" + value);
 const socket = io("http://127.0.0.1:3001", { transports: ["websocket"], reconnection: false, timeout: 20000 });
-const state = { monitors: null, notifications: null, beats: {} };
+const state = { monitors: null, notifications: null, beats: {}, maintenance: null };
 socket.on("monitorList", (list) => { state.monitors = list; });
 socket.on("notificationList", (list) => { state.notifications = list; });
 socket.on("heartbeatList", (id, list) => { state.beats[id] = list; });
+socket.on("maintenanceList", (list) => { state.maintenance = list; });
 
 const call = (event, ...args) => new Promise((resolve, reject) => {
     const timer = setTimeout(() => reject(new Error(event + " was not answered")), 60000);
@@ -226,12 +249,13 @@ const must = async (event, ...args) => {
 };
 const same = (a, b) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
 const TAG = "declared";
+const DECLARED = "Declared in config/templates/uptime-kuma: changed there, not here.";
 
 function payload(d, parent, notificationID) {
     const p = {
         name: d.name, type: d.type, parent, interval: d.interval, retryInterval: d.retryInterval,
         resendInterval: 0, maxretries: d.maxretries, timeout: d.timeout, upsideDown: false,
-        description: "Declared in config/templates/uptime-kuma: changed there, not here.",
+        description: DECLARED,
         notificationIDList: notificationID ? { [notificationID]: true } : {},
         accepted_statuscodes: d.accepted || ["200-299"], conditions: [],
     };
@@ -393,6 +417,46 @@ async function main() {
     for (const [, m] of leftovers) {
         await change(m.name + " is no longer declared", "removed " + m.name + ": no longer declared",
             () => must("deleteMonitor", m.id, false));
+    }
+
+    // Each declared maintenance, found by its title among those this made,
+    // whose description says so. One paused in the UI stays paused, as a
+    // monitor does. A run the window covers skips the check outright, so a
+    // guest asleep in it is neither asked nor reported
+    // (server/model/monitor.js L476-L478 at 2.5.13).
+    await must("getMaintenanceList");
+    const windows = Object.values(state.maintenance || {}).filter((w) => w.description === DECLARED);
+    for (const d of input.maintenance) {
+        const w = windows.find((x) => x.title === d.title);
+        const want = {
+            title: d.title, description: DECLARED, strategy: "cron", cron: d.cron, durationMinutes: d.durationMinutes,
+            timezoneOption: "SAME_AS_SERVER", intervalDay: 1, dateRange: [], weekdays: [], daysOfMonth: [],
+            timeRange: [{ hours: 0, minutes: 0 }, { hours: 0, minutes: 0 }],
+        };
+        let id = w && w.id;
+        if (!w) {
+            const res = await change("maintenance " + d.title + " is missing", "added maintenance " + d.title,
+                () => must("addMaintenance", { ...want, active: true }));
+            id = res && res.maintenanceID;
+        } else {
+            const diff = ["strategy", "cron", "durationMinutes", "timezoneOption"].filter((k) => !same(w[k], want[k]));
+            if (diff.length) {
+                await change("maintenance " + d.title + " differs: " + diff.join(", "),
+                    "updated maintenance " + d.title + ": " + diff.join(", "),
+                    () => must("editMaintenance", { ...want, id: w.id, active: w.active }));
+            }
+            if (!w.active) say("PAUSED", "maintenance " + d.title);
+        }
+        const wantIDs = d.groups.map((g) => parents[g]).filter((x) => x).sort((a, b) => a - b);
+        const haveIDs = id ? ((await must("getMonitorMaintenance", id)).monitors || []).map((m) => m.id).sort((a, b) => a - b) : [];
+        if (id && !same(haveIDs, wantIDs)) {
+            await change("maintenance " + d.title + " covers other groups", "set the groups maintenance " + d.title + " covers",
+                () => must("addMonitorMaintenance", id, wantIDs.map((x) => ({ id: x }))));
+        }
+    }
+    for (const w of windows.filter((x) => !input.maintenance.some((d) => d.title === x.title))) {
+        await change("maintenance " + w.title + " is no longer declared", "removed maintenance " + w.title + ": no longer declared",
+            () => must("deleteMaintenance", w.id));
     }
 
     // The status page lists every declared monitor under its group, shows no

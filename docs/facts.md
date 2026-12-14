@@ -27,6 +27,7 @@ so it is never stale.
 | gateway | squid | `docker.io/ubuntu/squid` | `7.2-26.04_edge` | `sha256:27ff111b12b5` | always | gateway/stacks/access.yaml:71 |
 | gateway | unbound | `docker.io/klutchell/unbound` | `1.26.3` | `sha256:708f2bb58bf9` | always | gateway/stacks/dns.yaml:6 |
 | gateway | vector | `docker.io/timberio/vector` | `0.63.0-alpine` | `sha256:de96ff111a4a` | always | gateway/stacks/observability.yaml:136 |
+| gateway | waker | `docker.io/library/busybox` | `1.38.0-musl` | `sha256:80e38f9a1b39` | always | gateway/stacks/core.yaml:263 |
 | gateway | wg-easy | `ghcr.io/wg-easy/wg-easy` | `15.5.0` | `sha256:071f79a639e9` | always | gateway/stacks/access.yaml:13 |
 | standby | adguardhome | `docker.io/adguard/adguardhome` | `v1.0.2` | `sha256:bf07bd1fcdc4` | always | standby/compose.yaml:44 |
 | standby | unbound | `docker.io/klutchell/unbound` | `1.26.3` | `sha256:708f2bb58bf9` | always | standby/compose.yaml:11 |
@@ -167,10 +168,10 @@ from its Go module's source at that version, in `/usr/local/bin`.
 
 | Directory | Services pulled | Services built here |
 |---|---|---|
-| gateway | 19 | 2 |
+| gateway | 20 | 2 |
 | standby | 2 | 0 |
 | media | 27 | 5 |
 | apps | 4 | 4 |
 | personal | 14 | 6 |
 | renovate | 2 | 0 |
-| all | 68 | 17 |
+| all | 69 | 17 |

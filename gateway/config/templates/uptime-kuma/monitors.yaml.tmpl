@@ -54,6 +54,17 @@ groups:
   # end block
   jobs: Scheduled jobs
 
+# The Proxmox host's quiet hours (docs/08-proxmox.md §14): each night its
+# guests' groups are under maintenance for the hours, so Kuma neither asks a
+# guest asleep nor reports it down, and wakes none of them by asking.
+# block requires: PROXMOX_QUIET_HOURS
+maintenance:
+  quiet-hours:
+    title: Proxmox quiet hours
+    window: ${PROXMOX_QUIET_HOURS}
+    groups: [proxmox, media, apps, personal, renovate, dmz]
+# end block
+
 unmonitored:
   status: Uptime Kuma itself, which cannot report its own outage
   adguard-install-refused: Traefik answers it itself, 418 from noop@internal, with nothing behind it to watch
@@ -159,6 +170,18 @@ monitors:
     # Its own address, as its host check admits it (HOMEPAGE_ALLOWED_HOSTS).
     url: http://homepage:3000/api/healthcheck
     routers: [homepage]
+  # The page a guest's route shows while the guest does not answer, which
+  # also asks the Pi to wake the Proxmox host (docs/08-proxmox.md §14), at the
+  # address Traefik's waker service dials. Its one route is the host's
+  # question before it sleeps.
+  waker:
+    name: Wake page
+    group: gateway
+    url: http://172.28.0.18:8080/waking.html
+    routers:
+      # block requires: PROXMOX_HOST
+      - proxmox-quiet
+      # end block
 
   # block requires: PROXMOX_HOST
   pve:

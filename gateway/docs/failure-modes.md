@@ -138,6 +138,9 @@ are AGENTS.md's, and a decision is cited by its title in
 | `apt-get update` or **Updates > Refresh** fails with `401 Unauthorized` from `enterprise.proxmox.com` | The enterprise repositories are on without a subscription. `scripts/proxmox-host.sh` turns them off and Proxmox's no-subscription repository on (docs/08-proxmox.md §6) |
 | `ssh root@${PROXMOX_HOST}` refuses a password after `proxmox-host.sh` | By design: the estate's SSH policy takes keys alone. `ssh-copy-id` first, from the machine whose key it is, or add the key in the web UI's **Shell** |
 | The host's own screen goes dark as it boots | Expected once the media VM holds the GTX 1070 Ti, the host's only display (docs/08-proxmox.md §2). The web UI and SSH are its console. media/docs/01-proxmox.md §3 brings the screen back for one boot |
+| A guest's page says "This service is not answering yet" for more than five minutes | The host was asleep and did not wake. `make wake` on the Pi says whether the host answers. If it does, the guest itself is down. If the packet wakes nothing, Wake-on-LAN is off in the firmware, ErP is on, or `PROXMOX_MAC` is not the bridge port's address, which `proxmox-host.sh --check` prints (docs/08-proxmox.md §14) |
+| The host never sleeps within the quiet hours | `ssh root@${PROXMOX_HOST} selfhost-quiet --dry-run` says why, one reason a line. A recent request is a client polling a guest through Traefik. Traffic over 64 KiB/s is a stream, a download or a torrent. "Could not read Traefik's request counts" is the waker unable to reach Traefik on `gw_edge` |
+| The host sleeps but does not wake at the hours' end | The firmware ignores the clock's alarm from power-off, which ErP often causes. Turn ErP off and test with `rtcwake` (docs/08-proxmox.md §14), or use `--sleep suspend` if suspend proves itself |
 
 ## The VMs and their apps' sign-in
 

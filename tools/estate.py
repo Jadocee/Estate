@@ -650,7 +650,8 @@ TYPOGRAPHY_CODE_DASH = re.compile(r"(?<=[A-Za-z0-9)\"'\u2019*.,%}]) -(?: (?=[A-Z
 # holds a sentence when words stand on each side of its semicolon and nothing
 # in it reads as code. A variable or a placeholder in it reads as a word, and
 # a message that opens on a semicolon carries on a sentence from the one
-# before it.
+# before it. A here-document that opens on #! is a script another host runs,
+# so its lines are read as code, as the script that carries it is.
 TYPOGRAPHY_DOCSTRING = re.compile(r'^[ \t]*[rRuU]?"""(.*?)"""', re.S | re.M)
 TYPOGRAPHY_HEREDOC = re.compile(r"(?<!\$\()\bcat(?:\s+>&2)?\s*<<(-?)\s*(['\"]?)(\w+)\2\s*$")
 TYPOGRAPHY_STRING = re.compile(r"\"((?:[^\"\\\n]|\\.)*)\"|'((?:[^'\\\n]|\\.)*)'")
@@ -697,12 +698,15 @@ def code_typography():
             if heredoc:
                 if (line.lstrip("\t") if heredoc[0] else line) == heredoc[1]:
                     heredoc = None
-                else:
+                    continue
+                if heredoc[2] is None:
+                    heredoc = heredoc[:2] + (line.startswith("#!"),)
+                if not heredoc[2]:
                     message.add(n)
                 continue
             m = TYPOGRAPHY_HEREDOC.search(line)
             if m and f.endswith(".sh"):
-                heredoc = (m.group(1), m.group(3))
+                heredoc = (m.group(1), m.group(3), None)
         for m in TYPOGRAPHY_DOCSTRING.finditer(body):
             first = body.count("\n", 0, m.start(1)) + 1
             for i, text in enumerate(m.group(1).split("\n")):

@@ -884,12 +884,12 @@ schedule pausing it early on Sundays.
 - Not run: against a Samsung television, on the Pi or with the lists from their
   own hosts.
 
-### The Proxmox host's script (2026-12-12)
+### The Proxmox host's script (2026-12-14)
 
 `tests/proxmox-host.sh` ran `scripts/proxmox-host.sh` in a Debian 13 container
 dressed as a fresh Proxmox VE 9 host, its enterprise repositories on, trixie's
 OpenSSH running, root's `authorized_keys` a link into `/etc/pve` and the node's
-name its address in `/etc/hosts`: 141 of 141.
+name its address in `/etc/hosts`: 177 of 177.
 
 - With no key for root it exited 1, naming `ssh-copy-id`, and wrote no policy.
   It had turned the enterprise repositories off, in deb822 files and a `.list`,
@@ -947,10 +947,32 @@ name its address in `/etc/hosts`: 141 of 141.
   container check stood aside: it wrote `/etc/sysctl.d/60-selfhost-hardening.conf`
   equal to `tools/kernel-hardening.conf`, `systemd-sysctl` applied it and
   `--check`'s lines passed, noting the settings the machine's kernel lacked.
+- `--quiet-hours` against a sysfs of stand-ins: a bridge port, a guest's tap
+  port and the clock's alarm, with VM 101 holding a card and VM 102 holding
+  one in a snapshot alone. Refused with nothing written: `--sleep` alone and
+  a domain with a space. Given `home.example.net --sleep suspend`, it wrote
+  the settings, the script, the two units, the timer and the resume hook,
+  enabled the timer, armed Wake-on-LAN on the port and printed its address
+  as the Pi's `PROXMOX_MAC`. A second run kept suspend and changed nothing.
+- `selfhost-quiet --dry-run`, against answers written for the stand-in
+  `curl`, stayed up and said why for each of: the Pi not answering, no hours
+  named, outside the hours, no traffic measure yet, a request five minutes
+  before, no count of the requests from the Pi, about 100 KiB/s of traffic
+  and the hold file. Idle, it would suspend until the hours' end. The real run set the
+  alarm to that minute, shut VM 101 down, left VM 102 running, suspended and
+  listed VM 101. `--woke` started it, cleared the alarm and the list, and the
+  next run stayed up as just woken. With poweroff it listed every running
+  guest, shut none down itself and powered off. `--check` passed, failed
+  Wake-on-LAN off, and `--quiet-hours off` removed every file.
+- In the container the governor was neither written nor read, and `--check`
+  noted it. Outside the test, its functions read three stand-in cores on
+  `performance` with `schedutil` offered, and `systemd-tmpfiles --create`
+  given the line it writes set all three.
 - Not run: on a Proxmox host. `pveversion` and `pve-firewall` were stand-ins,
   `/etc/pve` an ordinary directory and `pvesh` absent, so no test notification
   was sent and Proxmox never parsed the `cluster.fw` written.
-  No card was bound to `vfio-pci` by a real boot.
+  No card was bound to `vfio-pci` by a real boot. No host slept, woke by its
+  alarm or by a magic packet, or ran its cores on `schedutil`.
   The files follow Proxmox's own writer (proxmox-section-config), which
   writes each property as a tab, its name and its value, in order of name.
 
@@ -1570,6 +1592,30 @@ ran the rotation as the timer does, with the unit's `MemoryDenyWriteExecute` and
 - Not run: the Pi, or a rotation while Podman was wedged, which
   docs/failure-modes.md covers.
 
+### The waking page and the host's question (2026-12-14)
+
+Under Podman 4.9.3, Traefik v3.8.2 counting by service on its ping entry
+point, beside a busybox waker as `core.yaml` runs it: as nobody, read-only,
+each file its own read-only mount and the route templates read-only. A
+stand-in guest answered with a health check every 2 seconds, another address
+had nothing listening, and Actual's route kept no access log.
+
+- The dead guest's route answered 502 with the waking page and the waker's
+  headers, `Retry-After: 20` among them, and the waker touched its request
+  file as nobody.
+- `/cgi-bin/quiet` gave the hours, their zone and `last`, the time of the
+  first question with nothing counted before it. Six seconds of health
+  checks, two requests to a Pi route and seven questions of its own left
+  `last` as it was. A request to Actual moved it, with no line in the access
+  log, and so did the dead guest's 502.
+- Traefik restarted, its counts fell to 0, and `last` moved to that question.
+  Stopped, it left `last` empty.
+- `tests/validate.sh --strict gateway` passed, rendering the waker's unit
+  among 20, and failed a guest route without `wake` last and another route
+  with it.
+- Not run: on the Pi, with a host to wake, or `gateway-wake.path` under
+  systemd.
+
 ## The services
 
 ### AdGuard Home v1.0.2 (2026-12-07)
@@ -1782,6 +1828,15 @@ rendered unit carries the check at upstream's timings.
   iPhone 14, degraded and with an incident. The logo was served with the
   declared file's hash, and a PNG saved over it through the UI was named and put
   back.
+- On 2026-12-14, the quiet hours' window, under Podman 4.9.3 with the
+  fixture's 50 monitors and `PROXMOX_QUIET_HOURS` set. The first converge
+  added "Proxmox quiet hours" over six groups, and the second found it as
+  declared. Given another window, `--check` named its cron and duration and
+  exited 1, and the converge updated it: cron `45 23 * * *`, 375 minutes, in
+  the server's zone. With the window over the current time, the guests'
+  monitors showed under maintenance, Jellyfin, Proxmox VE and Actual Budget
+  among them, while the Pi's were still checked. With the variable empty, the
+  converge removed the window.
 - Not run: on the Pi, in Safari or against real targets.
 
 ### Homepage v2.10.0 (2026-12-11)

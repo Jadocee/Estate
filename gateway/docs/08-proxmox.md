@@ -11,7 +11,8 @@ repository cannot render or validate:
 
 This page sets each one, with the example values `.env.example`'s comments give.
 The host is optional, and the Pi is whole without it. What the Pi leaves out
-until the host is there, and how to add it later, are in §13.
+until the host is there, and how to add it later, are in §13. §14 cuts what
+it draws, and can have it sleep through the night.
 
 Only the installer runs on the machine's own screen and keyboard. Everything
 after it is done over SSH from a machine in `${ADMIN_SUBNET}`, as `root`, the
@@ -65,6 +66,8 @@ Each step is a section below, and each ends in a state the next one needs.
 10. The guests, each from its own docs/01-proxmox.md (§10). The media VM's
     card comes first, by `--gpu` (§6).
 11. Verify (§11), then whole-VM backups (§12).
+12. Optionally, the quiet hours, in which the host sleeps while its guests are
+    idle (§14).
 
 When a step does not go as written, [failure-modes.md](failure-modes.md#the-proxmox-host)
 lists what each symptom means.
@@ -149,6 +152,11 @@ AM4 boards. Where each sits, and its exact label, varies by maker:
   --gpu` checks (§6).
 - **Restore on AC Power Loss: Power On.** The host then comes back after a
   power cut by itself, and so does every VM set to start at boot.
+- **Wake on LAN on, and ErP off**, for the quiet hours alone (§14). Wake on
+  LAN is often *Power On By PCI-E* or *Resume By PCI-E Device*, under *APM
+  Configuration*. ErP, or *Deep Sleep*, cuts the network port's power while
+  the machine is off, so no magic packet reaches it, and on many boards it
+  ignores the clock's wake alarm too.
 - **UEFI boot, with CSM off.** The host then boots the way
   media/docs/01-proxmox.md §3 expects, on the card's UEFI firmware. Secure Boot
   may stay on: Proxmox VE's boot chain is signed.
@@ -303,8 +311,9 @@ difference is the reason:
   default, not with a refusal.
 - **So:** AdGuard answers everything while it is up. While the Pi is down, the
   hypervisor can still update and download.
-- **It needs no name in `${DOMAIN}`**, which the public resolver would not
-  know.
+- **It needs one name in `${DOMAIN}`**, `wake.${DOMAIN}`, and only for the
+  quiet hours (§14). The public resolver would not know it, and while the Pi
+  is down the host stays up.
 
 If the router ever denies outbound DNS to everything but the Pi
 (docs/05-router.md §2), the fallback goes with it, and nothing else changes.
@@ -414,6 +423,10 @@ compares alone, exiting 1 on any difference. It:
    handed over before as it is (media/docs/01-proxmox.md §3).
 8. With `--firewall`, turns the host's firewall on (§8). A run without it
    leaves the firewall as it is.
+9. Puts every core on the `schedutil` governor in place of Proxmox's
+   `performance` (§14).
+10. With `--quiet-hours <DOMAIN>`, has the host sleep through the quiet hours
+    the Pi names (§14). A run without it leaves them as they are.
 
 It ends by printing the host keys as a `known_hosts` file takes them. Log in
 afresh from another terminal before closing this one, as a reload spares the
@@ -950,3 +963,117 @@ again, what names it goes at the next `make reload`, its monitors removed
 from Uptime Kuma with it. `tests/validate.sh gateway-pi` checks the gateway
 with them all empty, as CI does on each pull request into `main`, so a change
 that makes the Pi need the host fails there.
+
+## 14. Power: the cores' governor and the quiet hours
+
+The host idles through most nights with every guest running. Two settings cut
+what it draws: the cores' governor, always, and the quiet hours, which are
+optional.
+
+**The cores' governor.** Proxmox's kernel starts every core on `performance`,
+which holds it at its highest frequency, busy or idle: its build makes that the
+default over `ondemand` and `schedutil` (`debian/rules.d/config-common.opts` in
+Proxmox's kernel source). `scripts/proxmox-host.sh` (§6) writes
+`/etc/tmpfiles.d/selfhost-cpufreq.conf`, which puts every core on `schedutil`
+at each boot, and sets it at once. `schedutil` follows the scheduler's own
+measure of each core's load, so an idle core drops to its lowest frequency and
+a busy one climbs within milliseconds. The GTX 1070 Ti keeps its own clocks,
+so the media VM's transcoding is untouched. `--check` fails while a core runs
+another governor.
+
+**The quiet hours.** Within hours the Pi names, the host sleeps once its guests
+are idle, and wakes at the hours' end. A request for a guest wakes it sooner.
+
+1. **The Pi names the hours.** `PROXMOX_QUIET_HOURS` in the gateway's `.env`,
+   as `HH:MM-HH:MM` in `TZ`'s zone, such as `00:30-06:30`. Empty, as shipped,
+   the host never sleeps.
+2. **The host decides.** `selfhost-quiet.timer` runs `selfhost-quiet` every
+   five minutes. Within the hours, it asks
+   `https://wake.${DOMAIN}/cgi-bin/quiet`, which Traefik serves to the host's
+   own address alone, for the hours and the time a guest last had a request.
+   The host sleeps only when all of these hold:
+   - the Pi answered, with that time.
+   - no guest has had a request for 30 minutes.
+   - the guests' network ports have moved no more than 64 KiB/s since the
+     last run, so a stream, a download or a seeding torrent keeps it up.
+   - it has been up for at least 30 minutes since it last woke.
+   - nobody is logged in, no `vzdump` runs and no guest is locked.
+   - `/run/selfhost-quiet.hold` does not exist. `touch` it to keep the host up
+     until its next boot.
+3. **It sleeps until the hours end.** It sets the clock's wake alarm to the
+   hours' end, arms Wake-on-LAN and notes the guests it stops. At each boot and
+   resume, `selfhost-wake.service` clears the alarm, arms Wake-on-LAN again and
+   starts those guests.
+4. **A request wakes it.** The `wake` middleware, the last on every guest's
+   route, answers a 502, 503 or 504 with the Pi's waking page, which tries
+   again every 20 seconds. Each time it is served, `gateway-wake.path` runs
+   `scripts/wake.sh`, which sends the magic packet for `PROXMOX_MAC` to the
+   LAN's broadcast address unless the host's port 8006 answers. This needs
+   `PROXMOX_MAC` alone, so it also wakes a host shut down by hand, once
+   Wake-on-LAN is armed. `make wake` sends the same packet from the Pi.
+5. **Uptime Kuma looks away.** `make reload` declares a maintenance window,
+   "Proxmox quiet hours", over the host's group and every guest's. None of
+   their monitors is checked within the hours, so a host asleep alerts nobody.
+   A guest that fails within the hours is first noticed at their end.
+
+**What counts as a request.** Any request Traefik passes to a guest's service,
+the Proxmox web UI's included, answered or not. Traefik counts each service's
+requests with no path and no client, and the waker sums the guests', the
+services the guests' route files define. So the routes that keep no access log
+count as well, and the waker reads no log. A request the route's chain refuses
+never reaches the service and counts nothing. Neither do Traefik's health
+checks, Uptime Kuma's, which ask the guests at their own addresses, or the
+host's own question. The waker notices a sum that moved when the host next
+asks, so a request counts up to five minutes late, which only keeps the host up
+longer. A client that polls a guest through Traefik all night, such as a phone
+app syncing, keeps the host up, and `selfhost-quiet --dry-run` names it as a
+recent request.
+
+**Poweroff or suspend.** `--sleep poweroff`, the default, shuts the host down
+with every guest, and it boots at the hours' end by the clock's alarm. It draws
+the least, and waking takes a boot and the guests' start, a few minutes.
+`--sleep suspend` suspends it to RAM, which resumes in seconds with the guests
+as they were. A passed-through device does not live through the host's
+suspend, so a VM holding one, the media VM with its card, shuts down first and
+starts again after the resume. That step is the less proven of the two on a
+desktop board, so poweroff is the default (docs/decisions.md). Test suspend by
+hand, as step 4 below shows, before choosing it.
+
+**What the hours leave out.** A job due while the host sleeps waits:
+
+- every guest's timers are `Persistent=true`, so a nightly backup or push the
+  hours passed over runs once its VM starts again.
+- §12's weekly backup holds the host up while `vzdump` runs. Keep its
+  schedule clear of the hours, or it may start after the host is asleep.
+- the dashboard's Updates group shows the Renovate VM "Not read" until its
+  next six-hourly read after the hours.
+
+**Setting it up.** Once §1 to §13 have the host and its guests running:
+
+1. The firmware's Wake on LAN on and ErP off (§2).
+2. From the checkout's `gateway/`, with the Pi's `DOMAIN`:
+
+   ```bash
+   ssh root@${PROXMOX_HOST} bash -s -- --quiet-hours <DOMAIN> < scripts/proxmox-host.sh
+   ```
+
+   It prints the address of the bridge's physical port, the Pi's
+   `PROXMOX_MAC`. `--sleep suspend` chooses suspend, and `--quiet-hours off`
+   removes it all. A run without `--quiet-hours` leaves it as it is.
+3. In the Pi's `.env`, set `PROXMOX_QUIET_HOURS` and `PROXMOX_MAC`, then
+   `make reload`. It routes the host's question, starts the waker, declares
+   Uptime Kuma's window and installs `gateway-wake.path`.
+4. Test the alarm from power-off once, before the first night. The host
+   should boot by itself within five minutes:
+
+   ```bash
+   ssh root@${PROXMOX_HOST} 'rtcwake -m no -s 300 && systemctl poweroff'
+   ```
+
+   Then shut it down again and, from the Pi's `gateway/`, `make wake`. It
+   should boot within a minute. For suspend, shut the media VM down first, then
+   `rtcwake -m mem -s 120` suspends the host for two minutes. Start the VM
+   after, and play something Jellyfin transcodes.
+5. `ssh root@${PROXMOX_HOST} selfhost-quiet --dry-run` says what it would do
+   now: outside the hours, why it stays up within them, or until when it
+   would sleep. `--check` runs it too.

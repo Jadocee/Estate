@@ -61,6 +61,7 @@ http:
       service: actual
       middlewares:
         - chain-personal
+        - wake
       observability:
         accessLogs: false
       tls:
@@ -77,6 +78,7 @@ http:
       service: ghostfolio
       middlewares:
         - chain-personal
+        - wake
       observability:
         accessLogs: false
       tls:
@@ -123,6 +125,7 @@ http:
       service: wallos
       middlewares:
         - chain-personal
+        - wake
       tls:
         certResolver: letsencrypt
         domains:
@@ -137,6 +140,7 @@ http:
       service: linkding
       middlewares:
         - chain-personal
+        - wake
       tls:
         certResolver: letsencrypt
         domains:
@@ -155,6 +159,7 @@ http:
       service: opengym
       middlewares:
         - chain-personal
+        - wake
       tls:
         certResolver: letsencrypt
         domains:
@@ -171,6 +176,7 @@ http:
       service: inbox-zero
       middlewares:
         - chain-personal
+        - wake
       observability:
         accessLogs: false
       tls:
@@ -215,6 +221,7 @@ http:
       service: nametag
       middlewares:
         - chain-personal
+        - wake
       observability:
         accessLogs: false
       tls:
@@ -257,6 +264,7 @@ http:
       service: opennutrition
       middlewares:
         - chain-personal
+        - wake
       observability:
         accessLogs: false
       tls:
@@ -285,6 +293,7 @@ http:
       service: opennutrition
       middlewares:
         - chain-internal
+        - wake
       priority: 400
       tls:
         certResolver: letsencrypt
