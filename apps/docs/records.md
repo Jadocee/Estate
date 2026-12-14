@@ -408,9 +408,15 @@ does not match the password, `convert` on without `CONVERTX_EMAIL`, and
 
 Not run: on this VM, and ConvertX's account through the gateway's route.
 
-### The Omada controller (2026-12-12)
+### The Omada controller (2026-12-14)
 
-6.3.0.112, the pinned digest, on Podman 4.9.3, as the stack runs it apart
+On 2026-12-14, the tag's build of 2026-12-13 against the pin's, under
+Podman 4.9.3 and taken before the three days the estate waits. Its
+packages differ only in Ubuntu's GCC runtime, `gcc-14-base`, `libgcc-s1`
+and `libstdc++6`, at 14.2.0-4ubuntu2~24.04.2 for ~24.04.1. The
+controller's libraries and its Java are the same. It was not run.
+
+On 2026-12-12, 6.3.0.112, the pinned digest, on Podman 4.9.3, as the stack runs it apart
 from its account: 1000:1000, read-only with `init`, no capability,
 `no_new_privs`, both tmpfs mounts and `ROOTLESS` and `SHOW_SERVER_LOGS` as
 set, its data and logs bound from an empty directory:

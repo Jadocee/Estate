@@ -1651,12 +1651,18 @@ the standby's ran side by side, each set up by its own scripts.
 - Not run: on the Pi or the Zero, on arm64, with the real blocklists or with
   Unbound behind AdGuard.
 
-### adguardhome-sync v0.10.2 (2026-12-02)
+### adguardhome-sync (2026-12-14)
 
-Between two AdGuard Home v1.0.0s, each push judged by `standby-sync.sh`'s own
-check: v0.10.1 sent the blocked services' schedule on every pass over a standby
-already matching, and v0.10.2 sent nothing. To a standby rebuilt from nothing it
-sent all five settings, then nothing again. A wrong password failed the check.
+- On 2026-12-14, v0.10.3, read against v0.10.2 and taken before the three days
+  the estate waits for a release. It updates DHCP static leases before adding
+  new ones and reads `--api-dark-mode` as a switch. Its Dockerfile is
+  v0.10.2's. Under Podman 4.9.3, read-only with no capability, it ran its sync
+  at start against an origin that refused it and logged the refusal.
+- On 2026-12-02, between two AdGuard Home v1.0.0s, each push judged by
+  `standby-sync.sh`'s own check: v0.10.1 sent the blocked services' schedule on
+  every pass over a standby already matching, and v0.10.2 sent nothing. To a
+  standby rebuilt from nothing it sent all five settings, then nothing again. A
+  wrong password failed the check.
 
 ### Unbound 1.26.3 (2026-12-11)
 
@@ -1771,7 +1777,7 @@ archived, the limit `docker_logs` has.
   archive once for each of Vector's repeated asks: 85 times at 0.59.0, 128 at
   0.60.0 and 69 in the run that proved the fix. With it, once.
 
-### Squid (2026-12-13)
+### Squid (2026-12-14)
 
 - In an isolated box (`tests/sandbox.sh up gateway --isolated --images`),
   Podman 5.4.2 and netavark 1.14.0 with its nftables driver, the box's `eth0`
@@ -1790,14 +1796,11 @@ archived, the limit `docker_logs` has.
 - Not run: the firewall step itself under a running Squid, AdGuard loading
   the filters step's lists while Squid asks it and 172.28.0.12 on the Pi.
 
-- The tag's build of 2026-12-11 against the pin's of 2026-12-09, under Podman
-  4.9.3, taken before the three days the estate waits: Squid 7.7 in both. Of
-  4,750 files, 7 differ. They are Ubuntu's build of OpenLDAP's libraries,
-  `libldap2` 2.6.13+dfsg-0ubuntu0.26.04.1 for 2.6.10+dfsg-1ubuntu5, the chisel
-  manifest, the package list and `.rock/metadata.yaml`. `squid-gnutls -k parse`
-  read the rendered `gateway.conf` in each, exited 0 and printed the same five
-  warnings, and under Pebble, with `PEBBLE_VERBOSE`, the new build started
-  Squid.
+- The tag's build of 2026-12-13 against the pin's of 2026-12-11, under Podman
+  4.9.3, taken before the three days the estate waits. Of 5,352 files, only
+  the chisel manifest and the package list changed size. They move Ubuntu's
+  GCC runtime, `gcc-16-base`, `libgcc-s1` and `libstdc++6`, from
+  16-20260322-1ubuntu1 to 16-20260322-1ubuntu1.1. Squid itself was not run.
 - On 2026-12-02, with its logs on stderr, on Docker 29.9.2, each request's line
   reached the container's log once and Pebble's restart repeated none. Squid's
   stop lines arrived once. `cache-report.sh` read its copy.

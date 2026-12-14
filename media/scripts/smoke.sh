@@ -386,7 +386,7 @@ fi
 # Bazarr's API takes nothing but its key, yet Bazarr ships with no login, and
 # with none it writes the key into the page it serves anyone. With Forms or
 # Basic authentication, only into a signed-in session's (bazarr/app/ui.py at
-# v1.6.2, catch_all). The key from .env is looked for as well as the name
+# v1.6.3, catch_all). The key from .env is looked for as well as the name
 # Bazarr gives it, in case either changes.
 if profile_on subtitles; then
   bazarr_page="$(curl -s -m 10 -w '\n%{http_code}' "http://${VM_MEDIA_HOST}:6767/")"

@@ -347,9 +347,17 @@ stand-in stood. The sign-in through the gateway in a browser, which carries
 the cookie and the fragment. 3.104.0 from an empty database, whose 134
 migrations are 3.103.0's. The timer that runs the script. On this VM.
 
-### Wallos 6.1.0 (2026-12-11)
+### Wallos (2026-12-14)
 
-On this test host's Podman 4.9.3, as root rather than under the account's
+On 2026-12-14, 6.1.1, read against 6.1.0 and taken before the three days
+the estate waits for a release. Through its API it now refuses in demo mode
+what its pages refuse, and changes nothing else. The files the stack,
+`wallos.sh`, `smoke.sh` and `tools/wallos` cite are unchanged. Built here
+from `tools/wallos` under Podman 4.9.3, it passed its build's checks, its
+icon search asked GitHub's raw host and not jsDelivr, and `health.php`
+answered 200 in a second.
+
+On 2026-12-11, 6.1.0, on this test host's Podman 4.9.3, as root rather than under the account's
 systemd: Wallos with the stack's capabilities and flags, its settings from
 the fixture's `.env`, and `ip_unprivileged_port_start` at 0 as the estate's
 Podman settings set it, with `scripts/wallos.sh` and `smoke.sh`'s Wallos
@@ -486,7 +494,7 @@ read-only root, tmpfs at `/tmp` and `/var/run/postgresql`, its volume on
 
 Not run: on the VM, or under a memory limit.
 
-### openGym (2026-12-05)
+### openGym (2026-12-14)
 
 openGym 1.4.6's server and web container on their pinned images under the
 account's own Podman 5.4.2 in the sandbox's personal box, each started with
@@ -542,6 +550,16 @@ authenticator app, and made passkeys with a virtual authenticator.
   `https://gym.home.fixture.test/?link=` and the code opened the code's
   sheet, naming the profile, and **Create passkey** signed the device in
   with a new passkey.
+- On 2026-12-14, the server and web container 1.4.6 from empty, then 1.4.7
+  over its `/data`, under Podman 4.9.3 as 1000 with a read-only root, no
+  capability and the stack's settings, taken before the three days the
+  estate waits. 1.4.7 answered `/api/health` through nginx in a second, `/`
+  200 and `/api/tokens` 404. The server stopped in 0.4 seconds with its init
+  and without one, as 1.4.7 handles SIGTERM itself. Read, not set:
+  `REAL_IP_FROM`, new in the web container, which takes the visitor from
+  `X-Forwarded-For` when a listed proxy connects. The address the account's
+  relay shows nginx on the VM has not been measured, so a listed address
+  could name no proxy at all.
 - On 2026-12-04, the server 1.4.5 from empty, then 1.4.6 over its `/data`,
   as 2000 with a read-only root and no capability: healthy in 6 seconds.
   With the stack's settings, `GET /api/tokens`, `POST /api/tokens/revoke`,
@@ -689,36 +707,30 @@ at its fixed address, under Podman 4.9.3 in a test host.
 Not run: on the VM, behind the gateway's Authentik, wildcard certificate
 and CrowdSec, or with the phone apps (docs/gaps.md, item 50).
 
-### openNutrition 0.3.2 over 0.3.1's data (2026-12-09)
+### openNutrition 0.3.3 over 0.3.2's data (2026-12-14)
 
 Both on their pinned images with Postgres 19.0 and the stack's settings,
 under Podman 4.9.3 in a test host, each as the stack's account on a
-read-only root with no capability.
+read-only root with no capability, taken before the three days the estate
+waits for a release.
 
-- Under 0.3.1 from empty, it applied 19 migrations and the seed loaded 363
-  USDA foods and 14 NIH labels. The admin, an invite, the partner's account
-  by it, a diary entry, a weigh-in and a pairing code redeemed for a token
-  were each made.
-- 0.3.1 stopped in 0.26 s with exit 143. 0.3.2 over its data was healthy
-  in 1.6 s with 22 migrations, its three new ones applied. Each table kept
-  its rows, the admin's session answered 200 and the token's summary was
-  byte for byte the one 0.3.1 gave. The token on `/api/v1/me` answered 403
-  and the summary without it 401. A sign-up with no invite was refused,
-  403 `invite_required`.
-- A preflight from openGym's origin answered 204 with that origin allowed,
-  and from another, or from `OPENGYM_URL`'s own, 204 with none. A search
-  for apples found 8 foods. The seed run again left 363.
-- In memory the app took 106 MB and its Postgres 33 MB. The database's
-  data took 50 MB.
-- 0.3.1 again over 0.3.2's data was healthy in 1.7 s, and the session, the
-  diary, the token's summary and a new weigh-in each answered as before.
+- 0.3.2 from empty applied 22 migrations, answered its health check in a
+  second and stopped with exit 143. 0.3.3 over its data added no migration,
+  as it brings none, and answered in a second. It stopped in 0.3 seconds
+  with exit 0, as it now closes the database on SIGTERM.
+- The seed of 0.3.3 loaded 363 USDA foods and 14 NIH labels, and run again
+  left 363. The first sign-up on the empty server made the admin, and a
+  second with no invite was refused, 403 `invite_required`. A search
+  without a session answered 401.
 
-Read, not run: with `INTEGRATION_ORIGINS` and `OPENGYM_URL` both unset,
-0.3.2 allows every http(s) origin on the pairing code and the summary
-(`originAllowed` in `src/server/http.ts`), where 0.3.1 allowed none.
-`validate.sh` asks for both. Its other changes, a country on Open Food
-Facts' searches, a meal plan, a list of frequent foods and two Chinese
-locales, add no setting and no host.
+Read, not run: a token a member makes in Settings now takes only
+`summary:read` and `coach:read` (`SELF_GRANTABLE_SCOPES` in
+`src/modules/integration/service.ts`). With `INTEGRATION_ORIGINS` and
+`OPENGYM_URL` both unset, 0.3.3 allows every http(s) origin on the pairing
+code and the summary (`originAllowed` in `src/server/http.ts`, unchanged
+since 0.3.2). `validate.sh` asks for both. Its other changes, a compact
+overview, a tour, a day swapped between training and rest and fibre in the
+summary, add no setting and no host.
 
 Not run: on the VM, beside openGym or behind the gateway (docs/gaps.md,
 item 50).
