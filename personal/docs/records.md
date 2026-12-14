@@ -110,7 +110,7 @@ of a service with a PID limit had the test's own override of it
   the step waited out the relay, found Wallos's account and the food data
   in place, and failed.
 - Not run: a sign-in through Authentik, the egress checks with the
-  internet, or the VM (docs/gaps.md, item 41).
+  internet or the VM (docs/gaps.md, item 41).
 
 ### A clean install (2026-12-01)
 

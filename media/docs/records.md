@@ -111,7 +111,7 @@ of it (`../docs/sandbox.md`, "On a cgroup v1 machine").
   step, crun refusing Buildah's open-files and process limits, which the
   box's root could not raise.
 - Not run: gluetun's tunnel and the services behind it, a sign-in through
-  Authentik, the GPU, or the VM itself (docs/gaps.md, item 48).
+  Authentik, the GPU or the VM itself (docs/gaps.md, item 48).
 
 ### A clean install (2026-12-01)
 
