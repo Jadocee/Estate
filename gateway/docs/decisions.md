@@ -3101,10 +3101,11 @@ under PurpleCoral's look.
 
 A glass button or tile brightens under the pointer through `--lg-lift`,
 registered as `--lg-spin` is, so the copy in the page's head registers it for
-every shadow root. Its fill is two layers, the glass and white over it as
-strong as the lift, so the hover fades in. The hover once swapped one gradient
-for another. That snapped, since a gradient does not transition, and it
-outranked the opaque fill given to a browser asking for less transparency.
+every shadow root. The top of its fill is mixed by `color-mix()` from the
+glass's colour towards the hover's as the lift rises, so the hover fades in.
+The hover once swapped one gradient for another. That snapped, since a
+gradient does not transition, and it outranked the opaque fill given to a
+browser asking for less transparency.
 
 `make validate` refuses a rule outside those scopes, an angle bracket or
 ampersand anywhere in `look.css`, any address but the logo's two files as

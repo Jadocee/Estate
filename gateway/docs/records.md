@@ -1291,7 +1291,9 @@ and dark, wide and phone-sized:
   them, brightened over 0.35 seconds, where the file before it snapped at once.
   With less transparency asked for, each stayed opaque under the pointer, where
   before it turned translucent and the tertiary buttons were translucent
-  throughout. At rest each drew as before.
+  throughout. At rest each drew as before. Mixed by `color-mix()`, a hovered
+  fill's top reached the colour the file before it drew, 0.2 white dark and
+  0.88 light.
 - Not run: Firefox, Safari, a phone's own browser or a screen reader
   (docs/gaps.md, item 51).
 
