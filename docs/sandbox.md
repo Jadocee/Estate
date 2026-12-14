@@ -268,11 +268,11 @@ the last:
 
 ## What it has not run
 
-A whole install of any host and the services that need the internet from a box
-on the LAN. The apps VM's host step on a kernel without IPv6. Of the VMs'
-rootless stacks, only some of the personal VM's services, under its account's
-systemd: its [records](../personal/docs/records.md) give which. Nor has it run
-on a cgroup2 machine, where every limit applies. The copy off the box has gone
-to `offbox`'s stand-in alone, never to a provider. Each host's
+Every host's whole install has run, each in a box of its own, and each host's
 `docs/records.md`, such as the [gateway's](../gateway/docs/records.md), gives
-what else it has run.
+how far. No VM's box has run joined to the gateway's, so no sign-in through
+Authentik has, and no box has reached a VPN provider, a WireGuard peer or ACME.
+The apps VM's host step has run only past its check for IPv6, which the kernel
+it ran on lacked, so BentoPDF, IT-Tools and PrivateBin have not started. Nor has
+it run on a cgroup2 machine, where every limit applies. The copy off the box has
+gone to `offbox`'s stand-in alone, never to a provider.
