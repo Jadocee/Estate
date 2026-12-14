@@ -755,7 +755,7 @@ AGHPY
         done <<<"${verdict}"
       fi
       # What make reload applies from .env: the topics ADGUARD_BLOCK names,
-      # their lists and the blocked services, with Facebook, Reddit and X
+      # their lists, rules and the blocked services, with Facebook, Reddit and X
       # resolving unless it names them (docs/decisions.md, The household's
       # blocked topics follow .env), and the rules for the robot vacuum, the
       # television and the work network, with the work network's client, from

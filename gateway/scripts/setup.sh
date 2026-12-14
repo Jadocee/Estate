@@ -964,7 +964,7 @@ step_adguard() {
 # new install. This never fails the install: it either applies them or
 # explains when to.
 # A reload leaves the blocklists as the operator keeps them and applies only
-# what follows .env: the topics' lists and the blocked services, from
+# what follows .env: the topics' lists and rules and the blocked services, from
 # ADGUARD_BLOCK (docs/decisions.md, The household's blocked topics follow
 # .env), and the rules for the vacuum, the television and the work network,
 # from IOT_VACUUM_HOST, TV_HOST and WORK_SUBNET (docs/09-iot.md §6 and §8.3,
