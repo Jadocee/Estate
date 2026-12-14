@@ -100,7 +100,7 @@ the box's copy of the host step went on past that check.
   opened it first until the fault was found. It is now made whatever
   `stack.sh up` found, and the step still fails.
 - Not run: the three nginx images with their IPv6 listens, a sign-in
-  through Authentik, the Omada controller's own backup, or the VM.
+  through Authentik, the Omada controller's own backup or the VM.
 
 ### A clean install (2026-12-01)
 
