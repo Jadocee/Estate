@@ -249,11 +249,15 @@ step_stack() {
   # started, each restarted whose unit or environment changed, or that
   # started before its Podman's settings last did, and each waited for until
   # it is healthy (tools/stack.sh).
-  as_root "${stack}" "${ROOT}" up
+  local failed=0
+  as_root "${stack}" "${ROOT}" up || failed=1
   # ConvertX gives its first account to whoever opens it first and refuses
   # every one after (stacks/extras.yaml), so it is made here the moment
-  # ConvertX serves.
-  ./scripts/convertx-account.sh
+  # ConvertX serves, even when another service never turned healthy: the
+  # step fails all the same, but the account is not left to a stranger until
+  # the fault is found.
+  ./scripts/convertx-account.sh || failed=1
+  return "${failed}"
 }
 step_schedule() { as_root ./scripts/schedule.sh; }
 # smoke.sh fails while BACKUP_DEST holds no archive from the last 26 hours,
