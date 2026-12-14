@@ -272,14 +272,19 @@ step_stack() {
   # started before its Podman's settings last did, and each waited for until
   # it is healthy (tools/stack.sh). A run of the household job is a one-off,
   # no unit's, and left to finish.
-  as_root "${stack}" "${ROOT}" up
+  local failed=0
+  as_root "${stack}" "${ROOT}" up || failed=1
   # What each app would otherwise ask its first visitor for: Wallos's one
   # account, Ghostfolio's currency and sign-up, and openNutrition's food
   # data, while its profile is on (scripts/wallos.sh, scripts/wealth.sh and
-  # scripts/nutrition.sh).
-  as_root ./scripts/wallos.sh
-  as_root ./scripts/wealth.sh
-  as_root ./scripts/nutrition.sh --seed
+  # scripts/nutrition.sh). Each is made even when another service never
+  # turned healthy, or one of the others failed: the step fails all the
+  # same, but a sign-up left open until the fault is found is one a stranger
+  # can take.
+  as_root ./scripts/wallos.sh || failed=1
+  as_root ./scripts/wealth.sh || failed=1
+  as_root ./scripts/nutrition.sh --seed || failed=1
+  return "${failed}"
 }
 # The mirror copies each partner's shares through rules and accounts the
 # converge made. On budgets without them it has nothing right to copy. The
