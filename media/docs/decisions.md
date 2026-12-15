@@ -2482,7 +2482,7 @@ Jellystat keeps the hash its page sends, CryptoJS's SHA3 of the password,
 which is Keccak-512 and not hashlib's SHA3. So the step has Jellystat's own
 crypto-js make it, inside its container, and the page then takes the password
 as typed. Tdarr's libraries carry every setting its page gives a new library
-at 3.12.00 (`static/js/main.*.js`), which neither scan nor watch the folder,
+at 3.13.00 (`static/js/main.*.js`), which neither scan nor watch the folder,
 so nothing is transcoded until the household chooses each library's plugins or
 flow and scans it. Dispatcharr takes three sign-ins a minute from one address,
 every attempt counted (its `login` rate in `settings.py` at v0.34.1), so a
@@ -2662,11 +2662,11 @@ the key as its password, so the `firstrun` step signs in with it and moves
 it to `TDARR_ADMIN_PASSWORD` through Tdarr's own `auth/reset-password`, and
 leaves one changed in Tdarr as it is. `smoke.sh` fails the key signing in.
 
-At 3.12.00, from empty, anonymous calls to the data API got 401 and the key
+At 3.13.00, from empty, anonymous calls to the data API got 401 and the key
 was accepted. `admin` signed in with `TDARR_ADMIN_PASSWORD` and not with the
-key, and every registration was refused 403. A server made without the
-password moved off the key through the same call, which answered 201, and the
-key kept the API. Without the stack's environment, Tdarr wrote
+key, and every registration was refused 403. At 3.12.00 a server made without
+the password moved off the key through the same call, which answered 201, and
+the key kept the API. Without the stack's environment, Tdarr wrote
 `"auth": true` and took a first registration (section 8).
 
 **What a naive change would break.** Turning it off to "avoid a second
@@ -2674,34 +2674,36 @@ login" leaves Tdarr open to every WireGuard peer until the gateway's rule is
 loaded, and to anything on the Pi after. Dropping `seededAdminPassword` makes
 every holder of the API key Tdarr's administrator on a new server.
 
-### Tdarr 3.12.00, pinned by tag and digest (2026-12-09)
+### Tdarr 3.13.00, pinned by tag and digest (2026-12-15)
 
 **Why.** Tdarr is closed source. Its server ships compiled, in Rust since
 3.00.00, and no changelog was within reach, so each release is read from its
 image against the one before: its base layers, packages, init scripts,
-services and the server's functions by name. At 3.12.00 the server still
+services and the server's functions by name. At 3.13.00 the server still
 holds `create_seeded_api_key`, which makes the seeded `admin` of Tdarr's
-`auth` section, now with `seededAdminPassword`, and both pages still ask
-jsDelivr for monaco-editor 0.36.1 alone, which the image built here removes
-(the next section). Its base, packages and init scripts are 3.11.00's, and
-carry jellyfin-ffmpeg8 8.1.2 and HandBrake 1.10.2. The build installs its
-packages from an Ubuntu snapshot taken two weeks before the build day and
-upgrades them. Each service applies `UMASK` itself, and the init scripts'
-branch for a start as a user other than root is not used here.
+`auth` section with `seededAdminPassword`, and both pages still ask jsDelivr
+for monaco-editor 0.36.1 alone, which the image built here removes (the next
+section). Its init scripts are 3.12.00's, and it carries jellyfin-ffmpeg8
+8.1.2 and HandBrake 1.10.2 on Ubuntu 24.04.5. It leaves out 284 of 3.12.00's
+715 packages, the compilers, headers, GTK and Ubuntu's own FFmpeg libraries
+among them, none of which the stack or the FFmpeg it uses needs. The build
+installs its packages from an Ubuntu snapshot taken two weeks before the
+build day and upgrades them. Each service applies `UMASK` itself, and the
+init scripts' branch for a start as a user other than root is not used here.
 
 **What a naive change would break.** Moving the pin unread: no changelog
 says what a release changes, and one can change how Tdarr signs people in,
 as 2.94.03 did.
 
-### Tdarr 3.12.00, rebuilt here without jsDelivr (2026-12-09)
+### Tdarr 3.13.00, rebuilt here without jsDelivr (2026-12-15)
 
-`media-tdarr:3.12.00`, from `images/tdarr` over
-`ghcr.io/haveagitgat/tdarr:3.12.00`, with Monaco served by Tdarr at
+`media-tdarr:3.13.00`, from `images/tdarr` over
+`ghcr.io/haveagitgat/tdarr:3.13.00`, with Monaco served by Tdarr at
 `/monaco/vs`.
 
 **Why.** Tdarr's plugin and flow pages open Monaco, its code editor, through
 `@monaco-editor/loader`, whose default asks `cdn.jsdelivr.net` for
-monaco-editor 0.36.1 (`static/js/main.*.js` at 3.12.00, the server's page
+monaco-editor 0.36.1 (`static/js/main.*.js` at 3.13.00, the server's page
 and the node's copy alike), and the image holds no copy of it. No browser
 here reaches jsDelivr, so the editor would not open. The image is upstream's
 with that one address made `/monaco/vs`, and `min/vs` of monaco-editor
@@ -2723,7 +2725,7 @@ npm registry's monaco-editor with a sha256.
 **Why.** With `6`, the image's init apt-installs a jellyfin-ffmpeg6 package
 downloaded from GitHub at every start, as root
 (`/etc/cont-init.d/03-setup-ffmpeg`). Unset, Tdarr uses the FFmpeg its image
-carries, jellyfin-ffmpeg8 8.1.2 at 3.12.00.
+carries, jellyfin-ffmpeg8 8.1.2 at 3.13.00.
 
 **What a naive change would break.** Setting it adds an unpinned download to
 every start.
@@ -3726,12 +3728,13 @@ and `qbittorrent-seeding.sh` names an autobrr action for a private tracker.
 **What a naive change would break.** Adding an indexer in an \*arr directly,
 or an action for a public tracker in autobrr, passes every check.
 
-### SABnzbd, every \*arr's Usenet client, with the `usenet` profile on (2026-12-01)
+### SABnzbd, every \*arr's Usenet client, with the `usenet` profile on (2026-12-15)
 
 It listens in gluetun's namespace on 8085. `seed.sh` writes its
 `sabnzbd.ini` before its first start with the port, its keys from `.env`
-(`SABNZBD_API_KEY`, `SABNZBD_NZB_KEY`), `ARR_USER`'s login and its folders
-under `/data/usenet`. `downloads.sh` converges the rest:
+(`SABNZBD_API_KEY`, `SABNZBD_NZB_KEY`), `ARR_USER`'s login, its folders
+under `/data/usenet` and `PI_LAN_IP` alone in `xff_trusted_hosts`.
+`downloads.sh` converges the rest:
 
 - a category for each of qBittorrent's, saving under `/data/usenet/complete`
 - the release check off and no script folder
@@ -3750,8 +3753,19 @@ share. So the file is written before the first start, which is why
 counts every private address as local, so without one anyone who reached its
 page, any container on `media_apps` among them, could read its key.
 
+From 5.2.0 SABnzbd believes `X-Forwarded-For` only from the addresses in
+`xff_trusted_hosts`, and from every private address while the list is empty
+(`xff_trusted_networks`, `misc.py`). Its sign-in's cooldown counts guesses by
+the client that header names (`login_cooldown_remaining`, `security.py`), so
+with the list empty a container on `media_apps` could name a new client with
+each guess and never wait. With the Pi's address alone, a header from any
+other peer has its request refused, and the gateway's clients keep their own
+addresses, as Traefik writes them. Its API will not set the list, so
+`seed.sh --converge` writes it into a file made before, and `--check` notes
+one that trusts more.
+
 Its server test with a masked password tests the password it holds
-(`api.py`, `test_nntp_server_dict`, at 5.1.3), so a changed password in
+(`api.py`, `test_nntp_server_dict`, at 5.2.0), so a changed password in
 `.env` shows as the test failing and is sent again. It makes its default
 categories the first time it lists them, replacing any made before, so the
 converge lists them first. Its strict check wants the server's name in its
@@ -3761,7 +3775,9 @@ as it starts.
 **What a naive change would break.** Starting SABnzbd before its ini exists:
 it binds 8080 beside qBittorrent. `ssl_verify` below 3: a certificate for
 another name, or none, would carry the account's password. A script folder:
-a category could run anything on what a stranger posted.
+a category could run anything on what a stranger posted. An empty
+`xff_trusted_hosts`: any container beside it may name the client its
+sign-in's cooldown counts.
 
 ### A Usenet indexer is declared with `usenet: true` (2026-12-01)
 

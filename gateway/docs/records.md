@@ -1702,7 +1702,11 @@ had nothing listening, and Actual's route kept no access log.
 - `tests/validate.sh --strict gateway` passed, rendering the waker's unit
   among 20, and failed a guest route without `wake` last and another route
   with it.
-- Not run: on the Pi, with a host to wake, or `gateway-wake.path` under
+- On 2026-12-15, BusyBox 1.38.0-musl's index, which the waker, `security-txt`
+  and `adguard-theme` run, moved to a republished build, taken before the
+  three days the estate waits. Its files are the same, size for size, and its
+  image is still dated 2026-05-13. It was not run.
+- Not run: on the Pi, with a host to wake or `gateway-wake.path` under
   systemd.
 
 ## The services
@@ -1819,15 +1823,27 @@ its entrypoint. The box held Authentik as setup made it from empty: 241 tables,
 Not run: the Pi, a memory limit under cgroup v2, which this machine's cgroups
 do not give a container, or a database larger than the box's.
 
-### Dozzle v11.6.2 (2026-12-11)
+### Dozzle (2026-12-15)
 
-The hub with this stack's settings and the mounted `dozzle.yml`, and the agent
-with the media VM's, each behind its own socket proxy and sharing a test pair,
-beside v11.6.1, under Podman 4.9.3 in a test container. The two shared one
-engine, so the test agent alone was given `DOZZLE_HOST_ID`: without it the hub
-dropped the agent as a duplicate of its own host. Podman hands a container the
-test host's proxy variables unless told not to, and the hub then dialled the
-agent through them, so each ran with `--http-proxy=false`.
+On 2026-12-15, v11.6.3, read against v11.6.2 and taken before the three days
+the estate waits for a release. It waits for a slow health check while it
+swaps a container, finds `/data`'s persistence under Podman and Kubernetes,
+fixes a notification's event attributes and moves its Docker client to
+v0.6.4, whose network types are unchanged. None of the files the estate cites
+changed. Under Podman 4.9.3 the hub, with the mounted `dozzle.yml` and Podman's
+API in the engine's place, gave its version, served its page and passed its
+health check. `GET /api/setup` answered 200, and each of the seven setup
+routes refused a JSON write with 403 and a form with 403 or 415, as before.
+The agent was not run.
+
+On 2026-12-11, v11.6.2: the hub with this stack's settings and the mounted
+`dozzle.yml`, and the agent with the media VM's, each behind its own socket
+proxy and sharing a test pair, beside v11.6.1, under Podman 4.9.3 in a test
+container. The two shared one engine, so the test agent alone was given
+`DOZZLE_HOST_ID`: without it the hub dropped the agent as a duplicate of its own
+host. Podman hands a container the test host's proxy variables unless told not
+to, and the hub then dialled the agent through them, so each ran with
+`--http-proxy=false`.
 
 - Both releases were healthy, the agent connected and each host was listed with
   the five test containers. A container writing a line a second was read
@@ -1851,16 +1867,26 @@ agent through them, so each ran with `--http-proxy=false`.
 - Dozzle kept apart, on 2026-10-17: it was reached from `gw_logs` alone, its
   proxy served reads and refused writes, and its default route was by `gw_edge`.
   Each of 22 crafted breakages failed `make validate`.
-- Not run: on the Pi, the agent on the VM itself, or under Podman 5.4.2.
+- Not run: on the Pi, the agent on the VM itself or under Podman 5.4.2.
 
-### Vector 0.63.0 (2026-12-02)
+### Vector (2026-12-15)
 
-On the rendered `vector.yaml` and, with a test `LOG_REMOTE_URL`, `remote.yaml`,
-`vector validate` passed. 0.62.0 and 0.63.0 took the access log's checkpoint
-over from each other four times while it grew. Of 250 lines none was missing or
-archived twice, a test key kept in each line archived here and blanked in each
-line sent off-box. A container's lines written while no Vector ran were not
-archived, the limit `docker_logs` has.
+On 2026-12-15, 0.64.0, read against 0.63.0 and taken before the three days
+the estate waits for a release. Its breaking changes drop the Boolean
+shorthand for a sink's `healthcheck` and `acknowledgements`, a source's own
+`acknowledgements`, two counters without `_total` and Datadog's signing key
+for its packages, none of which the estate's files use. It fixes the `file`
+source's gzip detection, a disk buffer's reader stalling and two panics in
+`remap`. `docker_logs` and the `file` sink's time zone read as the cited
+lines did. On the rendered `vector.yaml` and, with a test `LOG_REMOTE_URL`,
+`remote.yaml`, `vector validate` passed under Podman 4.9.3.
+
+On 2026-12-02, 0.63.0: on the rendered `vector.yaml` and, with a test
+`LOG_REMOTE_URL`, `remote.yaml`, `vector validate` passed. 0.62.0 and 0.63.0
+took the access log's checkpoint over from each other four times while it grew.
+Of 250 lines none was missing or archived twice, a test key kept in each line
+archived here and blanked in each line sent off-box. A container's lines written
+while no Vector ran were not archived, the limit `docker_logs` has.
 
 - On 2026-10-22, without `container_once`, a container's last line reached the
   archive once for each of Vector's repeated asks: 85 times at 0.59.0, 128 at

@@ -71,16 +71,17 @@ it).
 
 Not run: on Proxmox. Against GitHub with a real token.
 
-### Renovate at its pin, 45.32.5 (2026-12-14)
+### Renovate at its pin, 45.35.2 (2026-12-15)
 
-Its 20 commits since 45.30.9 move its base image to 14.11.3 and its
-dependencies alone, and change no manager, datasource or option the
-estate uses. The files cited here, `lib/util/git/url.ts` among them, are
-unchanged. The sidecar image's default is now
-`ghcr.io/renovatebot/base-image` 14.11.3, which no run here uses, as
-tools are installed in the container. It was taken before the three days
-the estate waits for a release. Under Podman 4.9.3 it gave its version
-and validated `renovate.json5` strictly as a global configuration.
+Its 24 commits since 45.32.5 move its base image to 14.12.3, fix Gradle's,
+mix's and uv's managers and GitLab's automerge, and change no manager,
+datasource or option the estate uses. The files cited here,
+`lib/util/git/url.ts` among them, are unchanged. The sidecar image's
+default is now `ghcr.io/renovatebot/base-image` 14.12.3, which no run here
+uses, as tools are installed in the container. It was taken before the
+three days the estate waits for a release. Under Podman 4.9.3 it gave its
+version and validated `renovate.json5` strictly, as a global and as a
+repository configuration.
 
 Not run: the lookup of this tree, on this VM or against GitHub.
 

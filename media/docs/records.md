@@ -128,7 +128,7 @@ planted.
 
 Not run: the whole of this VM's `setup.sh` after a purge.
 
-### The library disk and the card, by script (2026-12-10)
+### The library disk and the card, by script (2026-12-15)
 
 `tests/media-vm.sh` ran the `storage` and `gpu` steps in a privileged
 container of the pinned `debian:trixie` image, with trixie's own archive, on
@@ -166,6 +166,12 @@ kernel 6.18: 79 passed, 0 failed, 0 skipped.
   ran. A second run installed and changed nothing. `--check` failed a
   missing spec and a refresh disabled, and the step refused a refresh that
   failed.
+- On 2026-12-15, `nvidia-container-toolkit-base` 1.20.3-1, taken before the
+  three days the estate waits, installed in a Debian 13 container from
+  NVIDIA's repository with the key kept here. It gave its version, 1.20.3,
+  and holds the same refresh units. Its changes fix CDI's refresh for a
+  device group other than 0 and an iGPU's device beside a card, and limit
+  the GDS udev mount to the device database.
 - Not run: a card. `modprobe`, `nvidia-smi`, `mokutil` and the refresh
   were stood in for, the last writing a spec `nvidia-ctk` listed as
   `nvidia.com/gpu=all` (docs/gaps.md, item 5).
@@ -817,32 +823,42 @@ controller, so `--pids-limit` was left out.
 Not run: on this VM, gluetun's own namespace, the stack's units starting the
 four in order, or a stream or a recording through Celery's DVR queue.
 
-### Tdarr 3.12.00 (2026-12-09)
+### Tdarr 3.13.00 (2026-12-15)
 
-Read against 3.11.00 from both images: its base layers, Ubuntu's packages,
-the init scripts and the jellyfin-ffmpeg8 8.1.2 they carry are 3.11.00's
-alike, and the page's new-library settings differ in minified names alone.
-The server's string tables add `seededAdminPassword`, the warning that the
-key signs in as `admin` without it, and `auth/reset-password`.
+Read against 3.12.00 from both images and taken before the three days the
+estate waits for a release. Its init scripts, jellyfin-ffmpeg8 8.1.2 and
+HandBrake 1.10.2 are 3.12.00's, on Ubuntu 24.04.5. It leaves out 284 of
+3.12.00's 715 packages, the compilers, clang, cmake, headers, GTK and
+Ubuntu's own FFmpeg 6 libraries among them, and moves the rest to Ubuntu's
+updates, glibc 2.39-0ubuntu8.12 and Intel's media driver 26.4.1 among them.
+The page's new-library settings are the ones `firstrun.sh` gives, setting
+for setting. The server's string tables still hold `create_seeded_api_key`,
+`seededAdminPassword` and `auth/reset-password`, and add an MCP endpoint,
+`/api/v2/mcp`, with `seededMcpApiKey` empty by default.
 
-As built here, in the media box under Podman 5.4.2, with the box's own file
-and process limits passed to the build: the `ADD`'s sha256 and the build's
-own checks passed. Its page asks `/monaco/vs` and no jsDelivr, and Tdarr
-answered Monaco's `loader.js` as JavaScript and its CSS as CSS.
+As built here under Podman 4.9.3, whose builder refuses `ADD --checksum`, so
+for this run alone the same tarball, checked against the same sha256, was
+copied in its place: the build's own checks passed. Its page asks
+`/monaco/vs` and no jsDelivr, and Tdarr answered Monaco's `loader.js` as
+JavaScript.
 
-- From empty with the stack's environment, it refused anonymous and wrong
-  key calls to the data API with 401 and took the key. `admin` signed in with
-  `TDARR_ADMIN_PASSWORD` and was refused with the key, every registration was
-  refused 403, and the internal node registered within 15 seconds.
-- A server made without `seededAdminPassword`, as one before 3.12.00 was,
-  let `admin` sign in with the key. `firstrun.sh`'s Tdarr step, run from the
+- From empty with the stack's environment, it refused anonymous calls to the
+  data API with 401 and took the key. `admin` signed in with
+  `TDARR_ADMIN_PASSWORD` and was refused with the key, and a registration was
+  refused 403. The MCP endpoint refused a call without the key with 401 and
+  answered one with it 503, as it is off until turned on.
+- On 2026-12-09, at 3.12.00 built in the media box under Podman 5.4.2, the
+  internal node registered within 15 seconds. A server made without
+  `seededAdminPassword`, as one before 3.12.00 was, let `admin` sign in with
+  the key. `firstrun.sh`'s Tdarr step, run from the
   file, moved it to `TDARR_ADMIN_PASSWORD`, then added the two libraries.
   The key no longer signed in and kept the API. A second run said both were
   done, one with neither password left `admin` as it was, and one with the
   password empty failed and changed nothing.
 - Neither server logged the password.
 
-Not run: on this VM, `smoke.sh` whole or a transcode.
+Not run: on this VM, the internal node at 3.13.00, `smoke.sh` whole or a
+transcode.
 
 ### Unpackerr (2026-12-14)
 
@@ -867,11 +883,15 @@ one finished download, on a test host's Docker.
 
 Not run: against the real Starr apps.
 
-### The \*arrs and qBittorrent (2026-12-14)
+### The \*arrs and qBittorrent (2026-12-15)
 
 Each from an empty `/config`, with the stack's capabilities, account and Forms
 authentication, on a test host's Docker unless a line names Podman.
 
+- On 2026-12-15, Radarr 7.0.3's build ls331, taken before the three days the
+  estate waits. It changes apk-tools to 3.0.12 and SQLite's library to 3.54.1,
+  and its `lsiown` now changes a link's own owner, not its target's
+  (`chown -h`). It was not run.
 - On 2026-12-14, qBittorrent 5.3.1's build ls494, under Podman 4.9.3, taken
   before the three days the estate waits. It changes apk-tools to 3.0.12
   alone, and gave its version, v5.3.1.
@@ -1060,11 +1080,34 @@ autobrr v1.92.0 on its pinned image, on Podman 4.9.3 in a test container.
 Not run: the script's own one-off through `../tools/stack.sh`, its stop of
 a running autobrr first, or this VM.
 
-### SABnzbd, slskd and soularr (2026-12-01)
+### SABnzbd, slskd and soularr (2026-12-15)
 
-In Docker in the sandbox, each on its pin, the namespace's members joined to
-a stand-in for gluetun's, with the stack's capabilities, users and read-only
-roots.
+On 2026-12-15, SABnzbd 5.2.0, read against 5.1.3 and taken before the three
+days the estate waits for a release. Its web server moves from CherryPy to
+Starlette, and it believes `X-Forwarded-For` only from the addresses in
+`xff_trusted_hosts`, or from every private address while the list is empty.
+It gives a script no arguments, refuses a download folder inside its program
+folder and drops five fields from its history, none of which the estate's
+scripts set or read. The functions cited here are unchanged. Under Podman
+4.9.3, from the `sabnzbd.ini` `seed.sh` writes:
+
+- It listened on 8085, gave its version without the key and passed its
+  health check. An anonymous queue was refused, the key opened it and its
+  page sent a request to `/login`.
+- With the list empty, a header from Podman's gateway naming a LAN client was
+  believed, and one naming a public address was refused 403, as at 5.1.3.
+  With the gateway's address listed alone the same held. With another address
+  listed, every request carrying the header was refused, and its log named
+  the peer as not in `xff_trusted_hosts`.
+- Its API answered a change to the list with the list unchanged, and SABnzbd
+  kept the seeded line as written, beside `verify_xff_header = 1`.
+- `seed.sh`'s SABnzbd part, run alone on test files, seeded the line, noted
+  an empty or wider list without failing, failed a wrong port and converged
+  all three.
+
+On 2026-12-01, in Docker in the sandbox, each on its pin, the namespace's
+members joined to a stand-in for gluetun's, with the stack's capabilities,
+users and read-only roots.
 
 - The seed step wrote `sabnzbd.ini` before SABnzbd's first start, and it
   came up on 8085. config-render rendered slskd's, soularr's and

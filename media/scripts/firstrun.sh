@@ -27,7 +27,7 @@
 #                Then the libraries Movies and Shows at /data/media/movies
 #                and /data/media/tv, with the transcode cache at /temp,
 #                while Tdarr holds no library. Each takes the settings
-#                Tdarr's page gives a new library at 3.12.00
+#                Tdarr's page gives a new library at 3.13.00
 #                (static/js/main.*.js), which neither scan nor watch the
 #                folder, so nothing is transcoded until the household
 #                chooses how.
@@ -334,7 +334,7 @@ def jellystat():
 
 
 def tdarr_library(name, folder, priority):
-    # The library Tdarr's page adds at 3.12.00 (static/js/main.*.js), with
+    # The library Tdarr's page adds at 3.13.00 (static/js/main.*.js), with
     # its name, folder, cache and time.
     days = ("Sun", "Mon", "Tue", "Wed", "Thur", "Fri", "Sat")
     plugins = ("Tdarr_Plugin_MC93_MigzImageRemoval", True), ("Tdarr_Plugin_lmg1_Reorder_Streams", True), \
@@ -386,7 +386,7 @@ def tdarr_admin(tdarr):
     # Before 3.12.00 Tdarr made admin with the seeded key as its password, so
     # whoever holds the key, every script here among them, could sign in as
     # admin. It now takes seededAdminPassword, and a server made before is
-    # given it here, by admin's own request (auth/reset-password at 3.12.00).
+    # given it here, by admin's own request (auth/reset-password at 3.13.00).
     if not env["TDARR_PASSWORD"]:
         raise Fail("Tdarr's admin needs TDARR_ADMIN_PASSWORD in .env: ./scripts/setup.sh --only env generates it")
     if tdarr_login(tdarr, env["TDARR_PASSWORD"]):

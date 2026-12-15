@@ -288,7 +288,8 @@ a forced start, as it judges any other client's (seeding, above).
 The image gives it a host and no port, so it listens where `sabnzbd.ini`
 says, and its default, 8080, is qBittorrent's in the namespace they share:
 `seed.sh` writes the file before its first start, port 8085, its keys from
-`.env` and `ARR_USER`'s login, and `make downloads` converges the rest
+`.env`, `ARR_USER`'s login and the Pi as the one proxy whose
+`X-Forwarded-For` it believes, and `make downloads` converges the rest
 (`config/static/downloads/downloads.yaml`, `usenet:`). It downloads nothing
 until `.env` names the household's news provider, `SABNZBD_SERVER_HOST`
 with its port, account and connections, always over TLS with the
@@ -438,7 +439,7 @@ refuses it. Its administrator is `admin`, which it makes at its first start
 with `TDARR_ADMIN_PASSWORD` as the password, and it takes no registration.
 The `firstrun` step moves an `admin` made before 3.12.00, whose password was
 the key, onto `TDARR_ADMIN_PASSWORD`, and `make smoke` fails the key signing
-in. It uses the FFmpeg its image carries, jellyfin-ffmpeg8 at 3.12.00: with
+in. It uses the FFmpeg its image carries, jellyfin-ffmpeg8 at 3.13.00: with
 `ffmpegVersion` set, the container would download and install another from
 GitHub at every start, as root. Its code editor, Monaco, which the plugin
 and flow pages open, comes from Tdarr itself: the VM builds its image
