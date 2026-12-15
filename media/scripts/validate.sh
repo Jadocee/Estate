@@ -253,6 +253,13 @@ for a in filter(None, (x.strip() for x in env.get("WIREGUARD_ADDRESSES", "").spl
         fail(f"WIREGUARD_ADDRESSES entry {a!r} is not an address")
     elif iface.version == 6:
         fail(f"WIREGUARD_ADDRESSES entry {a} is IPv6, which gluetun refuses: media_vpn has none. Keep the IPv4 address alone")
+# The stack's switches are on or off, and gluetun refuses this one for any
+# provider but Mullvad (settings/serverselection.go at v3.41.3).
+owned = env.get("OWNED_ONLY", "")
+if owned and owned not in ("on", "off"):
+    fail("OWNED_ONLY must be on or off")
+elif owned == "on" and provider != "mullvad":
+    fail(f"OWNED_ONLY=on is Mullvad's alone, and gluetun refuses it for {provider or 'an empty provider'}: set it off")
 if provider == "custom":
     for k in ("WIREGUARD_ENDPOINT_IP", "WIREGUARD_ENDPOINT_PORT", "WIREGUARD_PUBLIC_KEY"):
         if not env.get(k):

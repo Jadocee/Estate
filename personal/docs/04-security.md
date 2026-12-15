@@ -63,20 +63,20 @@ the LAN, and Podman masquerades the Pi's containers. A request that reached
 source as one Traefik forwarded after Authentik approved it.
 
 So forward authentication is not the only lock, and each app keeps a sign-in
-of its own behind it: Actual, Ghostfolio, Wallos, linkding, Nametag and
-openGym through Authentik again, by their own OpenID clients, and Inbox Zero
-by Google, for the addresses `INBOX_ZERO_ALLOWED_EMAILS` lists, and
-openNutrition by accounts and passwords of its own. None trusts
-a header naming the user, which anything on the Pi could send: linkding's
-header sign-in and Actual's are off, and `validate.sh` holds them off. And
-the gateway closes the gap from its side as well, by dropping WireGuard
-peers to every address at home, `VM_PERSONAL_HOST` and its SSH included, so
-peers reach the stack through Traefik and nothing else.
+of its own behind it: Actual, Ghostfolio, Wallos, linkding, Nametag, openGym
+and Inbox Zero through Authentik again, by their own OpenID clients, Inbox
+Zero for the addresses `INBOX_ZERO_ALLOWED_EMAILS` lists and by Google's
+sign-in where that fails, and openNutrition by accounts and passwords of its
+own. None trusts a header naming the user, which anything on the Pi could
+send: linkding's header sign-in and Actual's are off, and `validate.sh`
+holds them off. And the gateway closes the gap from its side as well, by
+dropping WireGuard peers to every address at home, `VM_PERSONAL_HOST` and
+its SSH included, so peers reach the stack through Traefik and nothing else.
 
 ## Sign-in through Authentik
 
 - **The couple alone.** Every route's forward-auth application, and each of
-  the six OpenID clients, admits the gateway's group `personal` and no
+  the seven OpenID clients, admits the gateway's group `personal` and no
   other. An account joins it by hand in Authentik, never through an
   invitation, whose accounts land in `jellyfin-users` or another group
   marked for invitations, and which refuses `personal` whatever its mark, so
@@ -99,12 +99,10 @@ peers reach the stack through Traefik and nothing else.
   the IDs, the secrets, the issuers and each app's own address with this
   directory. It also compares each return address, as the app's settings
   name it or as the app builds it, and the scopes where the settings name
-  them (Ghostfolio's, Wallos's, linkding's and openGym's). Actual's scopes
-  (built in as `openid email profile`) and Nametag's
-  (`openid profile email`) are not read. Nametag's and openGym's clients
-  apply only while the gateway's `.env` holds their secrets, which its
-  `make reload` derives, and are compared only then. Each app exchanges one
-  code per sign-in from its server, then keeps its own session.
+  them (Ghostfolio's, Wallos's, linkding's, openGym's and Inbox Zero's).
+  Actual's scopes (built in as `openid email profile`) and Nametag's
+  (`openid profile email`) are not read. Each app exchanges one code per
+  sign-in from its server, then keeps its own session.
 - **Addresses are vouched for by hand.** The clients' e-mail scope sends
   `email_verified` as the account's own attribute of that name, which an
   administrator sets once the address is known to be the partner's.
@@ -113,7 +111,10 @@ peers reach the stack through Traefik and nothing else.
   the claim the stack step keyed it to, and would link it to an address only
   were that verified. linkding finds an account by address alone, so a
   household account that typed a partner's address at enrolment is kept out
-  by the binding to `personal`, and could not be vouched for anyway.
+  by the binding to `personal`, and could not be vouched for anyway. Inbox
+  Zero's client sends the address in a claim of its own, `inbox_zero_email`,
+  only once it is vouched for, since Inbox Zero does not read
+  `email_verified`: without the claim it refuses the sign-in.
 - **What each app leaves open is shut, or behind forward auth.** Actual
   bootstraps a password when its first start cannot reach Authentik: it is
   given OpenID alone, and `make smoke` fails one that is not so.

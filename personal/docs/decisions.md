@@ -299,9 +299,10 @@ visitor is then reached only through it: Actual's password bootstrap when
 its first start could not reach Authentik, Ghostfolio's anonymous sign-up
 and token sign-in, Wallos's first registration until the stack step makes
 it, Inbox Zero's sign-up and Nametag's. Behind it, Actual, Ghostfolio,
-Wallos, linkding, Nametag and openGym sign in through their own OpenID
-clients, so each partner is a person of their own in the app, but for
-Wallos's one shared account. Inbox Zero signs in by Google's sign-in.
+Wallos, linkding, Nametag, openGym and Inbox Zero sign in through their own
+OpenID clients, so each partner is a person of their own in the app, but for
+Wallos's one shared account. Inbox Zero keeps Google's sign-in for one
+through Authentik that fails.
 
 The binding to `personal`, given by hand, is the gateway's (its
 docs/decisions.md), so an invitation's account reaches none of it.
@@ -1137,20 +1138,68 @@ running now and then. Made `once`, and a SIGTERM to the run, as `timeout` or
 ### Inbox Zero on this VM, under the profile `inbox` (2026-12-01)
 
 Inbox Zero runs on this VM under the profile `inbox`, behind forward auth
-bound to `personal`, and signs in through Google alone, which admits the
-addresses `INBOX_ZERO_ALLOWED_EMAILS` lists.
+bound to `personal`, and makes an account only for an address
+`INBOX_ZERO_ALLOWED_EMAILS` lists.
 
 **Why.** It reads, sorts and drafts the couple's mail, which belongs with
-the rest of what is theirs alone, not with the household's apps. Google's
-sign-in is also the consent that grants the mailbox, so an OpenID client in
-Authentik would be a second sign-in that grants nothing. Forward auth is
-Authentik's whole part. It is optional, as it needs a Google project and a
-model's key of the household's own.
+the rest of what is theirs alone, not with the household's apps. It is
+optional, as it needs a Google project of the household's own. How each of
+you signs in is the next decision.
 
 **What a naive change would break.** A profile on by default would fail
 `make validate` on every install without a Google project. An Authentik
 client in place of forward auth leaves the app's first visitor to Google
 alone.
+
+### Inbox Zero signs in through Authentik, and Gmail is connected after (2026-12-15)
+
+Inbox Zero signs each partner in through the gateway's OpenID client
+`inbox_zero`, and its next page asks for the Gmail to connect, by Google's
+own consent. The container writes the client into Inbox Zero's database
+before its server starts (`tools/inbox-zero/sso.mjs`), from the five
+`ESTATE_SSO_` values the stack gives it, and links each account that exists
+already to its address. `/login`, and `/` without a session, lead to the
+household's page, `/estate/sign-in.html`, which starts the sign-in at once
+and goes on to **Connect your mailbox**. It waits out Better Auth's limit of
+three starts in ten seconds from one address, which a quick reload meets,
+rather than show an error. The client's claim `inbox_zero_email` carries the
+address, in lower case, only where an administrator has set
+`email_verified: true`, and Inbox Zero takes it as the account's subject and
+its address alike. Google's own sign-in stays, behind the same forward auth,
+for a sign-in through Authentik that fails.
+
+**Why.** Each partner signed in twice before: Authentik at the gateway, then
+Google at Inbox Zero, whose consent also granted the mailbox. Now the first
+is the only sign-in, as for Nametag and openGym, and connecting Gmail is one
+step that says what it grants. Upstream's single sign-on, Better Auth's SSO
+plugin at 1.6.10, is always registered but offers no button: its page asks
+for an address and an organisation and calls `/api/sso/`, which the gateway
+refuses, since it would let anyone signed in register a provider. Its
+sign-in, `/api/auth/sign-in/sso`, takes a provider's ID alone, so a page of
+the household's own starts it, and a provider row with every endpoint
+written in needs neither that registration nor discovery, which Better Auth
+refuses for an origin outside its trusted ones. The plugin links a sign-in
+to an account found by address only for a provider it trusts, and Inbox Zero
+trusts Google and Apple alone, with no column to mark another, so the start
+links each account itself, and one made by Google's sign-in before keeps its
+mailboxes and rules. Better Auth does not check a provider's
+`email_verified` here, so the claim stands in for `email`: without it the
+sign-in is refused (`missing_user_info`), and an address nobody vouched for
+makes no account. Keyed on the address, an address changed in Authentik
+signs in as a new account, and connecting the same Gmail there moves the old
+account's mailbox into it, as upstream merges a mailbox linked to another of
+its accounts. The redirects are written into `routes-manifest.json`, which
+Next.js reads at every request, as the image has no middleware of its own to
+carry them.
+
+**What a naive change would break.** `SSO_LOGIN_ENABLED` on links upstream's
+organisation page, whose calls the gateway refuses. The client keyed on
+Authentik's `sub` leaves every account Google's sign-in made unlinked, and
+its first sign-in through Authentik refused as `account not linked`.
+Authentik's `email` claim mapped in its place admits an address nobody
+vouched for. The `/login` redirect without its exception for `error` sends a
+failed sign-in back to Authentik, where it fails again, and Google's way in
+is out of reach.
 
 ### Inbox Zero is an install of its own (2026-12-02)
 
@@ -1292,10 +1341,10 @@ like, meeting briefs, the bulk cleaner and the model settings, so the model
 is `.env`'s for both and nobody stores a key of their own. In the stack,
 which the server reads at run time, these are off: booking links, filing
 attachments to Drive, follow-up reminders, contacts, the external API, the
-upgrade prompts, the referral line in sent mail, single sign-on, the
-app-review demo and the model on the command line. The gateway refuses each
-one's routes (gateway/docs/decisions.md), and `make validate` holds the
-stack to the ten.
+upgrade prompts, the referral line in sent mail, upstream's page asking for
+an organisation to sign in through, the app-review demo and the model on the
+command line. The gateway refuses each one's routes
+(gateway/docs/decisions.md), and `make validate` holds the stack to the ten.
 
 **Why.** Each asks for an account, an app or a service nobody here made, or
 opens a door nothing uses. Each connector needs its provider's OAuth app,

@@ -177,6 +177,23 @@ Not run: on this VM.
 
 ## The firewall
 
+### The firewall at a boot (2026-12-15)
+
+In the sandbox's personal box, under systemd 257 as PID 1, installed from
+nothing by `tests/sandbox.sh fresh` with its 13 steps passing, then kept.
+
+- The firewall step had applied table inet personal, installed
+  `/etc/nftables.conf` and enabled `nftables.service` with its drop-in,
+  leaving the unit itself unstarted.
+- The box stopped and started again, in a new network namespace.
+  `nftables.service` ran at that boot and succeeded, the table was there,
+  and `firewall.sh --check` found the table, the file and the unit as
+  `.env` renders them.
+- With the unit disabled, a boot loaded no table and the check failed,
+  naming the table as not loaded. Enabled again, the next boot loaded it.
+
+Not run: the VM's own boot (docs/gaps.md, item 41).
+
 ### A firewall file's own text held to its table (2026-11-30)
 
 The check is the apps VM's, whose docs/records.md has the copy that failed
@@ -658,6 +675,73 @@ domain, as uid 2000 on read-only roots with no capability.
 Not run: these units under the account's own Podman. Google itself
 (docs/gaps.md, item 45). The gateway's refusal through a running Traefik,
 which its validate reads from the routers alone.
+
+### Inbox Zero's sign-in through Authentik (2026-12-15)
+
+Under Podman, on the image built from the stack's Dockerfile for
+`https://inbox.fixture.test`, with Postgres 19.0: first against a stand-in
+for Authentik's OpenID provider at its `/application/o/inbox-zero/` paths,
+then against Authentik 2026.11.0 on its pinned image, given the gateway's
+`access.yaml` alone. Chromium drove the pages and signed in by password.
+
+- The image built with the helpers' 26 tests passing, six of them the
+  sign-on helper's, and with upstream's own `pg` 8.20.0 loaded by it.
+- The first start wrote Authentik's client. A user added to the database
+  between starts had no subject until the next start gave it one, as
+  `partner.b@fixture.test` for `Partner.B@fixture.test`, and the start after
+  that logged
+  `[sso] Authentik's client unchanged, 1 account(s) given its subject`.
+- With no session, `/` and `/login` answered 307 to
+  `/estate/sign-in.html`, `/?x=1` kept its query, and `/login?error=sso`
+  served upstream's page. With a session cookie, `/` went to `/automation`,
+  as upstream sends it.
+- Against the stand-in, from `/` and from `/login?next=%2Fautomation`, the
+  page asked for client `inbox_zero` with the scopes
+  `openid profile inbox_zero` and PKCE, came back through
+  `/api/auth/sso/callback/authentik` signed in and landed on
+  `/connect-mailbox`. Its "Add Google" went to Google's consent with the
+  redirect URI `https://inbox.fixture.test/api/google/linking/callback`,
+  offline access and the consent prompt. Refused, each with its own error:
+  an existing account's sign-in before the start gave it a subject
+  (`account not linked`, then signed in after a restart), a sign-in without
+  the claim (`missing_user_info`), an address `INBOX_ZERO_ALLOWED_EMAILS`
+  does not list (`signup_not_allowed`) and a wrong client secret
+  (`token_response_not_found`).
+- Authentik's worker applied the blueprint to an empty database, and the
+  client read back as it is declared: confidential, `inbox_zero`, a strict
+  return to `https://inbox.fixture.test/api/auth/sso/callback/authentik`,
+  its three mappings, the self-signed key and the secret from the worker's
+  environment. Through it, a partner whose account Inbox Zero held before
+  signed in to that account, and another to a new one, each going on to
+  Google's consent. An account not vouched for ended `missing_user_info`,
+  one vouched for but not listed ended `signup_not_allowed`, and Authentik
+  itself refused an account outside `personal`.
+- As an upgrade, Authentik converged on the previous blueprint, Inbox
+  Zero's forward auth under the name Inbox Zero, then applied this one by
+  itself 20 seconds after it was written over the file. The old provider
+  went, the forward auth was `Inbox Zero forward auth` on the hidden
+  application `inbox` and still on the embedded outpost, and the client
+  took the name. With the new secret, Inbox Zero's start wrote the client
+  again and the first partner signed in to the same account.
+- It found one fault, since fixed. Better Auth lets one address start three
+  sign-ins in ten seconds and answers the fourth 429 with
+  `X-Retry-After: 10`, which left the page offering Google. The page now
+  waits that long and says so. Run again, it signed in at its second try.
+- `smoke.sh`'s queries read the client's issuer and ID back, and counted 0
+  unlinked accounts, then 1 with the added user, then 0 after a restart.
+- The gateway's validate found the seven OpenID clients returning here,
+  Inbox Zero's among them, each secret derived from this `.env`'s seed.
+- `validate.sh` with eight faults, each in a fresh copy, each failing and
+  named: another application's issuer and scopes asking for `email` in
+  place of `inbox_zero`, both caught here and by the gateway's run, the
+  client ID left out of `.env`, the stack without Authentik's address in
+  `extra_hosts`, the gateway's client returning to another path, its routes
+  without the refusal of the plugin's registry or refusing all of
+  `/api/auth/`, and `tools/sso-secret.py` without the client.
+
+Not run: the gateway's routes, forward authentication and certificate in
+front, and Authentik's second factor and look, which the run left out.
+Google's consent and the linking's return (docs/gaps.md, items 3 and 45).
 
 ### Nametag (2026-12-02)
 

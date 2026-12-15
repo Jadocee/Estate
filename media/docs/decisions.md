@@ -435,6 +435,41 @@ start, after the install has gone past the point of asking.
 each `connection.go` again: a provider whose port moved would be held to the
 old one, and the firewall would drop its tunnel.
 
+### The tunnel leaves from Mullvad's own servers in Sweden (2026-12-15)
+
+`.env.example` sets `SERVER_COUNTRIES=Sweden`, leaves `SERVER_CITIES` empty
+and sets `OWNED_ONLY=on`, which gluetun v3.41.3 keeps for Mullvad alone
+(`settings/serverselection.go`) and reads against each relay's `owned` field
+(`storage/filter.go`). On 2026-12-15 Mullvad's relay list held 38 WireGuard
+relays in Sweden, every one of them owned, with 31 active across Stockholm,
+Malmö and Gothenburg. `validate.sh` fails `OWNED_ONLY=on` with another
+provider, and the `vpn` step counts only owned relays while it is on.
+
+**Why.** Mullvad VPN AB is Swedish, so Swedish law reaches the company
+wherever its servers stand. A server in Sweden adds no second country's law
+over the hardware, while one abroad adds that country's powers to seize it or
+compel its host. Swedish police came to Mullvad with a warrant in April 2023
+and left with nothing, as it keeps no record of use. An owned server is
+Mullvad's own hardware, where a rented one is a hosting company's, whose
+staff hold it. Every relay boots from RAM, so a seized one holds no disk to
+read. Sweden's 31 active owned relays are the largest owned pool, against 14
+in Germany, the next, so gluetun has servers to fail over to, and an empty
+`SERVER_CITIES` gives it all three cities. The Netherlands, the earlier
+choice, rented 5 of its 13. In Australia, where the household is, Mullvad
+owns none of its 23, and the Assistance and Access Act 2018 can compel a host
+there to help. The tunnel carries the download clients, the indexers and
+Dispatcharr's sources, so the round trip to Europe slows downloads and the
+start of a live channel, and touches nothing Jellyfin plays from the library.
+
+**What a naive change would break.** Choosing a nearer country for speed with
+`OWNED_ONLY` on: where Mullvad owns nothing, gluetun finds no server and
+waits without end, which the `vpn` step fails first. Turning `OWNED_ONLY` off
+there puts the tunnel on a host's hardware under that country's law. Naming
+one city: gluetun has 15 relays or fewer to fall back on. Keeping
+`OWNED_ONLY=on` with another provider: gluetun refuses to start. Moving
+gluetun's pin without reading `storage/filter.go` again: a release that
+renamed the field would drop the filter without a word.
+
 ## Networks and the firewall
 
 ### Five networks, four egress classes (2026-10-08)

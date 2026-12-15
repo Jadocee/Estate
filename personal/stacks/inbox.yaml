@@ -82,8 +82,10 @@ services:
       # keeps upstream's referral link out of every reply. No public booking
       # page, which nobody outside could reach, no filing into Drive, no
       # follow-up reminders, whose scheduled call the relay does not make, no
-      # contacts, no external API, no sign-in but Google's and nothing run
-      # from a command line in place of a model (make validate holds each).
+      # contacts, no external API, no page of its own asking for an
+      # organisation to sign in through, which /api/sso/ the gateway refuses
+      # would answer, and nothing run from a command line in place of a model
+      # (make validate holds each).
       NEXT_PUBLIC_BOOKING_LINKS_ENABLED: "false"
       NEXT_PUBLIC_SMART_FILING_ENABLED: "false"
       NEXT_PUBLIC_FOLLOW_UP_REMINDERS_ENABLED: "false"
@@ -94,9 +96,18 @@ services:
       SSO_LOGIN_ENABLED: "false"
       APP_REVIEW_DEMO_ENABLED: "false"
       CLI_LLM_ENABLED: "false"
-      # Sign-in is Google's, the same consent that grants the mailbox, and
-      # only the addresses listed here may make an account. The gateway's
+      # Sign-in is Authentik's, by the gateway's client inbox_zero, which the
+      # image's start writes into the database from these, and /login and /
+      # lead to it (tools/inbox-zero/sso.mjs). Each of you then connects
+      # Gmail by Google's own consent. A failed sign-in still offers
+      # Google's, the same consent that grants the mailbox. Either way only
+      # the addresses listed here may make an account, and the gateway's
       # forward authentication stands in front, bound to personal.
+      ESTATE_SSO_ISSUER: https://auth.${DOMAIN}/application/o/inbox-zero/
+      ESTATE_SSO_CLIENT_ID: ${INBOX_ZERO_SSO_CLIENT_ID:-}
+      ESTATE_SSO_CLIENT_SECRET: ${INBOX_ZERO_SSO_CLIENT_SECRET:-}
+      ESTATE_SSO_REDIRECT_URI: https://inbox.${DOMAIN}/api/auth/sso/callback/authentik
+      ESTATE_SSO_SCOPES: openid profile inbox_zero
       AUTH_ALLOWED_EMAILS: ${INBOX_ZERO_ALLOWED_EMAILS:-}
       GOOGLE_CLIENT_ID: ${INBOX_ZERO_GOOGLE_CLIENT_ID:-}
       GOOGLE_CLIENT_SECRET: ${INBOX_ZERO_GOOGLE_CLIENT_SECRET:-}
@@ -119,16 +130,17 @@ services:
     ports:
       - ${VM_PERSONAL_HOST:?VM_PERSONAL_HOST must be set in .env}:8484:3000
     # Its database and the bridge by their fixed addresses on inbox, which no
-    # name service gives (scripts/lib.sh, PERSONAL_NETWORKS), and Ollama's
-    # name pinned to the Pi, where the firewall's exception for its address
-    # on direct leads.
+    # name service gives (scripts/lib.sh, PERSONAL_NETWORKS), and Authentik's
+    # and Ollama's names pinned to the Pi, where the firewall's exception for
+    # its address on direct leads.
     extra_hosts:
       - "inbox-zero-db:172.29.7.10"
       - "inbox-zero-kv:172.29.7.12"
+      - "auth.${DOMAIN}:${PI_LAN_IP:?PI_LAN_IP must be set in .env}"
       - "ollama.${DOMAIN}:${PI_LAN_IP:?PI_LAN_IP must be set in .env}"
     # Direct: Gmail's API, Google's sign-in and a provider's model are on the
-    # internet, and Ollama's route is on the Pi's 443, from this fixed
-    # address alone.
+    # internet, and Authentik's and Ollama's routes are on the Pi's 443, from
+    # this fixed address alone.
     networks:
       direct:
         ipv4_address: 172.29.1.14

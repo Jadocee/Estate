@@ -300,6 +300,12 @@ key, in the DER the step takes apart, on 3.0.13 and 3.5.10. `validate.sh`
 failed a short key, an IPv6 address, an address with a netmask, port 4000
 for Mullvad and the provider pia, each with its own message.
 
+The relay check then ran against Mullvad's live list the same day, 564
+WireGuard relays. Sweden with `OWNED_ONLY=on` counted 31 of Mullvad's own,
+and Malmö alone 9. Australia with it on failed, saying Mullvad owns none
+there, and with it off counted 18. Sweden with Amsterdam failed, listing
+Gothenburg, Malmö and Stockholm.
+
 Not run: a real account, and a tunnel on the device it registers.
 
 ### table inet media (2026-10-10)

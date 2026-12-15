@@ -133,16 +133,16 @@ Three properties carry the design, each enforced twice:
   internet only, openNutrition among them. Actual, Nametag and openGym's two
   containers have none. The databases, the caches, the household job and Inbox
   Zero's bridge are internal. The exceptions are keyed to fixed addresses no
-  other container can take: the six apps that sign in through Authentik may
-  each open the Pi's 443, openGym from its server, Nametag may reach SMTP
-  submission and DNS, and openNutrition may open openGym's server's port and
-  nothing else beside it. A bridge Podman makes for an undeclared network is
-  dropped both ways, and what the stack's account starts outside them, a
-  container run by hand and the household job's build, leaves as its own
-  sockets, which the VM's output chain holds to the resolvers, the Pi's 443
-  and the internet, no other address at home. Proxmox holds the VM itself to
-  the internet, `DNS_SERVERS` and the Pi's 443 and 3128, and `make smoke`
-  proves it does.
+  other container can take: the seven apps that sign in through Authentik may
+  each open the Pi's 443, openGym from its server and Inbox Zero for its model
+  as well, Nametag may reach SMTP submission and DNS, and openNutrition may
+  open openGym's server's port and nothing else beside it. A bridge Podman
+  makes for an undeclared network is dropped both ways, and what the stack's
+  account starts outside them, a container run by hand and the household job's
+  build, leaves as its own sockets, which the VM's output chain holds to the
+  resolvers, the Pi's 443 and the internet, no other address at home. Proxmox
+  holds the VM itself to the internet, `DNS_SERVERS` and the Pi's 443 and
+  3128, and `make smoke` proves it does.
 - **No container reaches its neighbour on the two outward networks.** Podman
   has no option against it, so table inet personal_netns, inside the network
   namespace of the account the stack runs as, drops each of their bridges'
@@ -153,20 +153,22 @@ Three properties carry the design, each enforced twice:
 Three more carry what the couple meet:
 
 - **Sign-in is Authentik's, and the couple's alone.** Every route's
-  application, and each of the six OpenID clients, admits the gateway's group
-  `personal`, given by hand and never by an invitation, so a household account
-  reaches none of it. Each app's way round Authentik is shut in its stack file
-  and checked daily by `make smoke`: Actual knows OpenID alone from its first
-  start, Ghostfolio makes an account only at a sign-in through Authentik, the
-  gateway refusing its other ways in, Wallos refuses a posted password, no
-  linkding account has a usable one, openGym makes a profile only at a sign-in
-  through Authentik, and Nametag has no password sign-in and makes an account
-  only for an address Authentik vouches for. openNutrition, which has no
-  OpenID sign-in, makes an account only by its admin's invite, and the gateway
-  refuses its AI settings and its phone apps' sign-in. The install makes
-  Wallos's one account for the two of you, keyed to a claim the gateway's
-  client gives both partners alike, and each Ghostfolio account takes
-  `CURRENCY`.
+  application, and each of the seven OpenID clients, admits the gateway's
+  group `personal`, given by hand and never by an invitation, so a household
+  account reaches none of it. Each app's way round Authentik is shut in its
+  stack file and checked daily by `make smoke`: Actual knows OpenID alone from
+  its first start, Ghostfolio makes an account only at a sign-in through
+  Authentik, the gateway refusing its other ways in, Wallos refuses a posted
+  password, no linkding account has a usable one, openGym makes a profile only
+  at a sign-in through Authentik, Nametag has no password sign-in and makes an
+  account only for an address Authentik vouches for, and Inbox Zero does the
+  same, keeping Google's sign-in, behind the same forward authentication and
+  its own list of addresses, for a sign-in through Authentik that fails.
+  openNutrition, which has no OpenID sign-in, makes an account only by its
+  admin's invite, and the gateway refuses its AI settings and its phone apps'
+  sign-in. The install makes Wallos's one account for the two of you, keyed to
+  a claim the gateway's client gives both partners alike, and each Ghostfolio
+  account takes `CURRENCY`.
 - **One ledger, two private budgets.** Each partner keeps a budget of their
   own in Actual. In each, an `IOU <partner>` account holds what the other
   owes, fed by rules that split every shared purchase and settle every bank
@@ -280,7 +282,7 @@ The gateway's routes are in the gateway's
 `config/templates/traefik/dynamic/personal.yaml.tmpl`, each on
 `chain-personal` but openNutrition's for openGym's web app, on
 `chain-internal`, and its Authentik side (the group `personal`, a
-forward-auth application per route and the six OpenID clients) in its
+forward-auth application per route and the seven OpenID clients) in its
 `config/static/authentik/blueprints/access.yaml`. Its `make validate`
 compares the ports those routes use, its monitors' health paths, the
 clients' IDs, secrets and issuers, the redirect and scopes each app names in

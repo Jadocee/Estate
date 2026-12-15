@@ -310,8 +310,9 @@ app leaves open to a first visitor is reached only through it:
   makes at once
 - openGym's passkey sign-in, which its OpenID-only setting keeps for an
   administrator
-- Inbox Zero's sign-up, which Google's sign-in and its list of the couple's
-  addresses alone hold
+- Inbox Zero's sign-up through Google's own sign-in, kept for a sign-in
+  through Authentik that fails, which its list of the couple's addresses alone
+  holds
 
 openNutrition has no OpenID sign-in at all. Behind forward auth each partner
 signs in to an account of their own there, the first made its admin and the
@@ -355,7 +356,7 @@ auth).
 | `wallos` | `subs.${DOMAIN}` | `8282:80` | `/health.php` | none | client `wallos`, returning to `/index.php` |
 | `linkding` | `links.${DOMAIN}` | `9090:9090` | `/health` | none | client `linkding`, returning to `/oidc/callback/` |
 | `opengym` | `gym.${DOMAIN}` | `8383:8080` | `/api/health` | `gym` | client `opengym`, returning to `/api/oidc/callback` |
-| `inbox-zero` | `inbox.${DOMAIN}` | `8484:3000` | `/api/health` | `inbox` | none: Inbox Zero signs in through Google, the consent that grants the mailbox, for the addresses the VM's `.env` lists |
+| `inbox-zero` | `inbox.${DOMAIN}` | `8484:3000` | `/api/health` | `inbox` | client `inbox_zero`, application `inbox-zero`, returning to `/api/auth/sso/callback/authentik` |
 | `nametag` | `circle.${DOMAIN}` | `8585:3000` | `/api/health` | `circle` | client `nametag`, returning to `/api/auth/callback/oidc` |
 | `opennutrition` | `nutrition.${DOMAIN}` | `8686:3000` | `/api/v1/health` | `nutrition` | none: openNutrition's own accounts, behind forward auth |
 
@@ -375,8 +376,8 @@ openNutrition's carry the days of the diary and what the couple eats.
 | Who reaches a published port | Traefik, as `${PI_LAN_IP}` | its firewall admits `${PI_LAN_IP}` alone, SSH from `${ADMIN_SUBNET}` too |
 | WireGuard peers | `forward` drops `wg0` to every private address, `${VM_PERSONAL_HOST}` included | cannot tell a peer from Traefik |
 | The couple | the group `personal` in `access.yaml`, with no users, no parent and no child: membership is given by hand under Directory, Groups | nothing |
-| OpenID clients | `access.yaml` declares six, `actual`, `ghostfolio`, `wallos`, `linkding`, `nametag` and `opengym`: confidential, each ID its application's slug, `authorization_code` alone, one strict redirect URI on its route, the self-signed signing key, bound to `personal` alone, each secret `<APP>_OIDC_CLIENT_SECRET`, which the `sso` step derives from `PERSONAL_SSO_SEED` where this `.env` holds none. Each secret is required | each app's `<APP>_SSO_CLIENT_ID` is fixed to its client's ID, and `<APP>_SSO_CLIENT_SECRET` holds this `.env`'s secret, which the VM's own `make reload` derives from the same seed. Its issuer is `https://auth.${DOMAIN}/application/o/<client ID>/`, trailing slash included |
-| Scopes | upstream's `openid` and `profile`, and `Personal email`, whose `email_verified` is the account's attribute of that name, set by hand once the address is known to be the partner's. Wallos's client also maps `wallos`, whose `wallos_account` is `household` for members of `personal`, and openGym's maps `opengym`, whose `opengym_groups` lists `personal` for its members | Wallos signs in with `OIDC_USER_IDENTIFIER=wallos_account` and `OIDC_SCOPES=openid email profile wallos`, so the couple share one Wallos account. openGym asks for `opengym` too, and makes a profile only for whom `opengym_groups` places in `personal` |
+| OpenID clients | `access.yaml` declares seven, `actual`, `ghostfolio`, `wallos`, `linkding`, `nametag`, `opengym` and `inbox_zero`: confidential, each ID its application's slug, `inbox-zero` for `inbox_zero`, `authorization_code` alone, one strict redirect URI on its route, the self-signed signing key, bound to `personal` alone, each secret `<APP>_OIDC_CLIENT_SECRET`, which the `sso` step derives from `PERSONAL_SSO_SEED` where this `.env` holds none. Each secret is required | each app's `<APP>_SSO_CLIENT_ID` is fixed to its client's ID, and `<APP>_SSO_CLIENT_SECRET` holds this `.env`'s secret, which the VM's own `make reload` derives from the same seed. Its issuer is `https://auth.${DOMAIN}/application/o/<client ID>/`, trailing slash included |
+| Scopes | upstream's `openid` and `profile`, and `Personal email`, whose `email_verified` is the account's attribute of that name, set by hand once the address is known to be the partner's. Wallos's client also maps `wallos`, whose `wallos_account` is `household` for members of `personal`, and openGym's maps `opengym`, whose `opengym_groups` lists `personal` for its members. Inbox Zero's maps `inbox_zero` in place of `Personal email`, whose `inbox_zero_email` is the account's address in lower case, given only where `email_verified` is `true` | Wallos signs in with `OIDC_USER_IDENTIFIER=wallos_account` and `OIDC_SCOPES=openid email profile wallos`, so the couple share one Wallos account. openGym asks for `opengym` too, and makes a profile only for whom `opengym_groups` places in `personal`. Inbox Zero asks for `openid profile inbox_zero`, and refuses a sign-in without `inbox_zero_email` |
 | The code exchange | Authentik at `auth.${DOMAIN}`, on `chain-identity`, which admits `${VM_PERSONAL_HOST}` as a LAN address | each client exchanges its code from the server, at a fixed container address its firewall lets reach the Pi's 443, with `auth.${DOMAIN}` pinned to `${PI_LAN_IP}` |
 | Monitoring | each service at its published port, on the path its healthcheck asks. openGym is asked only while `gym` is in `PERSONAL_PROFILES`, Nametag while `circle` is and openNutrition while `nutrition` is, as all three ship. Inbox Zero is asked while `inbox` is, which ships off | `COMPOSE_PROFILES=gym,circle,nutrition`, which `PERSONAL_PROFILES` copies. The monitors are keyed by its service names |
 | Dashboard | the Actual Budget tile under Servers: Actual runs under no profile, so its status is the VM's. Its link answers `personal` alone, so an administrator outside it is refused there by design. The Personal VM tile under Updates names its pins with a release three days old, from the checkout `make validate` compares | its `check-tags.sh`, which the Updates group runs there with `--json` and `--min-age 3` |

@@ -61,7 +61,8 @@ required=(
   HOMARR_OIDC_CLIENT_SECRET AUTHENTIK_BOOTSTRAP_PASSWORD UPTIME_KUMA_PASSWORD
   ACTUAL_OIDC_CLIENT_SECRET GHOSTFOLIO_OIDC_CLIENT_SECRET WALLOS_OIDC_CLIENT_SECRET
   LINKDING_OIDC_CLIENT_SECRET QUI_OIDC_CLIENT_SECRET NAMETAG_OIDC_CLIENT_SECRET
-  OPENGYM_OIDC_CLIENT_SECRET AURRAL_OIDC_CLIENT_SECRET SECURITY_CONTACT SECURITY_EXPIRES
+  OPENGYM_OIDC_CLIENT_SECRET INBOX_ZERO_OIDC_CLIENT_SECRET AURRAL_OIDC_CLIENT_SECRET
+  SECURITY_CONTACT SECURITY_EXPIRES
 )
 
 # Tested against the FILE, not the environment: an exported value would
@@ -195,7 +196,8 @@ placeholders=(DOMAIN ACME_EMAIL CF_DNS_API_TOKEN CF_DDNS_API_TOKEN WG_HOST WG_AD
               JELLYFIN_OIDC_CLIENT_SECRET HOMARR_OIDC_CLIENT_SECRET AUTHENTIK_BOOTSTRAP_PASSWORD
               ACTUAL_OIDC_CLIENT_SECRET GHOSTFOLIO_OIDC_CLIENT_SECRET WALLOS_OIDC_CLIENT_SECRET
               LINKDING_OIDC_CLIENT_SECRET QUI_OIDC_CLIENT_SECRET NAMETAG_OIDC_CLIENT_SECRET
-              OPENGYM_OIDC_CLIENT_SECRET AURRAL_OIDC_CLIENT_SECRET UPTIME_KUMA_PASSWORD SECURITY_CONTACT)
+              OPENGYM_OIDC_CLIENT_SECRET INBOX_ZERO_OIDC_CLIENT_SECRET AURRAL_OIDC_CLIENT_SECRET
+              UPTIME_KUMA_PASSWORD SECURITY_CONTACT)
 example_value() { grep -m1 -E "^${1}=" .env.example 2>/dev/null | cut -d= -f2-; }
 # The reserved names only as a whole name or a parent of one, so a real zone
 # such as counterexample.net is not taken for a placeholder.
@@ -315,13 +317,13 @@ done
 # Each OpenID client's secret crosses three parsers: the stacks into the worker,
 # the blueprint into Authentik, and a form-encoded token request from the
 # client, and must match its VM's copy byte for byte (Jellyfin's, Homarr's
-# and qui's in the media VM's .env, the other six in the personal VM's), so
+# and qui's in the media VM's .env, the other seven in the personal VM's), so
 # each is kept to characters none of them treats specially. Each VM's seed
 # reaches its .env the same way, by hand, so it is held to the same.
 for var in JELLYFIN_OIDC_CLIENT_SECRET HOMARR_OIDC_CLIENT_SECRET ACTUAL_OIDC_CLIENT_SECRET \
            GHOSTFOLIO_OIDC_CLIENT_SECRET WALLOS_OIDC_CLIENT_SECRET LINKDING_OIDC_CLIENT_SECRET \
            QUI_OIDC_CLIENT_SECRET NAMETAG_OIDC_CLIENT_SECRET OPENGYM_OIDC_CLIENT_SECRET \
-           AURRAL_OIDC_CLIENT_SECRET PERSONAL_SSO_SEED MEDIA_SSO_SEED; do
+           INBOX_ZERO_OIDC_CLIENT_SECRET AURRAL_OIDC_CLIENT_SECRET PERSONAL_SSO_SEED MEDIA_SSO_SEED; do
   value="${!var:-}"
   if [[ -n "${value}" && "${value}" != generate-with* && ! "${value}" =~ ^[A-Za-z0-9._~-]{32,}$ ]]; then
     bad "${var} must be at least 32 of A-Z a-z 0-9 . _ ~ - (openssl rand -hex 32)"
@@ -6855,8 +6857,9 @@ for method, path, want in (
 
 # Inbox Zero's webhooks and scheduled calls are the VM's relay's, made on
 # the stack's own network, and Traefik answers each itself, in any case, as
-# it does the routes of the features switched off there. Its pages, its
-# sign-in's callbacks and its own API reach it.
+# it does the routes of the features switched off there and its SSO plugin's
+# registry of providers. Its pages, its sign-in through Authentik, its
+# sign-in's callbacks, the linking of a mailbox and its own API reach it.
 inbox_host = "inbox.%s" % domain
 for method, path, refused in (
         ("POST", "/api/google/webhook", True), ("POST", "/API/Google/Webhook", True),
@@ -6869,8 +6872,13 @@ for method, path, refused in (
         ("GET", "/api/mcp/integrations", True), ("POST", "/api/stripe/webhook", True),
         ("POST", "/api/lemon-squeezy/webhook", True), ("POST", "/api/apple/webhook", True),
         ("GET", "/api/v1/rules", True), ("GET", "/api/sso/signin", True), ("POST", "/api/mobile-review/sign-in", True),
+        ("POST", "/api/auth/sso/register", True), ("POST", "/API/Auth/SSO/Delete-Provider", True),
+        ("GET", "/api/auth/sso/providers", True), ("GET", "/api/auth/sso/saml2/sp/metadata", True),
         ("GET", "/api/public/booking-links/household", True), ("GET", "/book/household", True), ("GET", "/book", True),
         ("GET", "/", False), ("GET", "/login", False), ("GET", "/api/health", False),
+        ("GET", "/estate/sign-in.html", False), ("POST", "/api/auth/sign-in/sso", False),
+        ("GET", "/api/auth/sso/callback/authentik", False), ("GET", "/connect-mailbox", False),
+        ("GET", "/api/google/linking/auth-url", False),
         ("GET", "/api/auth/callback/google", False), ("GET", "/api/google/linking/callback", False),
         ("GET", "/api/google/calendar/callback", False), ("POST", "/api/watch", False), ("GET", "/api/user/me", False),
         ("GET", "/api/user/meeting-briefs", False), ("GET", "/api/ai/models", False), ("GET", "/bookshelf", False)):

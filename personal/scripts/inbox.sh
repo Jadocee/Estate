@@ -37,7 +37,7 @@ load_env .env
 # Each value Inbox Zero needs from the household, in the order asked:
 # key | secret | what it is
 VALUES=(
-  "INBOX_ZERO_ALLOWED_EMAILS|no|the Google addresses that may make an account, comma-separated: yours and your partner's"
+  "INBOX_ZERO_ALLOWED_EMAILS|no|the addresses that may make an account, comma-separated: each partner's as their Authentik account holds it"
   "INBOX_ZERO_GOOGLE_CLIENT_ID|no|the OAuth client's ID, ending in .apps.googleusercontent.com"
   "INBOX_ZERO_GOOGLE_CLIENT_SECRET|yes|the OAuth client's secret"
   "INBOX_ZERO_PUBSUB_TOPIC|no|the topic, projects/<project>/topics/<topic>"
@@ -183,8 +183,8 @@ echo "Installing: its secrets are generated, its image built for your domain, an
 ./scripts/setup.sh --reload
 echo
 echo "Then on the Pi: add inbox to PERSONAL_PROFILES in the gateway's .env and make reload there, so"
-echo "Uptime Kuma watches it. Each of you then signs in at https://inbox.${DOMAIN} (docs/02-install.md,"
-echo "section 7, step 6)."
+echo "Uptime Kuma watches it. Each of you then signs in through Authentik at https://inbox.${DOMAIN}"
+echo "and connects Gmail there (docs/02-install.md, section 7, step 6)."
 if [[ "${INBOX_ZERO_LLM_PROVIDER:-}" == ollama ]]; then
   echo "Its model is the media VM's: ollama in COMPOSE_PROFILES there and in MEDIA_PROFILES on the Pi,"
   echo "each with make reload, the media VM first (its docs/03-services.md)."
