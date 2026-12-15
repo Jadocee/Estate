@@ -35,13 +35,15 @@
 #   systemd-sysctl, which applies the file at every boot. A setting the
 #   kernel lacks is passed over, and --check notes it.
 # - With --gpu <address>, the card at that PCI address, as lspci prints it,
-#   handed to vfio-pci at every boot from the next, for the media VM to take
-#   whole: its functions' IDs to vfio-pci ahead of each host driver,
-#   vfio's modules loaded, the IOMMU in passthrough mode, and the firmware's
-#   framebuffer left alone when the host boots on the card. Refused, with
-#   nothing changed, while the IOMMU is off or another device shares the
-#   card's IOMMU group. A run without it leaves a card handed over before as
-#   it is (media/docs/01-proxmox.md section 3).
+#   or with --gpu auto the one display controller here, or the one of
+#   several the host does not boot on, handed to vfio-pci at every boot from
+#   the next, for the media VM to take whole: its functions' IDs to vfio-pci
+#   ahead of each host driver, vfio's modules loaded, the IOMMU in
+#   passthrough mode, and the firmware's framebuffer left alone when the
+#   host boots on the card. Refused, with nothing changed, while the IOMMU
+#   is off or another device shares the card's IOMMU group. A run without it
+#   leaves a card handed over before as it is (media/docs/01-proxmox.md
+#   section 3).
 # - With --firewall <address or CIDR>[,...], the host's firewall on, its web
 #   UI, SSH and consoles answering those alone: the local_network alias the
 #   host's own address, so that the LAN is no management network, and the
@@ -67,7 +69,7 @@
 set -euo pipefail
 
 usage() {
-  echo "usage: proxmox-host.sh [--check] [--gpu <address>] [--firewall <address or CIDR>[,...]]" >&2
+  echo "usage: proxmox-host.sh [--check] [--gpu <address> | auto] [--firewall <address or CIDR>[,...]]" >&2
   echo "                       [--quiet-hours <domain> | off] [--sleep poweroff | suspend] [--radios on | off]" >&2
   exit 2
 }
@@ -621,7 +623,29 @@ dev_path() { echo "${SYS}/bus/pci/devices/$1"; }
 hex_of() { local v; v="$(cat "$1" 2>/dev/null)"; echo "${v#0x}"; }
 driver_of() { local l; l="$(readlink "$(dev_path "$1")/driver" 2>/dev/null)" || { echo none; return 0; }; echo "${l##*/}"; }
 
+# The card --gpu auto takes: the one display controller of NVIDIA, Intel or
+# AMD here, or of several, the one the host does not boot on, as an iGPU
+# beside a card it has. Refused while that leaves none or more than one.
+gpu_auto() {
+  local dev all=() spare=()
+  for dev in "${SYS}"/bus/pci/devices/*.0; do
+    [[ "$(hex_of "${dev}/class")" == 03* ]] || continue
+    case "$(hex_of "${dev}/vendor")" in 10de | 8086 | 1002) ;; *) continue ;; esac
+    all+=("${dev##*/}")
+    [[ "$(cat "${dev}/boot_vga" 2>/dev/null)" == 1 ]] || spare+=("${dev##*/}")
+  done
+  (( ${#all[@]} )) ||
+    refuse "--gpu auto found no display controller of NVIDIA, Intel or AMD here: lspci -nn | grep -iE 'vga|3d|display' lists the cards."
+  if (( ${#all[@]} == 1 )); then echo "${all[0]%.0}"; return 0; fi
+  if (( ${#spare[@]} == 1 )); then echo "${spare[0]%.0}"; return 0; fi
+  refuse "--gpu auto found ${#all[@]} cards (${all[*]}) and cannot tell which the media VM takes: give its address, --gpu 01:00 or the like."
+}
+
 slot=""
+if [[ "${gpu}" == auto ]]; then
+  gpu="$(gpu_auto)"
+  echo "--gpu auto: the card at ${gpu}, $(hex_of "$(dev_path "${gpu}.0")/vendor"):$(hex_of "$(dev_path "${gpu}.0")/device")."
+fi
 if [[ -n "${gpu}" ]]; then
   [[ "${gpu,,}" =~ ^(([0-9a-f]{4}):)?([0-9a-f]{2}):([0-9a-f]{2})(\.[0-7])?$ ]] ||
     refuse "'${gpu}' is no PCI address. lspci prints the card's as 01:00.0, and --gpu takes 01:00 for all of its functions."
