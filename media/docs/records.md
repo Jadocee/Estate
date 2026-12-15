@@ -132,14 +132,20 @@ Not run: the whole of this VM's `setup.sh` after a purge.
 
 `tests/media-vm.sh` ran the `storage` and `gpu` steps in a privileged
 container of the pinned `debian:trixie` image, with trixie's own archive, on
-kernel 6.18: 79 passed, 0 failed, 0 skipped.
+kernel 6.18: 88 passed, 0 failed, 0 skipped. Earlier the same day, before
+the library's mounts were `nofail`, 79 passed.
 
 - `storage`, on loop disks. With no disk it changed nothing and said so. A
   blank 20 GiB disk took a GPT table of `backup`, a fifth of it, and
   `media`, the rest, ext4 with nothing reserved for root and an inode per
-  MiB, both mounted by label from `fstab` under one marker. A second run
-  changed nothing, and an unmounted library was mounted again from `fstab`.
-  Refused untouched: a disk under 16 GiB, one with another filesystem, one
+  MiB, both mounted by label from `fstab` with `nofail`, under one marker. A
+  second run changed nothing, and an unmounted library was mounted again
+  from `fstab`.
+- With both unmounted, `backup.sh` and `restore.sh --drill` refused,
+  naming `/srv/backup`, and nothing was written beneath it. Lines without
+  `nofail` failed `--check`, and the next run added it to both, their
+  columns kept.
+- Refused untouched: a disk under 16 GiB, one with another filesystem, one
   with a partition table and no filesystem, a `media` label on neither ext4
   nor XFS, a partition, an `fstab` mounting the label elsewhere and a mount
   over files. A whole-disk XFS labelled `media` was adopted as it was.
@@ -161,7 +167,7 @@ kernel 6.18: 79 passed, 0 failed, 0 skipped.
   step stopped. `nouveau` holding the card and a module that would not load
   were each refused, the second showing what DKMS built. NVIDIA's
   repository was written with the key kept here, and
-  `nvidia-container-toolkit-base` was installed at its pin, 1.20.2-1, held,
+  `nvidia-container-toolkit-base` was installed at its pin, 1.20.3-1, held,
   with `nvidia-cdi-refresh`'s service and path, which the step enabled and
   ran. A second run installed and changed nothing. `--check` failed a
   missing spec and a refresh disabled, and the step refused a refresh that

@@ -114,7 +114,7 @@ backup_on="${BACKUP_DEST}"
 until [[ -d "${backup_on}" ]]; do backup_on="$(dirname "${backup_on}")"; done
 if [[ "$(stat -c %d "${backup_on}")" == "$(stat -c %d "${CONFIG_ROOT}")" ]]; then
   echo "note: BACKUP_DEST shares CONFIG_ROOT's filesystem, so one disk failure takes"
-  echo "      both, and this host keeps no other copy (docs/01-proxmox.md, section 4)."
+  echo "      both, leaving the host's weekly dump at best (docs/01-proxmox.md, section 4)."
 fi
 # Lidarr's /config/plugins (stacks/vpn.yaml): empty, read-only even to its
 # owner, and refused with anything in it, which Lidarr would load. Podman

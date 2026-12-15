@@ -63,17 +63,27 @@
 #   radio rfkill knows blocked at once. Refused, with nothing changed, while
 #   Wi-Fi is up. --radios on leaves them on, and a run without --radios keeps
 #   the choice made before (docs/08-proxmox.md §6).
+# - With --hdd <disk>, a whole disk by its name under /dev/disk/by-id, or
+#   with --hdd auto the one disk here that is blank, built in and no VM's, an
+#   LVM thin pool across it as storage hdd, which holds the apps and personal
+#   VMs' data disks: the volume group, pool and storage that Proxmox's Disks >
+#   LVM-Thin makes by the name hdd, so that one made there is adopted.
+#   Refused, with nothing changed, for a disk that holds anything. A run
+#   without it leaves the pool as it is (docs/08-proxmox.md §10).
 # --check also notes, without failing, the upgrades waiting, a kernel
-# installed that has not booted and a firewall that is off. It checks a card
-# handed over and a firewall that is on, if any, and the node's own address.
+# installed that has not booted, a firewall that is off, no storage hdd and a
+# data disk there that no guest claims.
+# It checks a card handed over and a firewall that is on, if any, the node's
+# own address and how full each LVM thin pool is.
 set -euo pipefail
 
 usage() {
   echo "usage: proxmox-host.sh [--check] [--gpu <address> | auto] [--firewall <address or CIDR>[,...]]" >&2
   echo "                       [--quiet-hours <domain> | off] [--sleep poweroff | suspend] [--radios on | off]" >&2
+  echo "                       [--hdd /dev/disk/by-id/<disk> | auto]" >&2
   exit 2
 }
-mode=apply gpu="" firewall="" quiet="" sleep_mode="" radios=""
+mode=apply gpu="" firewall="" quiet="" sleep_mode="" radios="" hdd=""
 while (( $# )); do
   case "$1" in
     --check) mode=check; shift ;;
@@ -82,6 +92,7 @@ while (( $# )); do
     --quiet-hours) [[ $# -ge 2 && -n "$2" ]] || usage; quiet="$2"; shift 2 ;;
     --sleep) [[ $# -ge 2 && -n "$2" ]] || usage; sleep_mode="$2"; shift 2 ;;
     --radios) [[ $# -ge 2 && -n "$2" ]] || usage; radios="$2"; shift 2 ;;
+    --hdd) [[ $# -ge 2 && -n "$2" ]] || usage; hdd="$2"; shift 2 ;;
     *) usage ;;
   esac
 done
@@ -1203,7 +1214,187 @@ radio_check() {
   return 0
 }
 
+# --- the HDD's thin pool, for the apps and personal VMs -----------------------
+BYID=/dev/disk/by-id
+STORAGE_CFG=/etc/pve/storage.cfg
+VM_CONFS=/etc/pve/qemu-server
+CT_CONFS=/etc/pve/lxc
+# One name for the volume group, its thin pool and the storage, as Proxmox's
+# Disks > LVM-Thin > Create gives them, so that a pool made there is adopted.
+POOL=hdd
+POOL_FULL=90
+
+# A storage's setting in storage.cfg, or its type for "type".
+storage_get() {
+  [[ -r "${STORAGE_CFG}" ]] || return 0
+  awk -v id="$1" -v key="$2" '
+    /^[a-z]+:[ \t]/ { cur = ($2 == id); if (cur && key == "type") print substr($1, 1, length($1) - 1); next }
+    cur && $1 == key { print $2 }' "${STORAGE_CFG}"
+}
+re_quote() { sed 's#[][\\.*^$+?(){}|]#\\&#g' <<<"$1"; }
+
+# The VM whose configuration names the disk at $1, by its device or by any
+# of its names under /dev/disk/by-id.
+disk_vm() {
+  local real="$1" n f
+  for n in "${real}" "${BYID}"/*; do
+    [[ "$(readlink -f "${n}")" == "${real}" ]] || continue
+    f="$(grep -lE "(^|[ =:,])$(re_quote "${n}")(,|$)" "${VM_CONFS}"/*.conf 2>/dev/null || true)"
+    f="${f%%$'\n'*}"
+    [[ -z "${f}" ]] || { f="${f##*/}"; echo "${f%.conf}"; return 0; }
+  done
+  return 1
+}
+
+# Why the disk at $1 cannot take the pool, or nothing when it can. An empty
+# partition table, as Proxmox's Initialize Disk with GPT leaves, counts as
+# blank, as Proxmox's own Disks > LVM-Thin counts it.
+disk_unfit() {
+  local real="$1" held sigs vmid
+  [[ "$(lsblk -ndro TYPE "${real}" 2>/dev/null)" == disk ]] || { echo "is no whole disk"; return 0; }
+  held="$(lsblk -nro NAME "${real}" | sed 1d | paste -sd ',' | sed 's/,/, /g')"
+  [[ -z "${held}" ]] || { echo "holds ${held}"; return 0; }
+  sigs="$(wipefs --noheadings --output TYPE "${real}" 2>/dev/null | { grep -vxE 'PMBR|gpt|dos' || true; } | sort -u |
+    paste -sd ',' | sed 's/,/, /g')"
+  [[ -z "${sigs}" ]] || { echo "holds ${sigs}"; return 0; }
+  if vmid="$(disk_vm "${real}")"; then echo "is VM ${vmid}'s"; fi
+  return 0
+}
+
+# The disk --hdd auto takes: the one here that is blank, built in rather than
+# removable or on USB, and no VM's. Each disk goes by its maker's name, not
+# its WWN, where it has both. Refused while that leaves none or more than one.
+hdd_auto() {
+  local l real name blank=()
+  local -A named=()
+  for l in "${BYID}"/*; do
+    [[ "${l}" != *-part[0-9]* ]] || continue
+    real="$(readlink -f "${l}")"
+    [[ "$(lsblk -ndro TYPE "${real}" 2>/dev/null)" == disk ]] || continue
+    name="${named[${real}]:-}"
+    if [[ -z "${name}" || "${name##*/}" == wwn-* || "${name##*/}" == nvme-eui.* ]]; then named[${real}]="${l}"; fi
+  done
+  for real in "${!named[@]}"; do
+    [[ "$(lsblk -ndro RM "${real}")" == 0 && "$(lsblk -ndro TRAN "${real}")" != usb ]] || continue
+    [[ -n "$(disk_unfit "${real}")" ]] || blank+=("${named[${real}]}")
+  done
+  (( ${#blank[@]} )) ||
+    refuse "--hdd auto found no disk here that is blank and no VM's. ls -l /dev/disk/by-id/ | grep -v part lists the disks," \
+      "and --hdd /dev/disk/by-id/<disk> says what one holds."
+  (( ${#blank[@]} == 1 )) ||
+    refuse "--hdd auto found ${#blank[@]} blank disks ($(printf '%s\n' "${blank[@]}" | sort | paste -sd ',' | sed 's/,/, /g'))" \
+      "and cannot tell which takes the pool: give its name, --hdd /dev/disk/by-id/<disk>. Once the media VM has its library disk," \
+      "by proxmox-vm.sh --data-disk, --hdd auto passes that one over (docs/08-proxmox.md §10)."
+  echo "${blank[0]}"
+}
+
+# The disk the pool goes on, or none where volume group hdd is there to adopt.
+# Refused, with nothing changed, for a disk that holds anything, as the pool
+# takes it whole, and for a storage or volume group hdd that is not the pool.
+hdd_dev=""
+hdd_plan() {
+  local type pv why
+  type="$(storage_get "${POOL}" type)"
+  if [[ -n "${type}" ]] && [[ "${type}" != lvmthin || "$(storage_get "${POOL}" vgname)" != "${POOL}" ||
+                               "$(storage_get "${POOL}" thinpool)" != "${POOL}" ]]; then
+    refuse "Storage ${POOL} in ${STORAGE_CFG} is not the thin pool ${POOL}/${POOL} that --hdd makes: under Datacenter > Storage," \
+      "give it another ID, then run this again."
+  fi
+  if vgs "${POOL}" >/dev/null 2>&1; then
+    [[ "$(lvs --noheadings -o lv_attr "${POOL}/${POOL}" 2>/dev/null | tr -d ' ')" == t* ]] ||
+      refuse "Volume group ${POOL} holds no thin pool ${POOL}, which --hdd makes: lvs ${POOL} lists what it holds."
+    if [[ "${hdd}" != auto ]]; then
+      pv="$(pvs --noheadings -o pv_name,vg_name 2>/dev/null | awk -v vg="${POOL}" '$2 == vg && !n++ {print $1}' || true)"
+      [[ "$(readlink -f "${hdd}")" == "$(readlink -f "${pv}")" ]] || refuse "Volume group ${POOL} is on ${pv} already, not ${hdd}."
+    fi
+    return 0
+  fi
+  if [[ "${hdd}" == auto ]]; then
+    hdd_dev="$(hdd_auto)"
+    echo "--hdd auto: ${hdd_dev}, $(lsblk -ndro SIZE "$(readlink -f "${hdd_dev}")")."
+    return 0
+  fi
+  [[ "${hdd}" == "${BYID}"/* && "${hdd#"${BYID}"/}" =~ ^[A-Za-z0-9._:-]+$ && "${hdd}" != *-part[0-9]* ]] ||
+    refuse "'${hdd}' is not a whole disk under /dev/disk/by-id, whose names stay the same from boot to boot:" \
+      "ls -l /dev/disk/by-id/ | grep -v part lists them."
+  [[ -b "${hdd}" ]] || refuse "${hdd} is no disk here: ls -l /dev/disk/by-id/ | grep -v part lists them."
+  why="$(disk_unfit "$(readlink -f "${hdd}")")"
+  case "${why}" in
+    "") hdd_dev="${hdd}" ;;
+    holds*) refuse "${hdd} ${why}, and the pool takes the disk whole. wipefs -a $(readlink -f "${hdd}") clears it, if nothing on it is wanted." ;;
+    *) refuse "${hdd} ${why}, so the pool cannot take it." ;;
+  esac
+}
+
+# The pool across the whole disk, sized as Proxmox's Disks > LVM-Thin > Create
+# sizes it (PVE/API2/Disks/LVMThin.pm in pve-storage): its metadata a
+# hundredth of the disk, held to 1 GiB at least and LVM's 16 GiB at most, and
+# its data the rest, less 128 MiB and three times the metadata, which leaves
+# the volume group room for the metadata's spare and for lvconvert --repair.
+hdd_make() {
+  local real size data meta
+  real="$(readlink -f "${hdd_dev}")"
+  [[ -z "$(wipefs --noheadings --output TYPE "${real}")" ]] || quietly wipefs -q -a "${real}"
+  quietly pvcreate --metadatasize 250k "${real}"
+  quietly vgcreate "${POOL}" "${real}"
+  size="$(pvs --noheadings --nosuffix --units k -o pv_size "${real}" | tr -d ' ')"
+  data=$(( ${size%.*} - 128 * 1024 ))
+  meta=$(( data / 100 ))
+  (( meta >= 1024 * 1024 )) || meta=$(( 1024 * 1024 ))
+  (( meta <= 16 * 1024 * 1024 )) || meta=$(( 16 * 1024 * 1024 ))
+  data=$(( data - 3 * meta ))
+  (( data > 0 )) || { echo "${hdd_dev} is too small for a thin pool: volume group ${POOL} is on it, empty." >&2; exit 1; }
+  quietly lvcreate --type thin-pool -L "${data}K" --poolmetadatasize "${meta}K" -n "${POOL}" "${POOL}"
+}
+
+# Each LVM thin storage's pool, failing at POOL_FULL% of its data or of its
+# metadata, as a full pool fails every write of every guest disk on it, and
+# noting guest disks that add up to more than it holds.
+pool_check() {
+  local id vg pool size data meta virt
+  while read -r id; do
+    vg="$(storage_get "${id}" vgname)" pool="$(storage_get "${id}" thinpool)"
+    size="" data="" meta=""
+    read -r size data meta < <(lvs --noheadings --nosuffix --units g -o lv_size,data_percent,metadata_percent "${vg}/${pool}" 2>/dev/null) || true
+    if [[ ! "${data}" =~ ^[0-9] || ! "${meta}" =~ ^[0-9] ]]; then
+      bad "storage ${id}'s thin pool, ${vg}/${pool}, is missing or inactive: its disk is gone or failed, and with it every guest disk it holds"
+      continue
+    fi
+    size="$(printf '%.0f' "${size}")"
+    if (( ${data%.*} >= POOL_FULL || ${meta%.*} >= POOL_FULL )); then
+      bad "storage ${id}'s thin pool, ${vg}/${pool}, has ${data}% of its ${size} GiB and ${meta}% of its metadata in use. Full, it fails every write of every guest disk on it (docs/08-proxmox.md §10)"
+    else
+      ok "storage ${id}'s thin pool, ${vg}/${pool}, has ${data}% of its ${size} GiB and ${meta}% of its metadata in use"
+    fi
+    # An lvs that fails counts no guest disk rather than ending the check.
+    virt="$(lvs --noheadings --nosuffix --units g -o lv_size,pool_lv "${vg}" 2>/dev/null | awk -v p="${pool}" '$2 == p {s += $1} END {printf "%.0f", s}' || true)"
+    (( virt <= size )) ||
+      note "the guest disks on ${vg}/${pool} add up to ${virt} GiB of its ${size}, which holds while what they write fits it (docs/08-proxmox.md §10)"
+  done < <(awk '/^lvmthin:[ \t]/ {print $2}' "${STORAGE_CFG}" 2>/dev/null)
+  return 0
+}
+
+hdd_check() {
+  local vol owner
+  if [[ -n "$(storage_get "${POOL}" type)" ]]; then
+    # A volume whose guest is gone is a data disk kept through a lost SSD or
+    # a rebuild, archives and all, which no VM mounts until one is given it.
+    while read -r vol owner; do
+      [[ -f "${VM_CONFS}/${owner}.conf" || -f "${CT_CONFS}/${owner}.conf" ]] ||
+        note "storage ${POOL} holds ${vol}, which no guest claims: the data disk of a VM ${owner} now gone. proxmox-vm.sh --vmid ${owner} --hdd keep attaches it to that VM made again, and pvesm free ${vol} removes it, archives and all (docs/08-proxmox.md §12)"
+    done < <(pvesm list "${POOL}" </dev/null 2>/dev/null | awk 'NR > 1 && $NF ~ /^[0-9]+$/ {print $1, $NF}')
+    return 0
+  fi
+  if [[ -n "${hdd}" ]]; then
+    bad "there is no storage ${POOL}: this script without --check makes it, on ${hdd_dev:-volume group ${POOL}}"
+  else
+    note "there is no storage ${POOL}, so the apps and personal VMs keep their images and archives on the SSD: --hdd auto makes it on the second HDD (docs/08-proxmox.md §10)"
+  fi
+  return 0
+}
+
 [[ -z "${slot}" ]] || gpu_plan
+[[ -z "${hdd}" ]] || hdd_plan
 host_ip="$(node_ip)"
 node_named() { [[ -n "${host_ip}" && "${host_ip}" != 127.* ]]; }
 node_why="this node's name, $(hostname), is ${host_ip:-nowhere} in /etc/hosts, where Proxmox looks its own address up: make it the host's address (docs/08-proxmox.md §5)"
@@ -1292,6 +1483,8 @@ if [[ "${mode}" == check ]]; then
   gpu_check
   power_check
   radio_check
+  pool_check
+  hdd_check
   mapfile -t pending < <(waiting)
   if (( ${#pending[@]} > 0 )); then
     more=""
@@ -1523,6 +1716,17 @@ if [[ "${radios_wanted}" == off ]] && ! in_container; then
     if { echo 1 >"${r}/soft"; } 2>/dev/null; then echo "Blocked ${name} now."; changed=1
     else echo "${name} could not be blocked: --check names it while it stays on." >&2; fi
   done < <(radio_list)
+fi
+if [[ -n "${hdd_dev}" ]]; then
+  hdd_make </dev/null
+  echo "Made the thin pool ${POOL}/${POOL} across ${hdd_dev}, of $(lvs --noheadings --nosuffix --units g -o lv_size "${POOL}/${POOL}" | awk '{printf "%.0f", $1}') GiB."
+  changed=1
+fi
+if [[ -n "${hdd}" && -z "$(storage_get "${POOL}" type)" ]]; then
+  quietly pvesm add lvmthin "${POOL}" --vgname "${POOL}" --thinpool "${POOL}" --content rootdir,images </dev/null
+  echo "Storage ${POOL} holds the apps and personal VMs' data disks: proxmox-vm.sh gives each new one 64 GiB there,"
+  echo "and docs/08-proxmox.md §10 adds one to a VM made before."
+  changed=1
 fi
 (( changed )) || echo "Nothing to change: the host is as this script leaves it."
 

@@ -64,7 +64,8 @@ Each step is a section below, and each ends in a state the next one needs.
    `${ADMIN_SUBNET}` and the Pi alone (§8).
 9. Notifications, which step 6 has already set when given `ALERT_URL` (§9).
 10. The guests, each from its own docs/01-proxmox.md (§10). The media VM's
-    card comes first, by `--gpu` (§6).
+    card comes first, by `--gpu`, and the second HDD's pool before the apps
+    and personal VMs, by `--hdd` (§6).
 11. Verify (§11), then whole-VM backups (§12).
 12. Optionally, the quiet hours, in which the host sleeps while its guests are
     idle (§14).
@@ -178,9 +179,10 @@ still works, but the DMZ's VMs have nowhere to go.
 **The router.** `${PROXMOX_HOST}` must be outside the DHCP pool before the
 installer takes it. The reservation can wait until the host's MAC is known (§5).
 
-**Disks.** Disconnect the disk that holds the media library, or at least never
-select it. It goes to the media VM whole (media/docs/01-proxmox.md §2), and the
-installer erases whatever disk it is pointed at.
+**Disks.** Disconnect both HDDs, or at least never select either. The one that
+holds the media library goes to the media VM whole (media/docs/01-proxmox.md
+§2). The other becomes the pool of the apps and personal VMs' data disks (§10).
+The installer erases whatever disk it is pointed at.
 
 **The ISO.** Download the current Proxmox VE ISO from
 `https://www.proxmox.com/en/downloads`. Its SHA-256 is published beside it.
@@ -441,6 +443,18 @@ compares alone, exiting 1 on any difference. It:
     them on, for a radio the host itself uses, and a run without `--radios`
     keeps the choice made before. A card or adapter passed through to a guest
     is the guest's kernel's to drive, so the guest keeps it.
+12. With `--hdd /dev/disk/by-id/<disk>`, or `--hdd auto`, which takes the one
+    disk that is blank, built in and in no VM's configuration, and refuses to
+    choose among more, makes the second HDD an LVM thin pool across the whole
+    disk, storage `hdd`, for the apps and personal VMs' data disks (§10). The
+    volume group, the pool and the storage are each named `hdd`, and the pool
+    is sized as Proxmox's **Disks > LVM-Thin > Create** sizes it, so a pool
+    made there by that name is adopted, not made again. An empty partition
+    table, as **Initialize Disk with GPT** leaves, counts as blank. It
+    refuses, with nothing changed, a disk that holds a partition, a
+    filesystem or any other signature. Run it once the media VM has its
+    library disk, which `--hdd auto` then passes over. A run without `--hdd`
+    leaves the pool as it is.
 
 It ends by printing the host keys as a `known_hosts` file takes them. Log in
 afresh from another terminal before closing this one, as a reload spares the
@@ -452,7 +466,11 @@ container dressed as a fresh Proxmox VE 9 host (records.md).
 installed but not yet booted. With a card handed over, it fails one whose
 functions are not yet `vfio-pci`'s, or a kernel started without the options
 `--gpu` wrote: reboot the host after `--gpu`, then check. With the radios off,
-it fails one that rfkill does not block.
+it fails one that rfkill does not block. It fails a thin pool, `local-lvm` on
+the SSD or `hdd`, that is missing, or 90% full of data or of metadata, as a
+full pool fails every write of every guest disk on it, and notes one whose
+guests' disks add up to more than it holds. It notes a host without storage
+`hdd`.
 
 Then upgrade, as **Updates > Upgrade** would. `-t` gives the upgrade a
 terminal, for a question about a changed configuration file:
@@ -592,13 +610,13 @@ its next run given the URL puts back what it writes. To send a test again:
 it for this host's 16 GB. The DMZ's VMs are sized by what they run, which
 nothing here decides: add theirs.
 
-| Guest | Cores | Memory, and its ballooning minimum | Disk on `local-lvm` |
-|---|---|---|---|
-| media VM | 4 | 6 GiB, all of it pinned by the passed-through card (its §3), so no minimum | 64 GiB. Its library is a disk of its own (its §2) |
-| apps VM | 2 | 2 GiB, minimum 1 GiB. 3 GiB, minimum 2 GiB, with its `convert` profile. 2 GiB more of each with its `omada` profile | 32 GiB |
-| personal VM | 2 | 3 GiB, minimum 2 GiB | 32 GiB |
-| Renovate VM | 1 | 1.5 GiB, minimum 512 MiB, reckoned rather than measured (renovate/docs/gaps.md, item 2) | 16 GiB, for its weekly scan of the estate's images |
-| **The four LAN VMs** | **9** | **12.5 GiB, minimum 9.5 GiB. 13.5 GiB, minimum 10.5 GiB, with `convert`. 2 GiB more of each with `omada`** | **144 GiB** |
+| Guest | Cores | Memory, and its ballooning minimum | Disk on `local-lvm` | Data disk on `hdd` |
+|---|---|---|---|---|
+| media VM | 4 | 6 GiB, all of it pinned by the passed-through card (its §3), so no minimum | 64 GiB. Its library is a disk of its own (its §2) | none |
+| apps VM | 2 | 2 GiB, minimum 1 GiB. 3 GiB, minimum 2 GiB, with its `convert` profile. 2 GiB more of each with its `omada` profile | 32 GiB | 64 GiB, for its images and archives |
+| personal VM | 2 | 3 GiB, minimum 2 GiB | 32 GiB | 64 GiB, for its images and archives |
+| Renovate VM | 1 | 1.5 GiB, minimum 512 MiB, reckoned rather than measured (renovate/docs/gaps.md, item 2) | 16 GiB, for its weekly scan of the estate's images | none |
+| **The four LAN VMs** | **9** | **12.5 GiB, minimum 9.5 GiB. 13.5 GiB, minimum 10.5 GiB, with `convert`. 2 GiB more of each with `omada`** | **144 GiB** | **128 GiB** |
 
 Proxmox itself needs about 2 GiB, the minimum it states for itself, and `ext4`
 (§3) adds no ZFS cache to that. So Proxmox and the four LAN VMs take 14.5 GiB at
@@ -644,6 +662,30 @@ pool. The Renovate VM writes some 5 GB of its 16 GiB, and 3.5 GiB more while
 its weekly scan runs, which fstrim hands back when the scan ends
 (renovate/docs/01-proxmox.md §2).
 
+**The second HDD's pool.** The SSD keeps what is read and written often: each
+VM's system, the media VM's databases and the apps and personal VMs'
+`CONFIG_ROOT`, whose databases want its latency. The apps and personal VMs'
+images and containers, some 10 GB and 5 GB of them, and their nightly archives
+go on a data disk instead, a thin volume of storage `hdd`, which
+`proxmox-host.sh --hdd` makes across the second HDD (§6). In the VM, its
+setup's `storage` step formats the disk, mounts it at the stack account's home
+and at `BACKUP_DEST`'s parent directory, each with `nofail`, and moves what
+each held there onto it (`../tools/data-disk.sh`). The archives then outlive
+the SSD, the disk they would otherwise share with what they protect. The data
+disks are marked `backup=0`: the images come back with a pull, and the
+archives have their own copy off the host (§12).
+
+`proxmox-vm.sh` gives a new apps or personal VM a data disk of 64 GiB wherever
+the host has storage `hdd`. A VM made before the pool gets one by hand, and
+its storage step then moves the images and archives onto it. The step stops
+the stack account's processes while its home moves, so the stack is down for
+as long as the copy takes:
+
+```bash
+qm set <vmid> --scsi1 hdd:64,backup=0,iothread=1,discard=on   # on the host
+sudo make storage                                             # then in the VM
+```
+
 **The cheapest fix is memory.** 32 GB of DDR4 is the least costly change to the
 whole system: two 16 GB modules, or two more 8 GB ones where the board has free
 slots. It gives the media VM back the 8 GiB its Tdarr and IPTV profiles want,
@@ -681,6 +723,12 @@ name but `root` and `debian`. The options:
   whole, by a name that stays the same from boot to boot. It refuses a
   partition, a disk the host has mounted, holds open or takes up at boot as
   an LVM, ZFS, RAID or swap member, and a disk another VM has.
+- `--hdd <GiB>` sizes the apps or personal VM's data disk on storage `hdd`,
+  64 GiB by default wherever the host has the storage, and `--hdd 0` gives
+  none. It refuses a size where the host has no storage `hdd`, and a new
+  disk where the storage still holds one an earlier VM of the same ID left.
+  `--hdd keep`, with that ID as `--vmid`, attaches the kept disk as it is,
+  the archives on it, to a VM made again without a dump (§12).
 
 It:
 
@@ -708,7 +756,8 @@ It:
    installed, OpenSSH at 10.6 or later, and the address and route on `ens18`.
 7. Turns cloud-init off for good, shuts the VM down, removes the cloud-init
    drive and the snippets, sets **Start at boot**, attaches the media VM's
-   library disk as `scsi1` and its card as `hostpci0`, and starts the VM
+   library disk, or the apps or personal VM's data disk, as `scsi1` and the
+   media VM's card as `hostpci0`, and starts the VM
    again. Should it not start with the card, Debian is made all the same,
    and the script names the host's log that says why and the command that
    starts the VM without it.
@@ -798,8 +847,9 @@ archive can be restored, which takes hours for each. A weekly `vzdump` of each
 VM's system disk makes that a restore instead.
 
 **The storage has to be off the SSD.** `local` is on the disk these would
-protect, and the HDD is passed whole to the media VM, so the host cannot
-write to it. Use a NAS share or a USB disk of the host's own, over SSH:
+protect. One HDD is passed whole to the media VM, and the other's pool holds the
+guests' data disks alone, so neither takes a file the host writes. Use a NAS
+share or a USB disk of the host's own, over SSH:
 
 - **A NAS** share over NFS, exported to `${PROXMOX_HOST}` alone:
 
@@ -850,7 +900,8 @@ of the job, and its recovery is the rebuild of its own page. The Renovate VM
 stays out too: it holds nothing to keep (renovate/docs/01-proxmox.md §3).
 
 A disk marked `backup=0` is left out of the dump: the media VM's library HDD is
-(media/docs/01-proxmox.md §2), and so must be any other passed-through disk.
+(media/docs/01-proxmox.md §2), so are the apps and personal VMs' data disks
+(§10), and so must be any other passed-through disk.
 `qm config <vmid> | grep -E '^(scsi|sata|virtio)'` shows each disk and its
 flags. Run the job's dumps once now, by hand:
 
@@ -859,7 +910,8 @@ vzdump <the IDs, separated by spaces> --storage vmbackup --mode snapshot --compr
 ```
 
 Then check that each VM's dump is there and its size is the system disk's, not
-the library's: the log names `exclude disk 'scsi1'` for the media VM. Snapshot
+the library's or a data disk's: the log names `exclude disk 'scsi1'` for each
+VM that has one. Snapshot
 mode is QEMU's own copy of a running VM, which neither the passed-through card
 nor that disk stops.
 
@@ -874,7 +926,7 @@ qmrestore vmbackup:backup/vzdump-qemu-<vmid>-<stamp>.vma.zst 9<vmid> \
   --storage local-lvm --unique 1
 qm set 9<vmid> --onboot 0 --net0 "$(qm config 9<vmid> | sed -n 's/^net0: //p'),link_down=1"
 qm set 9<vmid> --delete hostpci0     # the media VM's copy alone: its card is in use
-time qm start 9<vmid>                # then its console: a login, or for the media VM's copy emergency mode
+time qm start 9<vmid>                # then its console: a login
 qm stop 9<vmid> && qm destroy 9<vmid> --purge
 ```
 
@@ -884,9 +936,11 @@ the original's **Start at boot**, which `--onboot 0` turns off, so a reboot
 before the destroy cannot start the copy beside the original. A restore writes a
 `backup=0` disk's line back commented out (`restore_update_config_line` in
 qemu-server's `QemuServer.pm`), so the media VM's copy never meets the library
-HDD. The copy waits for the two filesystems its `fstab` mounts and, about 90
-seconds on, stops in emergency mode, which proves its system disk as a login
-would. Its firewall file comes back with the copy and goes with `qm destroy`.
+HDD, nor an apps or personal VM's copy its data disk. Each VM's `fstab` mounts
+its disk's two filesystems with `nofail`, so the copy comes to a login without
+them, and what needs them stays down (media/docs/decisions.md, and the estate's
+[docs/decisions.md](../../docs/decisions.md)). Its firewall file comes back with
+the copy and goes with `qm destroy`.
 
 Write down how long the restore and the boot took, with the date, in the
 VM's `docs/records.md`: that is the number a lost SSD will cost.
@@ -914,7 +968,17 @@ VM's `docs/records.md`: that is the number a lost SSD will cost.
    /dev/disk/by-id/<disk>,backup=0,iothread=1` (media/docs/01-proxmox.md
    §2a, step 2), then start it. Its `fstab` already mounts both of the
    disk's filesystems by label.
-6. Start the others. On each VM, restore its newest nightly archive over the
+6. The apps and personal VMs' data disks are on the second HDD's pool, which
+   the lost SSD leaves as it was. `proxmox-host.sh --hdd auto` (§6) adds
+   storage `hdd` again, adopting the pool, and `pvesm list hdd` names each
+   VM's volume. Each `scsi1` line came back commented out, so attach the
+   volume again before starting the VM:
+   `qm set <vmid> --scsi1 hdd:vm-<vmid>-disk-0,backup=0,iothread=1,discard=on`.
+   A VM with no dump is made again under its old ID by
+   `proxmox-vm.sh --vmid <vmid> --hdd keep`, which attaches its kept volume
+   the same way. `proxmox-host.sh --check` notes each volume no guest
+   claims.
+7. Start the others. On each VM, restore its newest nightly archive over the
    dump, for the nights since it was taken, then run `sudo make smoke`. Each
    VM's docs/01-proxmox.md says where its archive is and how to restore it (§4
    in media/ and apps/, §3 and §4 in personal/).

@@ -189,12 +189,12 @@ before either.
 
 ### The copy off the VM
 
-`BACKUP_DEST` is on the disk it backs up, so the archives undo a mistake made
-in an app but not a lost disk. Set both of these, and the `schedule` step
-installs `personal-backup-push.timer`, which encrypts each night's newest
-archive whole and copies it off at about 03:50, after the backup and once
-the apps VM's own push and the media VM's backup have started (Timers,
-below):
+`BACKUP_DEST` is on the data disk, on the host's second HDD, so the archives
+undo a mistake made in an app and outlive the SSD, but not a lost host. Set
+both of these, and the `schedule` step installs `personal-backup-push.timer`,
+which encrypts each night's newest archive whole and copies it off at about
+03:50, after the backup and once the apps VM's own push and the media VM's
+backup have started (Timers, below):
 
 ```bash
 # .env
@@ -323,7 +323,7 @@ the household mirror's when their settings are off, so none keeps firing on
 a setting that is gone. `make smoke` fails a timer `.env` asks for that is
 not waiting, and one it does not ask for that is. The backup's time keeps
 clear of the apps VM's backup at about 02:40 and the media VM's at about
-03:15 (each with its own twenty minutes), all on the same host's one disk.
+03:15 (each with its own twenty minutes), all reading the same host's SSD.
 The push's starts after the apps VM's own push (03:30 to 03:50), which
 shares the house's uplink, and after the media VM's backup (03:15 to 03:35)
 has begun reading that disk. It waits for this VM's backup in any case. A

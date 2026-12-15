@@ -302,6 +302,59 @@ installer.
 - Hand a VM over without the agent's check. A first boot that half failed
   would leave one with no operator, no agent or OpenSSH below its floor.
 
+### The rootless VMs' bulk on a data disk from the HDD (2026-12-15)
+
+- `gateway/scripts/proxmox-host.sh --hdd` makes the Proxmox host's second HDD an
+  LVM thin pool, `hdd/hdd`, sized as Proxmox's own Disks > LVM-Thin sizes one,
+  and adds it as storage `hdd`. It adopts a pool made there by hand. `--check`
+  fails any thin pool missing, inactive or 90% full, and notes one its guests'
+  disks overcommit (the gateway's docs/08-proxmox.md §6).
+- `gateway/scripts/proxmox-vm.sh` gives the apps and personal VMs a data disk of
+  64 GiB from it, as `scsi1`, wherever the host has the storage. The media VM
+  keeps its library HDD whole.
+- In each of the two, `tools/data-disk.sh`, the setup's `storage` step, gives a
+  blank disk two ext4 partitions, `backup`, a fifth of the disk up to 200 GiB,
+  and `podman`, the rest. It mounts each by label with `nofail`, at
+  `BACKUP_DEST`'s parent and at the stack account's home, where Podman keeps its
+  images and containers, and makes the account's `user@PUID.service` require the
+  home's mount.
+- `CONFIG_ROOT` stays on the OS disk, on the SSD.
+- The data disks are `backup=0`, left out of the host's weekly dumps.
+
+**Why.** The SSD's thin pool, about 137 GiB, holds every guest's system, and
+their disks already pass it on thin provisioning alone (the gateway's
+docs/08-proxmox.md §10), while the second HDD held nothing of the estate's. The
+apps and personal VMs' images, some 10 GB and 5 GB, and fourteen nights of
+archives each, grew on the SSD. An image is read as its container starts and an
+archive written once a night, so neither wants the SSD's latency, which
+`CONFIG_ROOT`'s databases do. The archives on the HDD also outlive the SSD that
+holds what they protect, which beside `CONFIG_ROOT` they did not. A thin pool
+gives each VM a block device of its own, with nothing shared between guests to
+guard, and takes from the HDD only what each writes. The account's manager
+requires the home's mount, so a disk missing at boot keeps the stack down, where
+Podman would otherwise start afresh on the OS disk and pull every image onto the
+SSD. `nofail` keeps the VM booting to SSH either way. The images come back with
+a pull, and the archives are a backup with a copy of their own off the host, so
+a dump of either would double the dump for nothing.
+
+**Weighed and set aside:**
+
+- The HDD passed through whole, as the media VM's library is: it would be one
+  VM's, where two need it.
+- A directory storage holding qcow2 files: a filesystem of the host's beneath
+  each guest's, for nothing the thin pool lacks.
+- ZFS: its cache wants memory the 16 GB host has given its guests.
+- `CONFIG_ROOT` on the data disk as well: the databases would wait on the HDD.
+
+**Do not:**
+
+- Mount the data disk without `nofail`. A missing HDD would hold the VM at an
+  emergency shell, reached through the console alone.
+- Drop the drop-in that makes `user@PUID.service` require the home's mount. With
+  the disk missing, the stack would start on an empty home on the SSD.
+- Take `backup=0` off a data disk. Every dump would carry the images and the
+  archives again.
+
 ### A VM's shared values come from the Pi, through a pipe (2026-12-11)
 
 Each value a VM's `.env` shares with the gateway's reaches it from the Pi:
@@ -952,13 +1005,16 @@ through the host's own `alert.sh`. Its thresholds are in `.env`:
 - memory available under 10 %
 - a container past 75 % of its PID limit (2026-11-16)
 - a Pi's SoC at 80 °C, or throttled by its firmware
+- a filesystem `/etc/fstab` mounts at boot, not mounted (2026-12-15)
 
 **Why.** Status was up or down, so a disk filling or memory running out first
-showed as an outage. Every host already alerts on a failed unit, so the check
-is a unit that fails. `alert.sh` holds the first failure, reports the second
-with the breach named, and reminds hourly. On the Pi each success also
-reaches Uptime Kuma, so a stopped timer pages there. On the other hosts,
-`make smoke` fails while the timer is not running.
+showed as an outage. A host whose disk is mounted with `nofail`, as the media
+VM's library is, boots without it and says nothing (media/docs/decisions.md).
+Every host already alerts on a failed unit, so the check is a unit that fails.
+`alert.sh` holds the first failure, reports the second with the breach named,
+and reminds hourly. On the Pi each success also reaches Uptime Kuma, so a
+stopped timer pages there. On the other hosts, `make smoke` fails while the
+timer is not running.
 
 A push to Uptime Kuma from each VM was weighed and left. It needs an
 unauthenticated route and a token on each VM, for what the VM's own alert

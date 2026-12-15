@@ -5,8 +5,8 @@
 #   the rest of the tree as files.
 #
 # Never the library. It is re-obtainable, and too large to copy nightly beside
-# the rest. Nothing else copies it either, as this host keeps no Proxmox
-# backups (docs/01-proxmox.md section 4).
+# the rest. Nothing else copies it either: the host's weekly dump leaves its
+# disk out (docs/01-proxmox.md section 4).
 #
 # A live database file is not copied with the rest. Read in one pass while the
 # application writes, it collects pages from different transactions and can
@@ -20,6 +20,7 @@ source "${ROOT}/scripts/lib.sh"
 
 require_root
 load_env "${ROOT}/.env"
+require_backup_dest
 # The timer runs this without validate.sh, and to the prune at the end 0 or
 # an empty value would mean keeping no archive, tonight's included.
 [[ "${BACKUP_KEEP:-}" =~ ^[1-9][0-9]*$ ]] ||

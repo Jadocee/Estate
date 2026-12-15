@@ -112,6 +112,12 @@ of a service with a PID limit had the test's own override of it
 - Not run: a sign-in through Authentik, the egress checks with the
   internet or the VM (docs/gaps.md, item 41).
 
+### The data disk (2026-12-15)
+
+The `storage` step, `../tools/data-disk.sh`, is the apps VM's as well, and
+its test, this VM's disk among its cases, is recorded in
+apps/docs/records.md, The data disk, by script.
+
 ### A clean install (2026-12-01)
 
 `make purge` and `make reinstall` ran in a Debian 13.8 test host under

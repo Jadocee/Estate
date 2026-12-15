@@ -56,8 +56,8 @@ was made under is set, so a change of password signs every member out, and a
 notification that fails is tried again over two hours, then kept 15 days
 among its failed notifications for a retry.
 
-An image a pin moved away from stays on the disk, and ConvertX's alone is
-5.6 GB. Once `make smoke` passes, with the stack up,
+An image a pin moved away from stays on the data disk, and ConvertX's alone
+is 5.6 GB. Once `make smoke` passes, with the stack up,
 `../tools/stack.sh . podman image prune -a` removes every image no
 container uses, the replaced ones among them. An image still pinned that it
 removes, an optional service's switched off or the smoke test's probe, comes

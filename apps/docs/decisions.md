@@ -1161,23 +1161,26 @@ as this one is, has (the personal VM's docs/records.md).
 firewall is slow, and SSH could go with the firewall. A reinstall that
 backed up again after a failed one would archive what that one left.
 
-### Backups on the VM's one disk, and an off-box copy optional (2026-11-07)
+### Backups on the VM's data disk, and an off-box copy optional (2026-11-07)
 
-`BACKUP_DEST` sits beside `CONFIG_ROOT`, and `BACKUP_AGE_RECIPIENT` and
+`BACKUP_DEST` sits on the data disk from the host's second HDD, or beside
+`CONFIG_ROOT` on a VM made without one, and `BACKUP_AGE_RECIPIENT` and
 `BACKUP_OFFBOX_REMOTE` are both optional on this VM. The host also keeps a
-weekly dump of the whole VM, off the SSD (the gateway's docs/08-proxmox.md,
-section 12).
+weekly dump of the VM's OS disk, off the SSD (the gateway's
+docs/08-proxmox.md, section 12).
 
-**Why.** This VM has no second disk, and the host's other HDD is not the
-estate's, so the nightly archives undo a mistake made in an app, and only
-the off-box copy outlives the disk. What is at stake here is small: pastes,
-the list of watched pages and ConvertX's account with a day's files. So both
-are the operator's to set, and an empty remote is a note in `validate.sh`,
-`host-prep.sh` and `schedule.sh`, never a failure. `backup-push.sh` refuses
-to send anything off the VM without a recipient, so `validate.sh` fails a
-remote set without one. The dump goes to storage off the SSD, never `local`,
-which is on it, and makes a lost SSD a restore rather than a rebuild, the
-newest archive then bringing back the nights since.
+**Why.** On the data disk the nightly archives undo a mistake made in an app
+and outlive the SSD (the estate's docs/decisions.md, The rootless VMs' bulk
+on a data disk from the HDD). Only the off-box copy outlives the host. What
+is at stake here is small: pastes, the list of watched pages and ConvertX's
+account with a day's files. So both are the operator's to set, and an empty
+remote is a note in `validate.sh` and `schedule.sh`, and in `host-prep.sh`
+where the archives share `CONFIG_ROOT`'s disk, never a failure.
+`backup-push.sh` refuses to send anything off the VM without a recipient, so
+`validate.sh` fails a remote set without one. The dump goes to storage off
+the SSD, never `local`, which is on it, and makes a lost SSD a restore rather
+than a rebuild, the newest archive on the data disk then bringing back the
+nights since.
 
 **What a naive change would break.** Making either required fails installs
 that chose to keep nothing off the VM. A remote without a recipient installs

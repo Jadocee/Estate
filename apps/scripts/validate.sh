@@ -288,8 +288,8 @@ if remote:
     elif recipient and os.environ["HAVE_RCLONE"] != "yes":
         note("BACKUP_OFFBOX_REMOTE is set, and rclone is not installed here: backup-push.sh cannot push: sudo apt install rclone")
 else:
-    note("BACKUP_OFFBOX_REMOTE is empty: every archive is on the VM's one disk, where it undoes a mistake made in an"
-         " app and not the loss of that disk (docs/01-proxmox.md, section 4)")
+    note("BACKUP_OFFBOX_REMOTE is empty: every archive stays on this host, where it undoes a mistake made in an"
+         " app and not the loss of the host (docs/01-proxmox.md, section 4)")
 
 # alert.sh hands it to curl inside a double-quoted line of curl's own
 # configuration, where a quote or a backslash would end or escape it. Never

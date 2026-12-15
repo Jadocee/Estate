@@ -4,9 +4,11 @@
 # and, where there is a sensor, the SoC's temperature, with a Raspberry Pi's
 # throttling (docs/decisions.md). Up or down said nothing of a
 # disk at 97% until Postgres failed on it, and a container held at its PID
-# limit stays up while it can start nothing. Then every file dpkg installed
-# under /usr, read against the checksum dpkg keeps for it once a week, a few
-# packages at each run (2026-12-12).
+# limit stays up while it can start nothing. Each filesystem /etc/fstab
+# mounts at boot, mounted: one marked nofail, as the media VM's library is,
+# lets the host boot without its disk and says nothing. Then every file dpkg
+# installed under /usr, read against the checksum dpkg keeps for it once a
+# week, a few packages at each run (2026-12-12).
 #
 #   tools/host-health.sh <dir>            what <host>-health.timer runs
 #   tools/host-health.sh <dir> --check    the same, and the timer itself. Each
@@ -95,6 +97,11 @@ while read -r source _ _ _ used mount; do
   used="${used%\%}"
   (( used > limit )) && bad "${mount} has used ${used}% of its inodes, past ${limit}%: no file can be made once they are gone"
 done < <(df -Pi --local "${fs_types[@]}" 2>/dev/null | tail -n +2)
+while read -r mount options; do
+  [[ "${mount}" == /* && ",${options}," != *,noauto,* ]] || continue
+  mountpoint -q "${mount}" ||
+    bad "${mount} is not mounted, though /etc/fstab mounts it at boot: its disk is missing or failed, and what is written there lands on the disk beneath"
+done < <(findmnt -s -n -l -o TARGET,OPTIONS 2>/dev/null)
 
 total="$(awk '/^MemTotal:/ {print $2}' /proc/meminfo)"
 avail="$(awk '/^MemAvailable:/ {print $2}' /proc/meminfo)"

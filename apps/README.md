@@ -124,7 +124,7 @@ Three more carry what the household meets:
   accounts, changedetection.io's watches and the controller's own backups
   are archived nightly, the archive is drilled weekly, and with
   `BACKUP_OFFBOX_REMOTE` set each night's is encrypted and copied off the
-  VM's one disk.
+  host.
 
 docs/04-security.md tabulates every layer, what it stops and how to prove it.
 

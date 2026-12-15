@@ -1031,9 +1031,9 @@ again: a newly enabled SABnzbd starts on 8080.
 ### One HDD for this VM, with the archives on a partition of their own (2026-11-07)
 
 `DATA_ROOT` and `BACKUP_DEST` are two filesystems on the HDD passed whole to
-the VM. The host's other HDD is not the estate's, and nothing here touches
-it. The host's weekly dump holds the OS disk alone, the HDD marked
-`backup=0` (the gateway's docs/08-proxmox.md, section 12).
+the VM. The host's other HDD is the apps and personal VMs' thin pool, and
+nothing here touches it. The host's weekly dump holds the OS disk alone, the
+HDD marked `backup=0` (the gateway's docs/08-proxmox.md, section 12).
 
 **Why.** The archives must not sit on the disk they protect, so they are on
 the HDD, while `CONFIG_ROOT` is on the SSD: either disk's loss is recovered
@@ -1087,6 +1087,27 @@ from sfdisk's re-read (docs/records.md).
 erases a library. Mounting over files hides them, and the stack seems to
 have lost them. `/dev/sdb` in `fstab` mounts the wrong disk after a boot
 that names the disks in another order.
+
+### The library disk's mounts are `nofail` (2026-12-15)
+
+`storage.sh` writes both of the library disk's lines in `/etc/fstab` with
+`nofail`, and adds it to a line an earlier run wrote without it. Quadlet
+gives each container a `RequiresMountsFor=` on every host path it binds, so
+none that binds `DATA_ROOT` starts before the library is mounted.
+`backup.sh` and `restore.sh` refuse a `BACKUP_DEST` whose filesystem
+`fstab` mounts and is not mounted. `host-health.sh` fails any filesystem
+`fstab` mounts at boot that is not mounted, which alerts.
+
+**Why.** Without `nofail`, a disk missing or failed at boot holds up
+`local-fs.target`, and about 90 seconds on the VM stops in emergency mode:
+no SSH, no smoke test and no alert, with only the Proxmox console to reach
+it. With it, the VM boots, and what needs the disk waits for it rather than
+writing into the empty directory beneath the mount, on the 64 GiB OS disk.
+
+**What a naive change would break.** `nofail` without the refusals lets a
+night's archive land on the OS disk, and without the health check a VM that
+booted without its library says nothing. Removing it brings emergency mode
+back.
 
 ### One `/data` tree (2026-10-08)
 

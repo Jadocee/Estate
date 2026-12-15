@@ -1813,30 +1813,32 @@ takes the same.
 **What a naive change would break.** Renumbering at restore gives a file to
 the wrong account wherever an image runs as its own.
 
-### Backups on the VM's own disk, an age recipient required, the copy off the VM the operator's to switch on (2026-10-09)
+### Backups on the VM's data disk, an age recipient required, the copy off the VM the operator's to switch on (2026-10-09)
 
-Archives go to `BACKUP_DEST`, beside `CONFIG_ROOT`. `BACKUP_AGE_RECIPIENT`
-is required: `validate.sh` fails it empty or with a bad checksum, and
-`backup.sh` fails a night it cannot encrypt `.env`, after writing the
-archive with the variable names alone. `BACKUP_OFFBOX_REMOTE` empty is a
-decision, not a default: `validate.sh` notes it on every run, `host-prep.sh`
-notes that the archives share `CONFIG_ROOT`'s disk, and `smoke.sh` notes it
-daily without failing. The host's weekly dump takes this VM only to the
+Archives go to `BACKUP_DEST`, on the data disk from the host's second HDD, or
+beside `CONFIG_ROOT` on a VM made without one. `BACKUP_AGE_RECIPIENT` is
+required: `validate.sh` fails it empty or with a bad checksum, and
+`backup.sh` fails a night it cannot encrypt `.env`, after writing the archive
+with the variable names alone. `BACKUP_OFFBOX_REMOTE` empty is a decision,
+not a default: `validate.sh` notes it on every run, `host-prep.sh` notes it
+where the archives share `CONFIG_ROOT`'s disk and `smoke.sh` notes it daily
+without failing. The host's weekly dump takes this VM's OS disk only to the
 host's own USB disk, never a NAS share or `local` (the gateway's
 docs/08-proxmox.md, section 12).
 
-**Why.** The VM has no second disk. Archives on its own disk undo a mistake
-made in an app and give the drill something to prove, and they die with that
-disk, which the copy off the VM survives. Each archive holds the household's
-finances, and `.env` holds the sign-on seed and secrets and the keys that
-open Ghostfolio's and Inbox Zero's data. A dump is the VM's disk
-unencrypted, the finances and `.env` in the clear, so it stays where the
-VM's disk already is, within the host's reach alone, and with a NAS the
-rebuild is the recovery (docs/01-proxmox.md, sections 3 and 4).
+**Why.** Archives on the data disk undo a mistake made in an app, give the
+drill something to prove and outlive the SSD that holds what they copy (the
+estate's docs/decisions.md, The rootless VMs' bulk on a data disk from the
+HDD). They die with the host, which the copy off the VM survives. Each
+archive holds the household's finances, and `.env` holds the sign-on seed and
+secrets and the keys that open Ghostfolio's and Inbox Zero's data. A dump is
+the VM's disk unencrypted, the finances and `.env` in the clear, so it stays
+where the VM's disk already is, within the host's reach alone, and with a NAS
+the rebuild is the recovery (docs/01-proxmox.md, sections 3 and 4).
 
 **What a naive change would break.** An optional recipient leaves the
 finances and the sign-in secrets in the clear in every archive. A silent
-empty remote reads as a backup policy that survives the disk. A dump on a
+empty remote reads as a backup policy that survives the host. A dump on a
 NAS share puts the finances unencrypted on another machine, which every
 archive was encrypted to avoid.
 

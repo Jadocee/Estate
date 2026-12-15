@@ -121,7 +121,7 @@ This host has three disks:
 |---|---|---|
 | the 250 GB SSD | Proxmox VE, and every VM's OS disk (`local-lvm`) | the gateway's docs/08-proxmox.md |
 | one HDD | this VM's library, `DATA_ROOT`, and on a partition of its own the nightly archives, `BACKUP_DEST` | option a, below |
-| the other HDD | nothing of this stack's: it is yours, and nothing here touches it | |
+| the other HDD | nothing of this stack's: the thin pool `hdd`, which holds the apps and personal VMs' data disks | the gateway's docs/08-proxmox.md, section 10 |
 
 The archives sit on the HDD rather than beside `CONFIG_ROOT` on the SSD, so
 that either disk's loss is recovered from the other:
@@ -175,8 +175,8 @@ leaves tens of GiB of a multi-terabyte disk to the library. Each is mounted
 by its label from `/etc/fstab`:
 
 ```
-LABEL=media   /srv/media/data ext4 defaults,noatime 0 2
-LABEL=backup  /srv/backup ext4 defaults,noatime 0 2
+LABEL=media   /srv/media/data ext4 defaults,noatime,nofail 0 2
+LABEL=backup  /srv/backup ext4 defaults,noatime,nofail 0 2
 ```
 
 `DATA_ROOT=/srv/media/data` and `BACKUP_DEST=/srv/backup/media`, the
@@ -184,6 +184,13 @@ defaults, are then both on the HDD, and the `host` step makes the trees on
 them. The step never mounts over files on the VM's own disk, which the mount
 would hide. With no disk attached and `MEDIA_DISK` empty, it says that both
 stay on the VM's own disk.
+
+`nofail` lets the VM boot without the disk, should it fail or come loose,
+and stay reachable over SSH. Every container that binds `DATA_ROOT` then
+waits for its mount, and the backup and the drill refuse to run. The health
+timer reports the missing mount within five minutes (docs/decisions.md).
+Once the disk is back, `make storage` mounts it, and `make up` starts what
+waited.
 
 They are two filesystems on purpose. The \*arrs mount `DATA_ROOT` whole, and
 an archive holds every app's keys, so the archives stay outside it. 200 GiB
