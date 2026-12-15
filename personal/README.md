@@ -55,7 +55,7 @@ third account Actual's owner, so that neither of you is.
 | linkding | core | direct: the internet, and Authentik on the Pi for sign-in | `links.${DOMAIN}`, chain-personal |
 | openGym, a workout and body-weight tracker | `gym` | none | `gym.${DOMAIN}`, chain-personal |
 | openGym's server | `gym` | none: Authentik on the Pi, for sign-in | none |
-| Inbox Zero, an assistant for each partner's Gmail | `inbox` | direct: Gmail, Google's sign-in and the model's provider | `inbox.${DOMAIN}`, chain-personal |
+| Inbox Zero, an assistant for each partner's Gmail | `inbox` | direct: Gmail, Google's sign-in and a provider's model, or Ollama on the media VM through the Pi | `inbox.${DOMAIN}`, chain-personal |
 | Inbox Zero's Postgres, Valkey and the bridge to it | `inbox` | none | none |
 | Inbox Zero's relay of Gmail's notifications | `inbox` | direct: Google's Pub/Sub, pulled, so nothing reaches the VM | none |
 | Nametag, the people in your lives and the dates worth remembering | `circle` | its mail alone, SMTP submission on 465 and 587 and the DNS to find the server, and Authentik on the Pi for sign-in | `circle.${DOMAIN}`, chain-personal |

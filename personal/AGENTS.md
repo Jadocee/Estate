@@ -50,20 +50,22 @@ Pi (PI_LAN_IP) ──► VM_PERSONAL_HOST:<port> ──► table inet personal, 
  personal_direct, icc off                               personal_ingress, icc off
  linkding 172.29.1.11  wallos 172.29.1.12               actual 172.29.2.10
  ghostfolio 172.29.1.13  up-fetch, run only             nametag 172.29.2.16
-                                                        opengym-api 172.29.2.17
+ inbox-zero 172.29.1.14                                 opengym-api 172.29.2.17
                  │                                      opengym
                  │                                                          │
                  ▼ the internet, DNS_SERVERS,                               ▼ .10, .16, .17: the Pi's 443
    .11 to .13: the Pi's 443, for Authentik            .16: public tcp 465 and 587,
-   (no other address at home)                         and DNS_SERVERS, ✗ nothing else
+   .14: the Pi's 443, for Ollama                      and DNS_SERVERS, ✗ nothing else
+   (no other address at home)
 
  personal_folio (internal): ghostfolio, ghostfolio-db, ghostfolio-cache.
  personal_apps (internal): actual, and the household job while it runs.
  personal_gym (internal): opengym, and opengym-api at 172.29.6.10.
  personal_inbox (internal): inbox-zero, inbox-zero-db, inbox-zero-cache,
    inbox-zero-kv, inbox-zero-relay. inbox-zero and its relay are on
-   personal_direct too, from dynamic addresses: Gmail, Google's sign-in,
-   the model and Pub/Sub, pulled.
+   personal_direct too, inbox-zero at 172.29.1.14 and the relay from a
+   dynamic address: Gmail, Google's sign-in, a provider's model and
+   Pub/Sub, pulled.
  personal_circle (internal): nametag, and nametag-db at 172.29.8.10.
  personal_nutrition (internal): opennutrition, the seed while it runs, and
    opennutrition-db at 172.29.9.10. opennutrition is on personal_direct
@@ -76,7 +78,7 @@ Pi (PI_LAN_IP) ──► VM_PERSONAL_HOST:<port> ──► table inet personal, 
 
 | Network | Bridge | Subnet, dynamic range | Internal | ICC | Egress the firewall allows |
 |---|---|---|---|---|---|
-| `personal_direct` | `pers-direct` | 172.29.1.0/24, .128/25 | no | off | the internet, up-fetch's Up API among it, from a dynamic address while it runs, and DNS to `DNS_SERVERS`. The Pi's 443 from linkding's, Wallos's and Ghostfolio's fixed addresses alone, and no other address at home |
+| `personal_direct` | `pers-direct` | 172.29.1.0/24, .128/25 | no | off | the internet, up-fetch's Up API among it, from a dynamic address while it runs, and DNS to `DNS_SERVERS`. The Pi's 443 from the fixed addresses of linkding, Wallos and Ghostfolio, for Authentik, and of Inbox Zero, for Ollama, alone, and no other address at home |
 | `personal_ingress` | `pers-ingress` | 172.29.2.0/24, .128/25 | no | off | none, but the Pi's 443 from the fixed addresses of Actual, Nametag and openGym's server, and public tcp 465 and 587 and DNS to `DNS_SERVERS` from Nametag's: it exists so a container can publish a port, openGym's nginx's among them |
 | `personal_apps` | `pers-apps` | 172.29.3.0/24, .128/25 | yes | on | none: Actual and the household job |
 | `personal_folio` | `pers-folio` | 172.29.4.0/24, .128/25 | yes | on | none: Ghostfolio, its Postgres and its Valkey |

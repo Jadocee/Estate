@@ -22,7 +22,7 @@ source "${ROOT}/../tools/progress.sh" ||
 # sso comes before plugins: the plugins step fails anything in Jellyfin's
 # plugins directory but the pins, and the sso step is what replaces the SSO
 # plugin's previous version once its pin moves.
-STEPS=(packages preflight env vpn validate storage gpu host firewall seed stack jellyfin firstrun downloads seeding aurral sso plugins dashboard transcode schedule)
+STEPS=(packages preflight env vpn validate storage gpu host firewall seed stack jellyfin firstrun downloads seeding aurral sso plugins dashboard transcode ollama schedule)
 declare -A WHAT=(
   [packages]="Podman and Debian's other packages at their floors (root)"
   [preflight]="the tools, and that .env describes this host"
@@ -44,9 +44,10 @@ declare -A WHAT=(
   [plugins]="Jellyfin's pinned plugins: Intro Skipper, and no other in its plugins directory (root)"
   [dashboard]="Homarr's groups, permissions, boards and integrations from config/static/homarr/dashboard.yaml, with the homarr profile on (root)"
   [transcode]="prove the NVIDIA card inside Jellyfin, then set Jellyfin to transcode on it (root)"
+  [ollama]="with the ollama profile on, pull the pinned model for Inbox Zero, make inbox-zero of it and prove it answers on the card (root)"
   [schedule]="the heal, backup, drill and smoke timers, and the off-box push once configured (root)"
 )
-RELOAD_STEPS=(packages env vpn validate storage gpu host firewall seed stack jellyfin firstrun downloads seeding aurral sso plugins dashboard transcode schedule)
+RELOAD_STEPS=(packages env vpn validate storage gpu host firewall seed stack jellyfin firstrun downloads seeding aurral sso plugins dashboard transcode ollama schedule)
 
 mode=all from="" only="" dry=false
 while (( $# )); do
@@ -481,6 +482,7 @@ step_plugins() { as_root ./scripts/jellyfin-plugins.sh; }
 step_sso() { as_root ./scripts/jellyfin-sso.sh; }
 step_dashboard() { as_root ./scripts/homarr.sh; }
 step_transcode() { as_root ./scripts/jellyfin-transcode.sh; }
+step_ollama() { as_root ./scripts/ollama.sh; }
 step_schedule() { as_root ./scripts/schedule.sh; }
 
 # --- run --------------------------------------------------------------------

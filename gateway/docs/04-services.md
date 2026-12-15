@@ -135,7 +135,7 @@ flowchart TB
   PEER(["WireGuard peer"]) -->|"https, *.${DOMAIN}"| TRAEFIK
   PEER -.->|"straight to ${VM_MEDIA_HOST}"| DROP(["dropped in the Pi's forward chain,<br/>SSH included"])
 
-  TRAEFIK["Traefik on the Pi<br/>chain-internal-sameorigin: media<br/>chain-internal: requests, music<br/>chain-household: mediahub<br/>chain-admin: every other media route"] -->|"${VM_MEDIA_HOST}:port,<br/>from ${PI_LAN_IP}"| VMFW
+  TRAEFIK["Traefik on the Pi<br/>chain-internal-sameorigin: media<br/>chain-internal: requests, music<br/>chain-household: mediahub<br/>chain-personal-vm: ollama<br/>chain-admin: every other media route"] -->|"${VM_MEDIA_HOST}:port,<br/>from ${PI_LAN_IP}"| VMFW
   DOZ["Dozzle on the Pi, from gw_dozzle"] -->|"${VM_MEDIA_HOST}:7007,<br/>from ${PI_LAN_IP}"| VMFW
 
   subgraph VM["media VM: media/"]
@@ -143,7 +143,7 @@ flowchart TB
     VMFW["its nftables: the published ports<br/>admit ${PI_LAN_IP} alone"]
     NS["gluetun's namespace: qBittorrent, SABnzbd, slskd,<br/>Prowlarr, the *arrs, FlareSolverr, autobrr,<br/>and Dispatcharr with its Celery, Postgres and Valkey"]
     DIRECT["media_direct:<br/>Jellyfin, Seerr, Aurral, Profilarr and Tdarr"]
-    INGRESS["media_ingress:<br/>Homarr, Jellystat, qui and Dozzle's agent"]
+    INGRESS["media_ingress:<br/>Homarr, Jellystat, qui, Ollama and Dozzle's agent"]
     VMFW --> NS
     VMFW --> DIRECT
     VMFW --> INGRESS
@@ -157,7 +157,7 @@ flowchart TB
 
 | Concern | The gateway | media/ |
 |---|---|---|
-| Routes | `config/templates/traefik/dynamic/media.yaml.tmpl`: Jellyfin on `chain-internal-sameorigin`, `chain-internal` framed by its own origin for its sign-in, Seerr on `chain-internal`, Aurral on `chain-internal` with its onboarding refused by `aurral-refused` ahead of it and its Subsonic API on `aurral-subsonic`, which writes no access log, Homarr on `chain-household`, whose provider in `access.yaml` is unbound like the DMZ API's, with its MCP endpoints and any request carrying an API key refused by `homarr-refused` ahead of it, every other UI on `chain-admin`, whose providers and `gateway-admins` bindings are in `access.yaml` | publishes each on `${VM_MEDIA_HOST}` and nowhere else |
+| Routes | `config/templates/traefik/dynamic/media.yaml.tmpl`: Jellyfin on `chain-internal-sameorigin`, `chain-internal` framed by its own origin for its sign-in, Seerr on `chain-internal`, Aurral on `chain-internal` with its onboarding refused by `aurral-refused` ahead of it and its Subsonic API on `aurral-subsonic`, which writes no access log, Homarr on `chain-household`, whose provider in `access.yaml` is unbound like the DMZ API's, with its MCP endpoints and any request carrying an API key refused by `homarr-refused` ahead of it, Ollama's API on `chain-personal-vm`, the personal VM's address alone, for its Inbox Zero, while `VM_PERSONAL_HOST` is set, every other UI on `chain-admin`, whose providers and `gateway-admins` bindings are in `access.yaml` | publishes each on `${VM_MEDIA_HOST}` and nowhere else |
 | Who reaches a published port | Traefik, and Dozzle for the agent's 7007, each as `${PI_LAN_IP}` | its firewall admits `${PI_LAN_IP}` alone, SSH from `${ADMIN_SUBNET}` too |
 | WireGuard peers | `forward` drops `wg0` to every private address, `${VM_MEDIA_HOST}` and SSH included | cannot tell a peer from Traefik: both arrive as `${PI_LAN_IP}` |
 | Names | AdGuard's `*.${DOMAIN}` rewrite sends every name to the Pi, and nothing else resolves them | the VPN namespace resolves through its tunnel, and `media_direct` through `DNS_SERVERS`, the Pi's AdGuard by default. `media_ingress` and the internal networks resolve container names alone, so Homarr and qui pin `auth.${DOMAIN}` to `${PI_LAN_IP}` |

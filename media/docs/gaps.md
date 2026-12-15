@@ -3,7 +3,7 @@
 The gaps still open on the media VM. Each keeps its number, so a reference
 such as "section 7, item 17" reads here. A gap that closes is removed, and
 its fix is described where it now lives. A new gap takes the next number,
-59.
+60.
 
 ### 5. No GPU has run here
 
@@ -24,12 +24,15 @@ through. What ran in its place (docs/records.md):
   the codecs it is told to as NVDEC and NVENC refuse them. The samples it
   decodes were made by the real FFmpeg for all twelve names, and the
   tone-mapping filter's options were checked against it.
+- `scripts/ollama.sh` against Ollama's pinned image on the CPU, and Debian's
+  Vulkan ICD installed by the `gpu` step, its ICD in a stand-in spec.
 
 Not seen: the card on `vfio-pci` after the host's reboot, the VM starting
 with it, NVIDIA's module loaded on it, the spec `nvidia-cdi-refresh` writes
-from the real driver, and the card's own answers to `make transcode`. Each
-is first seen on the host and the VM, by `proxmox-host.sh --check`,
-`make gpu` and `make transcode`.
+from the real driver, the card's own answers to `make transcode`, and
+Ollama's Vulkan runner finding the card and answering on it. Each is first
+seen on the host and the VM, by `proxmox-host.sh --check`, `make gpu`,
+`make transcode` and `make ollama`.
 
 ### 7. Intro Skipper's detection has not run on real episodes
 
@@ -207,3 +210,12 @@ through Aurral (docs/records.md). Its sign-in through Authentik's client
 client, and no Soulseek login has been made (item 50). Its discovery has
 not read the internet's music data. Each is first seen on the VM, where
 `make smoke` runs Aurral's tests daily.
+
+### 59. Ollama answers on Vulkan, not CUDA
+
+Ollama sets aside CUDA on the 1070 Ti below driver 570, and Debian carries
+550 (docs/decisions.md, Ollama on the card through Vulkan). Vulkan's speed
+on Pascal against CUDA's has not been measured here, and its answers on the
+card not seen (item 5). It closes when trixie or its backports carry driver
+570 or newer and Ollama's CUDA runner keeps the card: `nvidia-smi` then
+names 570 or newer, and Ollama's log names CUDA.

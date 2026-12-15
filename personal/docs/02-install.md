@@ -441,17 +441,20 @@ nothing here offers.
    value `.env` lacks (a secret without echo), and asks again for one that
    will not do. The values are your two Google addresses, the only ones that
    may make an account, and the OAuth client's ID and secret. The three
-   Pub/Sub values follow unless the file gave them. Then comes the model:
-   its provider (`anthropic` unless you name `openai`, `google`,
-   `openrouter` or `groq`), its API key and a model's name, or Enter for
-   Inbox Zero's default for that provider. The model's provider reads the
-   mail Inbox Zero hands it. Each value is written to `.env` as it is given.
-   Then the profile `inbox` is added to `COMPOSE_PROFILES` and `make reload`
-   runs. That generates the secrets, builds the image for your domain in
-   about a minute and starts the five containers, the app once its
-   migrations have applied. Then, as it says, add `inbox` to
-   `PERSONAL_PROFILES` in the gateway's `.env` and `make reload` on the Pi,
-   so Uptime Kuma watches it.
+   Pub/Sub values follow unless the file gave them. Then comes the model's
+   provider. `ollama`, the default, is the media VM's model on its card,
+   which asks for no key and no name and keeps the mail in the house. It
+   needs the media VM's `ollama` profile, there and in the gateway's
+   `MEDIA_PROFILES` (the media VM's docs/03-services.md). `anthropic`,
+   `openai`, `google`, `openrouter` or `groq` is a provider on the internet,
+   which then reads the mail Inbox Zero hands it: for one, it asks for its
+   API key and a model's name, or Enter for Inbox Zero's default for that
+   provider. Each value is written to `.env` as it is given. Then the
+   profile `inbox` is added to `COMPOSE_PROFILES` and `make reload` runs.
+   That generates the secrets, builds the image for your domain in about a
+   minute and starts the five containers, the app once its migrations have
+   applied. Then, as it says, add `inbox` to `PERSONAL_PROFILES` in the
+   gateway's `.env` and `make reload` on the Pi, so Uptime Kuma watches it.
 
 6. **Sign in**, each of you, at `https://inbox.<DOMAIN>`: Authentik first,
    as `personal`, then **Continue with Google**, with the address listed

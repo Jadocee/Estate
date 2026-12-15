@@ -850,6 +850,18 @@ if [[ "${COMPOSE_FILE:-}" == *compose.gpu-nvidia.yaml* ]]; then
   fi
 fi
 
+# Daily, as for Jellyfin: the model Inbox Zero asks for, still the one pinned,
+# answering whole from the card, which an update or a transcode holding its
+# memory can take from it.
+if profile_on ollama; then
+  if llm_out="$("${ROOT}/scripts/ollama.sh" --check 2>&1)"; then
+    pass "Ollama's $(sed -n 's/^OK    \(inbox-zero answered on the card.*\)/\1/p' <<<"${llm_out}")"
+  else
+    bad "Ollama's model for Inbox Zero fails its check:"
+    printf '%s\n' "${llm_out}" | grep -v '^OK' | sed 's/^/      /'
+  fi
+fi
+
 # --- Proxmox's firewall around the VM -------------------------------------------
 # Nothing on this VM filters what the host itself sends, and the Pi answers
 # every LAN host on 80, so the Pi's 80 is refused this VM by Proxmox alone:

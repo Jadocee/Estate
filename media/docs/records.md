@@ -667,6 +667,32 @@ with no card and no library.
 Not run: trickplay's task on a card, so neither the time saved nor the
 pictures themselves were seen (docs/gaps.md, item 5).
 
+### Ollama's step, on the CPU (2026-12-15)
+
+Ollama 0.40.22's pinned image under rootful Podman on a test host with no
+card, run as `PUID` on a read-only root with no capability and
+`OLLAMA_NO_CLOUD` set, against `scripts/ollama.sh` and the API it calls.
+
+- The pinned model pulled from ollama.com, and `/api/tags` gave it the
+  pinned digest. A pull by digest was refused as an invalid name, so the
+  step holds the tag to its digest after the pull.
+- A second server on another network, over the same directory, pulled a
+  small model, and the first listed it at once, as the step's pull needs.
+- `/api/create` made `inbox-zero` from the model, with the model's own
+  parameters and `num_ctx` 16384. Loaded, it took 5.1 GiB, 2304 MiB of that
+  its context's cache.
+- The server logged Ollama's cloud as disabled and asked ollama.com for
+  nothing. `ollama list`, the health check, answered with `OLLAMA_HOST` at
+  `0.0.0.0:11434`.
+- With `OLLAMA_NUM_CTX` at 8192, `--check` failed the alias of 16384 tokens,
+  naming `make ollama`. The converge made it again at 8192, then failed the
+  answer, as it must with no card: 2.4 of its 4.0 GiB on the card by
+  Ollama's count, which reads the CPU's share wrongly. A second `--check`
+  passed the model and the alias. Each run left the model unloaded.
+
+Not run: the card, so neither Vulkan nor the answer's speed was seen, the
+gateway's route, and Inbox Zero against it (docs/gaps.md, items 5 and 59).
+
 ### Jellyfin moved across a release (2026-10-08)
 
 10.11.11 moved to 12.2 on its own tree of six accounts, the provider's links

@@ -5,7 +5,7 @@ STACK := ../tools/stack.sh .
 
 .PHONY: help setup env-import purge reinstall packages reload validate up down restart pull build update logs ps smoke heal \
         backup backup-push backup-verify drill restore firewall firewall-check proxmox-firewall check-tags downloads seeding aurral jellyfin firstrun plugins sso dashboard transcode \
-        storage gpu \
+        ollama storage gpu \
         dispatcharr-db tunnel-key
 
 help:
@@ -147,6 +147,9 @@ dashboard: ## Converge Homarr on config/static/homarr/dashboard.yaml
 
 transcode: ## Prove the NVIDIA card inside Jellyfin, then transcode on it
 	@sudo ./scripts/jellyfin-transcode.sh
+
+ollama: ## Pull the pinned model for Inbox Zero, make inbox-zero of it and prove it on the card
+	@sudo ./scripts/ollama.sh
 
 check-tags: ## Report pinned images that have moved on upstream
 	@./scripts/check-tags.sh

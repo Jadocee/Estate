@@ -26,6 +26,7 @@
 | Homarr | `media-homarr` | 7575 | Authentik on the Pi's 443, nothing else | none |
 | qui | `media-qui` | 7476 | Authentik on the Pi's 443, nothing else | `torrents/` |
 | Dozzle's agent | `media-dozzle-agent` | 7007 | none | none |
+| Ollama | `media-ollama` | 11434 | none | none |
 | Unpackerr | `media-unpackerr` | none | none | `torrents/` |
 | soularr | `media-soularr` | none | none | `soulseek/`, at `/data/soulseek` |
 | Decluttarr | `media-decluttarr` | none | none | none |
@@ -36,6 +37,7 @@
 | Dispatcharr's Valkey | `media-dispatcharr-cache` | 6379, loopback only | tunnel | none |
 | config-render | `media-config-render` | none | no network at all | none |
 | the agent's socket proxy | `media-dozzle-socket-proxy` | none | no network at all | none |
+| Ollama's pull | `media-ollama-pull`, while a pull runs | none | internet only | none |
 
 "Tunnel" means gluetun's namespace. "Internet only" means `media_direct`:
 anything public and DNS to `DNS_SERVERS`, but no other LAN address. "None"
@@ -45,11 +47,11 @@ Homarr's and qui's sign-in, each from its fixed address to the Pi's 443.
 ## Reaching one service from another
 
 Every service answers to its own name on `media_apps`, including the ones
-inside gluetun's namespace, which gluetun carries as aliases, but five. Tdarr
+inside gluetun's namespace, which gluetun carries as aliases, but six. Tdarr
 is on `media_direct` alone, which nothing in the stack calls. Jellystat's
-Postgres is on `media_db`, which only Jellystat reaches. Dozzle's agent is on
-`media_ingress` alone, which only the Pi calls. config-render and the agent's
-socket proxy have no network. So `http://<service>:<port>` works from anywhere
+Postgres is on `media_db`, which only Jellystat reaches. Dozzle's agent and
+Ollama are on `media_ingress` alone, which only the Pi calls. config-render
+and the agent's socket proxy have no network. So `http://<service>:<port>` works from anywhere
 in the stack, and is what every setting below uses unless noted. Never
 `VM_MEDIA_HOST` and a published port: those are the Pi's way in, and the VM's
 firewall drops a container's connection to one, which would otherwise reach
@@ -689,3 +691,39 @@ pair. Set the gateway's `DOZZLE_REMOTE_AGENTS` to
 `VM_MEDIA_HOST:7007|media`, with the address written out, and run
 `make reload` on both, this VM first.
 
+**Ollama**, with the `ollama` profile, is the model Inbox Zero on the
+personal VM reads mail with, on the NVIDIA card through Vulkan
+(docs/decisions.md, Ollama on the card through Vulkan). The `ollama` step,
+`scripts/ollama.sh` or `make ollama`, pulls the model the script pins, Qwen3
+4B Instruct 2507, and refuses it unless its manifest is the pinned digest.
+It makes `inbox-zero` of it, the name Inbox Zero asks for, with 16384 tokens
+of context. Then `inbox-zero` answers once, the step proves the whole model
+sat in the card's memory, and unloads it. `make smoke` checks the model, the
+alias and an answer on the card daily, and changes nothing. `OLLAMA_MODEL`
+and `OLLAMA_MODEL_DIGEST` in `.env` replace the model, together, and
+`OLLAMA_NUM_CTX` the context.
+
+The server that reads each mail is on `media_ingress` alone, with no way out
+of the VM, and `OLLAMA_NO_CLOUD` keeps it from ollama.com's models and
+search. A pull runs a second server, `media-ollama-pull`, on `media_direct`
+over the same directory, gone once the pull ends. The personal VM reaches
+the model at `https://ollama.${DOMAIN}/api`, through the gateway's
+`chain-personal-vm`, which admits that VM's address alone: the model has no
+login of its own, so no other LAN host or peer reaches it.
+
+The model stays loaded for five minutes after its last answer, Ollama's
+default, then leaves the card to Jellyfin. Ollama holds one model and
+answers one request at a time, as a second of either takes as much of the
+card again. The container's memory is capped at 2 GiB, far more than the
+server and its runner need with the model on the card, so a model the card
+cannot hold whole fails rather than running on the CPU in the VM's memory.
+The models are left out of the backup, as the step pulls them again at their
+digest. Within the Proxmox host's quiet hours, each mail Inbox Zero reads is
+a request through the gateway, so the host stays up for 30 minutes after it
+(the gateway's docs/08-proxmox.md, section 14).
+
+An install made before Ollama gains it with `ollama` added to
+`COMPOSE_PROFILES` here and to the gateway's `MEDIA_PROFILES`, then `make
+reload` here, then on the Pi. On the personal VM,
+`INBOX_ZERO_LLM_PROVIDER=ollama` in `.env`, with `INBOX_ZERO_LLM_MODEL`
+empty, and `make reload` move Inbox Zero onto it (its docs/03-services.md).

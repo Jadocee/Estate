@@ -12,7 +12,7 @@
 | linkding | `personal-linkding` | 9090 | internet only, and Authentik on the Pi's 443 from `172.29.1.11` | root at start. Its servers as 33 | `linkding/` |
 | openGym | `personal-opengym` | 8383, its nginx's 8080 | none: `personal_ingress`, and its server on `personal_gym` | `PUID:PGID` | nothing: it keeps no file |
 | openGym's server | `personal-opengym-api` | none | Authentik alone, on the Pi's 443 from `172.29.2.17`. Its web container on `personal_gym` | `PUID:PGID` | `opengym/` |
-| Inbox Zero | `personal-inbox-zero` | 8484, its server's 3000 | internet only: Gmail's API, Google's sign-in and the model's provider. Its database and the bridge on `personal_inbox` | `PUID:PGID` | nothing: its database holds it all |
+| Inbox Zero | `personal-inbox-zero` | 8484, its server's 3000 | internet only: Gmail's API, Google's sign-in and a provider's model, and Ollama's route on the Pi's 443 from `172.29.1.14`. Its database and the bridge on `personal_inbox` | `PUID:PGID` | nothing: its database holds it all |
 | Inbox Zero's Postgres | `personal-inbox-zero-db` | none | none, `personal_inbox` only | `PUID:PGID` | `inbox-zero-db/` |
 | Inbox Zero's Valkey | `personal-inbox-zero-cache` | none | none, `personal_inbox` only | `PUID:PGID` | nothing: it keeps no file |
 | Inbox Zero's bridge to its Valkey | `personal-inbox-zero-kv` | none | none, `personal_inbox` only | `PUID:PGID` | nothing |
@@ -55,6 +55,7 @@ by name on an internal network of its own, and Authentik through the Pi.
 | Inbox Zero | itself, for the work it queues | `http://127.0.0.1:3000`, with `INBOX_ZERO_INTERNAL_API_KEY` |
 | Inbox Zero's relay | Google | `https://oauth2.googleapis.com/token`, with an assertion its key signs, then `https://pubsub.googleapis.com/v1/<subscription>:pull` and `:acknowledge` |
 | Inbox Zero's relay | Inbox Zero | `http://inbox-zero:3000/api/google/webhook?token=<INBOX_ZERO_PUBSUB_TOKEN>`, and the scheduled routes with `INBOX_ZERO_CRON_SECRET` |
+| Inbox Zero | Ollama on the media VM, the model it reads mail with | `https://ollama.${DOMAIN}/api`, through the Pi, for the model `inbox-zero`, with no key, while `INBOX_ZERO_LLM_PROVIDER` is `ollama` |
 | Nametag | its Postgres | `nametag-db:5432`, in `DATABASE_URL`, with `NAMETAG_DB_PASSWORD` |
 | openNutrition | its Postgres | `opennutrition-db:5432`, in `DATABASE_URL`, with `OPENNUTRITION_DB_PASSWORD` |
 | openNutrition | openGym's server, for each linked partner's training | `http://172.29.6.10:3000`, its `OPENGYM_URL`, from `172.29.6.11` on `personal_gym`, with the openGym session that partner's pairing gave it |
@@ -76,7 +77,8 @@ to `PI_LAN_IP` by `extra_hosts`, so its server-side requests go to the Pi
 whatever answers DNS, and reach it only from the fixed address the
 firewall's exception names. The browser is sent to
 `/application/o/authorize/`. Only the code exchange, the user's details and
-the keys are asked for from the server.
+the keys are asked for from the server. Inbox Zero has `ollama.${DOMAIN}`
+pinned the same way, and reaches the Pi from `172.29.1.14` alone.
 
 ## Notes, service by service
 
@@ -216,31 +218,35 @@ when you import from it. Those leave from your device, not the VM.
 
 **Inbox Zero.** Each partner's Gmail, sorted by rules written in plain
 words, labelled and archived, with replies drafted and questions about the
-mail answered, by the model `.env` names. One account each, made at the
-first Google sign-in, which only an address in `INBOX_ZERO_ALLOWED_EMAILS`
-may make, and which also grants that mailbox. Built here over upstream's
-2.30.0 with its pages' settings written in for `https://inbox.${DOMAIN}`
-(`tools/inbox-zero`), and run as the stack's account on a read-only root,
-with no capability, after every migration has applied. Every feature the
-household uses is on without a subscription, as upstream means a self-hosted
-one to be, and the rest are off, so none asks for an account, an app or a
-service nobody made. Some features are off in the image: the rule action
-that posts mail to a webhook, digests (which only Resend sends), the
-connectors to Notion and the like, meeting briefs, the bulk cleaner and the
-model settings, the model being `.env`'s for both of you. The build writes
-each of upstream's eleven page settings into its pages and its server alike,
-so the container's environment cannot turn one back on. Off in the stack,
-which Inbox Zero reads at run time: booking links, filing attachments to
-Drive, follow-up reminders, contacts, the external API, the upgrade prompts,
-the referral line in sent mail, single sign-on, the app-review demo and the
-model on the command line. `make validate` fails a stack that sets one of
-the eleven or leaves out one of the ten, and the build fails on a page
-setting it does not decide, as a new release's would be. The gateway refuses
-the routes of every feature that is off (gateway/docs/decisions.md). Its
-health at `/api/health` asks its database when the request carries
-`x-health-api-key`, and answers 200 regardless without it, which is what the
-gateway's monitor asks. docs/02-install.md, section 7, sets it up, and
-`make inbox OFF=1` turns it off.
+mail answered, by the model `.env` names. By default that is `inbox-zero`,
+Qwen3 4B on the media VM's card, which Ollama there answers through the
+gateway for this VM alone, so the mail never leaves the house (the media
+VM's docs/03-services.md), and `make inbox` asks for no key and no model's
+name. One account each, made at the first Google sign-in, which only an
+address in `INBOX_ZERO_ALLOWED_EMAILS` may make, and which also grants that
+mailbox. Built here over upstream's 2.30.0 with its pages' settings written
+in for `https://inbox.${DOMAIN}` (`tools/inbox-zero`), and run as the
+stack's account on a read-only root, with no capability, after every
+migration has applied. Every feature the household uses is on without a
+subscription, as upstream means a self-hosted one to be, and the rest are
+off, so none asks for an account, an app or a service nobody made. Some
+features are off in the image: the rule action that posts mail to a webhook,
+digests (which only Resend sends), the connectors to Notion and the like,
+meeting briefs, the bulk cleaner and the model settings, the model being
+`.env`'s for both of you. The build writes each of upstream's eleven page
+settings into its pages and its server alike, so the container's environment
+cannot turn one back on. Off in the stack, which Inbox Zero reads at run
+time: booking links, filing attachments to Drive, follow-up reminders,
+contacts, the external API, the upgrade prompts, the referral line in sent
+mail, single sign-on, the app-review demo and the model on the command line.
+`make validate` fails a stack that sets one of the eleven or leaves out one
+of the ten, and the build fails on a page setting it does not decide, as a
+new release's would be. The gateway refuses the routes of every feature that
+is off (gateway/docs/decisions.md). Its health at `/api/health` asks its
+database when the request carries `x-health-api-key`, and answers 200
+regardless without it, which is what the gateway's monitor asks.
+docs/02-install.md, section 7, sets it up, and `make inbox OFF=1` turns it
+off.
 
 **Inbox Zero's Postgres and Valkey.** As Ghostfolio's: Postgres 19 as the
 stack's account, its data in `CONFIG_ROOT/inbox-zero-db`, dumped nightly

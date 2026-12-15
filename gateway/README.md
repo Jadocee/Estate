@@ -203,7 +203,7 @@ matches the resolved address.
    every device on the same filtering, and moves the failover decision onto
    hardware this repository configures.
 
-4. **Twelve middleware chains, one per router, none open to the internet.**
+4. **Fourteen middleware chains, one per router, none open to the internet.**
    - `chain-internal`: the LAN and VPN.
    - `chain-internal-sameorigin`: `chain-internal` with the frame Jellyfin's
      sign-in needs.
@@ -225,6 +225,10 @@ matches the resolved address.
    - `chain-admin-sameorigin`: `chain-admin` with the frame the Omada
      controller's report export needs.
    - `chain-status`: the same, for Uptime Kuma, its fonts from Kuma alone.
+   - `chain-proxmox-host`: the Proxmox host's address alone, for its question
+     before it sleeps.
+   - `chain-personal-vm`: the personal VM's address alone, for Ollama on the
+     media VM, the model its Inbox Zero reads mail with.
 
    A television on the LAN is not in the admin range, so `pve.${DOMAIN}`, Dozzle
    and the \*arr UIs refuse it. Of the peers, only those in `WG_ADMIN_SUBNET`

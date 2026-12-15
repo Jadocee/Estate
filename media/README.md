@@ -42,6 +42,7 @@ tunnel.
 | Jellystat and its Postgres | `stats` | none | `stats.${DOMAIN}`, chain-admin |
 | Homarr | `homarr` | none: Authentik on the Pi, for sign-in | `mediahub.${DOMAIN}`, chain-household |
 | Dozzle's agent, and its socket proxy | `logs` | none | none: the gateway's Dozzle dials it, at `logs.${DOMAIN}` |
+| Ollama, the model Inbox Zero reads mail with | `ollama` | none: a second server pulls the model on `media_direct` | `ollama.${DOMAIN}`, chain-personal-vm: the personal VM alone |
 
 `COMPOSE_PROFILES` in `.env` chooses the optional ones. `make up` renders a
 unit for each service it enables, as Compose would have chosen them

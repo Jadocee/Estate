@@ -3,7 +3,7 @@
 The gaps still open on the personal VM. Each keeps its number, so a
 reference such as "section 7, item 17" reads here. A gap that closes is
 removed, and its fix is described where it now lives. A new gap takes the
-next number, 51.
+next number, 52.
 
 ### 3. Only openGym's sign-in here has run through Authentik itself
 
@@ -224,3 +224,14 @@ redeeming a code and reading the summary through the gateway, the
 gateway's smoke check of the summary's preflight through the Pi, and
 openNutrition's phone apps, which forward auth should turn away. Each
 closes with a run on the VM.
+
+### 51. Inbox Zero has not asked Ollama
+
+Inbox Zero's settings for `ollama` were read in its 2.30.0 source, and `make
+validate` holds its fixed address, the firewall's exception for it and the
+gateway's route to one another. The media VM's step ran on the CPU (the
+media VM's docs/records.md, Ollama's step). Not run: Inbox Zero asking the
+media VM's `inbox-zero` through the gateway, its tools called by that model,
+and how well a 4B model sorts and drafts the couple's mail beside a
+provider's. It closes with a run on the VMs, where Inbox Zero's log names
+the model each answer came from.

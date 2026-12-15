@@ -10167,6 +10167,17 @@ elif yaml:
         print("NOTE the paths of %s NOT compared: %s's healthcheck for each names no http(s)://127.0.0.1 or "
               "localhost URL" % (", ".join(unchecked), name))
 
+# The VM's .env, where the shared values and the client secrets live. Its
+# client IDs ship filled in .env.example, so with no .env they are read there.
+envfile = repo / ".env"
+served = {}
+source = envfile if envfile.is_file() else repo / ".env.example"
+values = {}
+for line in source.read_text().splitlines() if source.is_file() else []:
+    m = re.match(r"\s*([A-Za-z_][A-Za-z0-9_]*)=(.*)$", line)
+    if m:
+        values[m.group(1)] = m.group(2).strip()
+
 # The names each routed service goes by here, from Traefik's routers. An app
 # builds its links, redirects, CSRF origins and OpenID return address from the
 # public address its environment gives it, so every https name in DOMAIN it is
@@ -10174,8 +10185,12 @@ elif yaml:
 # name whose links lead to some other route, or to nothing. A variable that
 # names another app of the VM, as openNutrition's INTEGRATION_ORIGINS names
 # openGym's origin, which its routes answer cross-origin, must name a route
-# here to that VM.
+# here to that VM. One that names a route of another VM the app calls, as
+# Inbox Zero's OLLAMA_BASE_URL names the media VM's Ollama, names the router
+# that serves it, on chain-personal-vm, which admits the personal VM alone,
+# while the app runs and its .env asks for that provider.
 PEER_ORIGINS = {("opennutrition", "INTEGRATION_ORIGINS")}
+UPSTREAMS = {("inbox-zero", "OLLAMA_BASE_URL"): ("ollama", "chain-personal-vm@file", "INBOX_ZERO_LLM_PROVIDER", "ollama")}
 model = load(sys.argv[3])
 hosts, checks = {}, {}
 if model is None:
@@ -10212,7 +10227,17 @@ else:
                 if label_.lower() == "auth":
                     continue
                 naming.add(key)
-                if (key, k) in PEER_ORIGINS:
+                if (key, k) in UPSTREAMS:
+                    router, chain, switch, wanted = UPSTREAMS[(key, k)]
+                    upstream = http["routers"].get(router + "@file") or {}
+                    up_hosts = {h.lower() for h in re.findall(r"\bHost\(`([^`]+)`\)", str(upstream.get("rule") or ""))}
+                    up_chains = [m if "@" in m else m + "@file" for m in map(str, upstream.get("middlewares") or [])]
+                    if values.get(switch) == wanted and set(svc.get("profiles") or []) <= mine and (
+                            "%s.%s" % (label_.lower(), domain) not in up_hosts or chain not in up_chains):
+                        wrong.append("%s's %s names https://%s.${DOMAIN} (%s) with %s=%s, and router %s does not "
+                                     "serve it on %s: is the other VM's address set here?" % (
+                                         name, key, label_, k, switch, wanted, router, chain.split("@")[0]))
+                elif (key, k) in PEER_ORIGINS:
                     if not any("%s.%s" % (label_.lower(), domain) in h for h in hosts.values()):
                         wrong.append("%s's %s names https://%s.${DOMAIN} (%s), which no route here to %s serves" % (
                             name, key, label_, k, name))
@@ -10250,17 +10275,6 @@ else:
     if not wrong and compared:
         print("OK   each health check Traefik runs on a route to %s (%s) asks what that service's own healthcheck asks"
               % (name, ", ".join(sorted(compared))))
-
-# The VM's .env, where the shared values and the client secrets live. Its
-# client IDs ship filled in .env.example, so with no .env they are read there.
-envfile = repo / ".env"
-served = {}
-source = envfile if envfile.is_file() else repo / ".env.example"
-values = {}
-for line in source.read_text().splitlines() if source.is_file() else []:
-    m = re.match(r"\s*([A-Za-z_][A-Za-z0-9_]*)=(.*)$", line)
-    if m:
-        values[m.group(1)] = m.group(2).strip()
 
 # The OpenID clients that return to this VM's routes, each to the service its
 # router's monitor names, or to the one service that front depends on which

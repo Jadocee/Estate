@@ -505,6 +505,32 @@ for profile, app, keys in (("stats", "Jellystat", ("JELLYSTAT_USER", "JELLYSTAT_
     if profile in profiles and lacking:
         fail(f"the {profile} profile needs " + " and ".join(lacking) + f": the firstrun step makes {app}'s first"
              " account from them, and ./scripts/setup.sh --only env generates the password")
+# Ollama answers Inbox Zero from the card. On the CPU the model and its
+# context take 5 GiB of a VM that has 6 for every service, and each mail's
+# answer minutes. scripts/ollama.sh pins the model, its digest and its
+# context. One set here in its place is held to the same shape: the step
+# refuses a tag whose manifest is not the digest given beside it, and the
+# context sizes what the card holds (docs/decisions.md, Ollama on the card
+# through Vulkan).
+if "ollama" in profiles:
+    if env.get("GPU", "") not in ("", "nvidia"):
+        fail(f"the ollama profile needs the NVIDIA card, and GPU is {env['GPU']}: on the CPU the model takes 5 GiB of"
+             " this VM's 6 and minutes for each answer. Take ollama out of COMPOSE_PROFILES")
+    elif not env.get("GPU"):
+        note("the ollama profile is on, and GPU is empty: the gpu step finds the card, and the ollama step fails"
+             " unless it is NVIDIA's")
+model, digest = env.get("OLLAMA_MODEL", ""), env.get("OLLAMA_MODEL_DIGEST", "")
+if bool(model) != bool(digest):
+    fail("OLLAMA_MODEL and OLLAMA_MODEL_DIGEST are set together or not at all: the step refuses a tag it cannot hold"
+         " to a digest, and empty, both are scripts/ollama.sh's")
+if model and not re.fullmatch(r"[a-z0-9][a-z0-9._-]*(/[a-z0-9][a-z0-9._-]*)?:[A-Za-z0-9][A-Za-z0-9._-]*", model):
+    fail(f"OLLAMA_MODEL is {model!r}, not a model and its tag from ollama.com, such as qwen3:4b-instruct-2507-q4_K_M")
+if digest and not re.fullmatch(r"[0-9a-f]{64}", digest):
+    fail("OLLAMA_MODEL_DIGEST is not 64 hex digits, the manifest's sha256 that ollama list shortens to 12")
+ctx = env.get("OLLAMA_NUM_CTX", "")
+if ctx and (not ctx.isdigit() or not 4096 <= int(ctx) <= 32768):
+    fail(f"OLLAMA_NUM_CTX is {ctx!r}, not a number of tokens from 4096, Ollama's own for a card of 8 GiB, to"
+         " 32768, past which the model and its context outgrow the card")
 if "declutter" in profiles and env.get("DECLUTTARR_TEST_RUN") == "true":
     note("Decluttarr runs in test mode: it logs what it would remove and removes nothing")
 # The Dozzle agent's pair is the gateway's, copied: its scripts/dozzle-pair.sh

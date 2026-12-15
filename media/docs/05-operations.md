@@ -168,8 +168,9 @@ keeps ([the estate's docs/decisions.md](../../docs/decisions.md)):
   in none.
 - the rest of `CONFIG_ROOT` as files, leaving out caches, logs, transcodes,
   `dispatcharr/recordings`, Homarr's Valkey dump, the live database files,
-  the old cluster Dispatcharr's carry keeps, and `rendered/`, which every
-  `up` writes again.
+  the old cluster Dispatcharr's carry keeps, Ollama's models, which the
+  `ollama` step pulls again at their pinned digest, and `rendered/`, which
+  every `up` writes again.
 - `.env` encrypted to `BACKUP_AGE_RECIPIENT`, or only its variable names when
   there is none: an archive is a weaker place for the stack's credentials
   than the VM. With a recipient set and `age` not installed, the backup

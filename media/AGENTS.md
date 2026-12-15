@@ -39,7 +39,7 @@ Pi (PI_LAN_IP) ──► VM_MEDIA_HOST:<port> ──► table inet media, forwar
  gluetun (media_vpn + media_apps)       media_direct                media_ingress
  └ namespace: qbittorrent prowlarr      jellyfin seerr              jellystat homarr
    flaresolverr sonarr radarr lidarr    profilarr tdarr aurral      qui dozzle-agent
-   bookshelf bazarr autobrr sabnzbd
+   bookshelf bazarr autobrr sabnzbd                                 ollama
    slskd dispatcharr dispatcharr-celery
    dispatcharr-db dispatcharr-cache
       │                                       │                          │
@@ -47,8 +47,8 @@ Pi (PI_LAN_IP) ──► VM_MEDIA_HOST:<port> ──► table inet media, forwar
    the provider                            Jellyfin and Aurral to          and qui to the Pi's 443
                                            the Pi's 443 (nothing else at home)
 
- media_apps (internal): every service by name but tdarr, jellystat-db, config-render and the
-   Dozzle agent and its socket proxy.
+ media_apps (internal): every service by name but tdarr, jellystat-db, ollama, config-render and
+   the Dozzle agent and its socket proxy.
  media_db (internal): jellystat and jellystat-db, its Postgres.
  no network: config-render, and dozzle-socket-proxy, the agent's Podman API on a Unix socket.
 ```
@@ -57,7 +57,7 @@ Pi (PI_LAN_IP) ──► VM_MEDIA_HOST:<port> ──► table inet media, forwar
 |---|---|---|---|
 | `media_vpn` | `media-vpn` | no | the tunnel's UDP to a public address, nothing else |
 | `media_direct` | `media-direct` | no | the internet and DNS to `DNS_SERVERS`, with Jellyfin and Aurral to the Pi's 443 for Authentik |
-| `media_ingress` | `media-ingress` | no | none but Homarr's and qui's to the Pi's 443, for Authentik: it exists so a container can publish a port, Homarr's, Jellystat's, qui's and Dozzle's agent's |
+| `media_ingress` | `media-ingress` | no | none but Homarr's and qui's to the Pi's 443, for Authentik: it exists so a container can publish a port, Homarr's, Jellystat's, qui's, Dozzle's agent's and Ollama's |
 | `media_apps` | `media-apps` | yes | none |
 | `media_db` | `media-db` | yes | none |
 | `podman`, Podman's default | `podman0` | no | DNS to `DNS_SERVERS` and the internet, for an ad hoc `podman run`. No container, nothing else at home |
@@ -192,9 +192,9 @@ The contract, all of it:
   services that run here and no others. The gateway's `validate.sh` fails
   when either differs.
 - Each port the gateway routes to (8096, 8080, 9696, 8989, 7878, 8686, 8787,
-  6767, 7474, 9191, 8085, 5030, 5055, 3000, 6868, 8265, 7575, 7476, 3001) is
-  published here on `VM_MEDIA_HOST`. The gateway's `validate.sh` checks that
-  against `stacks/*.yaml`.
+  6767, 7474, 9191, 8085, 5030, 5055, 3000, 6868, 8265, 7575, 7476, 3001,
+  11434) is published here on `VM_MEDIA_HOST`. The gateway's `validate.sh`
+  checks that against `stacks/*.yaml`.
 - Each Uptime Kuma monitor the gateway keeps of this VM is keyed by a
   service's name here and waits for the profile that service runs under. It
   asks a port that service publishes, or the one whose network it shares,
