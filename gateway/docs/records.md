@@ -437,7 +437,8 @@ archive that day: 94 of 94.
 ### Every package's files read each week (2026-12-12)
 
 `tests/host-health.sh` in a Debian 13 container with dpkg 1.22.22 and 79
-packages: 29 of 29.
+packages, on 2026-12-15: 34 of 34. On 2026-12-12, before its check of the
+filesystems `/etc/fstab` mounts, 29 of 29.
 
 - The first run read every package once, finished the sweep and passed.
   The next run read none.
@@ -453,10 +454,14 @@ packages: 29 of 29.
 - With each read slowed to half a second, the first run stopped at its 20
   seconds, having read packages in order, and kept the next one's name. Later
   runs went on from there and finished the sweep, each package read once.
-- In a box of the media VM, with every package `tools/host-packages.txt`
-  names, 254 packages and 564 MB under `/usr`: the first run read them all in
-  2 seconds and passed. After the packages and host steps, sudo-rs's
-  diversions and the su override among them, a sweep made due passed too.
+- A `nofail` line in `/etc/fstab` whose filesystem was not mounted failed
+  the run, naming it. A line marked `noauto` and one for a mounted
+  filesystem were passed over, and with the line gone the run passed.
+- On 2026-12-12, in a box of the media VM, with every package
+  `tools/host-packages.txt` names, 254 packages and 564 MB under `/usr`: the
+  first run read them all in 2 seconds and passed. After the packages and host
+  steps, sudo-rs's diversions and the su override among them, a sweep made due
+  passed too.
 - Not run: on the Pi, the standby or a VM, where a card reads far slower than
   the build machine's disk.
 
@@ -1090,10 +1095,11 @@ and the refusal below, 201 of 201.
 `tests/proxmox-vm.sh` ran `scripts/proxmox-vm.sh` against stand-ins for `qm`,
 `pvesh` and `pvesm` that booted the pinned cloud image,
 debian-13-generic-amd64-20261209-2687, under QEMU on q35 with OVMF and Secure
-Boot's keys enrolled, but for the media VM with its card: 153 of 153. On
+Boot's keys enrolled, but for the media VM with its card: 157 of 157. Earlier on
+2026-12-15, before the boot without the library disk, 153 of 153, and on
 2026-12-12, before `--gpu auto`, 148 of 148. By Debian's manifests, the image
-differs from 20261208-2686 in dbus 1.16.6 and glibc's 2.41-12+deb13u6 alone,
-its kernel the same.
+differs from 20261208-2686 in dbus 1.16.6 and glibc's 2.41-12+deb13u6 alone, its
+kernel the same.
 
 - Refused before anything was touched: an unknown VM, root as the operator,
   `--convert` for the media VM, an address past 255, a /31, a default route
@@ -1140,18 +1146,21 @@ its kernel the same.
   left the VM stopped with its drive and snippets, Start at boot off, and showed
   no password.
 - The media VM with NVIDIA's card at `01:00`, found by `--gpu auto`, and a
-  20 GiB library disk, the card a stand-in in the host's config alone: VM 102
+  library disk of 20 GiB, the card a stand-in in the host's config alone: VM 102
   was made in 4 minutes as media/docs/01-proxmox.md sizes it, with EFI and no
   keys enrolled, the card as `hostpci0` with PCI Express, the disk as `scsi1`
   out of backups with its own I/O thread and Start at boot off until the card is
-  proven. sshd answered 35 seconds after the script returned. Inside, `blacklist
-  nouveau` was in the initramfs the VM booted, Secure Boot was off and the disk
-  was a `/dev/sd` device. media's `scripts/storage.sh` partitioned it, mounted
-  `media` at `DATA_ROOT` and `backup` at `BACKUP_DEST`'s parent, both ext4, and
-  its check passed. After a reboot, `fstab` mounted both again. A first run, on
-  a machine busy with other work, failed there: the old boot's sshd answered the
-  wait, and the login after it met the shutdown. The test now waits for a login
-  to another boot ID.
+  proven. sshd answered 51 seconds after the script returned. Inside,
+  `blacklist nouveau` was in the initramfs the VM booted, Secure Boot was off
+  and the disk was a `/dev/sd` device. media's `scripts/storage.sh` partitioned
+  it, mounted `media` at `DATA_ROOT` and `backup` at `BACKUP_DEST`'s parent,
+  both ext4 and in `fstab` with `nofail`, and its check passed. After a reboot,
+  `fstab` mounted both again. With both relabelled, as a disk gone at boot would
+  leave them, the VM came to a login with neither mounted and not in emergency
+  mode. Labelled again, the step mounted both. A first run, on a machine busy
+  with other work, failed there: the old boot's sshd answered the wait, and the
+  login after it met the shutdown. The test now waits for a login to another
+  boot ID.
 - Not run: on a Proxmox host (docs/gaps.md, item 56), or with a card passed
   through.
 

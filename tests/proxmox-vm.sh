@@ -9,9 +9,10 @@
 # key and over the host key the script printed, reads the VM back, and plants
 # the faults the script must refuse or name. It then makes the media VM with
 # a card from a PCI bus made of files and a library disk, which the guest's
-# own storage step partitions and mounts. Each case states what it expects,
-# and the run exits 1 if any does not hold. Run it when the script or its
-# image changes (the estate's AGENTS.md).
+# own storage step partitions and mounts, and boots it once more with the
+# disk gone. Each case states what it expects, and the run exits 1 if any
+# does not hold. Run it when the script or its image changes (the estate's
+# AGENTS.md).
 #
 #   tests/proxmox-vm.sh           needs Podman, or Docker, Debian's archive,
 #                                 and the guest's mirror over HTTPS. About
@@ -851,6 +852,7 @@ expect "the storage step partitions and mounts the blank disk" has "${out}" "Par
 expect "... media at DATA_ROOT, ext4" grep -qxE '/dev/sd[a-z]2 /srv/media/data ext4' <<<"${out}"
 expect "... backup at BACKUP_DEST's parent" grep -qxE '/dev/sd[a-z]1 /srv/backup ext4' <<<"${out}"
 expect "... its check passing" bash -c 'grep -q "^OK    .*labelled media, is mounted at /srv/media/data" <<<"$1" && ! grep -q "^FAIL" <<<"$1"' _ "${out}"
+expect "... both by label, with nofail" bash -c 'grep -qx "LABEL=media   /srv/media/data ext4 defaults,noatime,nofail 0 2" <<<"$1" && grep -qx "LABEL=backup  /srv/backup ext4 defaults,noatime,nofail 0 2" <<<"$1"' _ "${out}"
 boot="$(vm_ssh 102 alex@127.0.0.1 cat /proc/sys/kernel/random/boot_id)"
 printf '%s\n' "${media_pw}" | vm_ssh 102 alex@127.0.0.1 'sudo -S -p "" reboot' >/dev/null
 # The old boot's sshd answers for as long as the guest takes to stop, so the
@@ -861,6 +863,19 @@ until now="$(vm_ssh 102 -o ConnectTimeout=10 alex@127.0.0.1 cat /proc/sys/kernel
 expect "the media VM booted again within ten minutes" test "${now}" != "${boot}"
 out="$(vm_ssh 102 alex@127.0.0.1 'findmnt -nro TARGET -M /srv/media/data; findmnt -nro TARGET -M /srv/backup')"
 expect "both mounted again by fstab after a reboot" test "$(paste -sd ' ' <<<"${out}")" = "/srv/media/data /srv/backup"
+# The disk gone at the next boot, as a failed one would be: with its labels
+# changed, neither line in fstab finds a device.
+boot="${now}"
+printf '%s\n' "${media_pw}" | vm_ssh 102 alex@127.0.0.1 'sudo -S -p "" sh -c "umount /srv/media/data /srv/backup && e2label \$(findfs LABEL=media) gone-media && e2label \$(findfs LABEL=backup) gone-backup && reboot"' >/dev/null
+start=${SECONDS}
+until now="$(vm_ssh 102 -o ConnectTimeout=10 alex@127.0.0.1 cat /proc/sys/kernel/random/boot_id)" &&
+      [[ "${now}" =~ ^[0-9a-f-]{36}$ && "${now}" != "${boot}" ]] || (( SECONDS - start >= 600 )); do sleep 5; done
+expect "with the library disk gone, the media VM still boots to a login" test "${now}" != "${boot}"
+out="$(vm_ssh 102 alex@127.0.0.1 'findmnt -nro TARGET -M /srv/media/data; findmnt -nro TARGET -M /srv/backup; systemctl is-system-running')"
+expect "... with neither mounted, and not in emergency mode" bash -c '! grep -q "^/srv" <<<"$1" && ! grep -qxE "maintenance|stopping|offline" <<<"$1"' _ "${out}"
+printf '%s\n' "${media_pw}" | vm_ssh 102 alex@127.0.0.1 'sudo -S -p "" sh -c "e2label \$(findfs LABEL=gone-media) media && e2label \$(findfs LABEL=gone-backup) backup && t/media/scripts/storage.sh"' >/dev/null
+out="$(vm_ssh 102 alex@127.0.0.1 'findmnt -nro TARGET -M /srv/media/data; findmnt -nro TARGET -M /srv/backup')"
+expect "... and the storage step mounts both once it is back" test "$(paste -sd ' ' <<<"${out}")" = "/srv/media/data /srv/backup"
 qm shutdown 102 --timeout 300
 
 finish

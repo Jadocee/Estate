@@ -2,7 +2,8 @@
 # tools/host-health.sh's read of every package's files under /usr, run in a
 # Debian 13 container: the first sweep, a sweep not yet due, a file changed
 # and put back, what it passes over, a package removed while changed, and a
-# sweep that outlasts a run's budget and resumes at the next. Each case
+# sweep that outlasts a run's budget and resumes at the next. Then its check
+# of the filesystems /etc/fstab mounts at boot. Each case
 # states what it expects, and the run exits 1 if any does not hold. Packages
 # come from Debian's archive as it is that day. Run it when the read changes
 # (the estate's AGENTS.md, section 6).
@@ -143,6 +144,20 @@ expect "later runs finish the sweep" test ! -e "${P}/next"
 expect "every package read once in the sweep" test "$(sed '/^$/d' <<<"${all}" | sort)" = "$(installed | sort)"
 expect "... and the next sweep waits a week" eval '(( $(cat "${P}/started") > $(date +%s) - 300 ))'
 rm -f /tmp/slow
+
+section "8. a filesystem /etc/fstab mounts at boot, not mounted"
+cp /etc/fstab /tmp/fstab.orig
+mkdir -p /srv/library
+printf '%s\n' 'LABEL=media /srv/library ext4 defaults,noatime,nofail 0 2' \
+  'LABEL=spare /srv/spare ext4 defaults,noauto 0 0' '/dev/tree /tree ext4 defaults 0 0' >>/etc/fstab
+run
+expect "a nofail mount whose disk is missing: exit 1" test "${rc}" -eq 1
+expect "... naming it" has "${out}" "FAIL  /srv/library is not mounted, though /etc/fstab mounts it at boot"
+expect "... and not one marked noauto" lacks "${out}" "/srv/spare"
+expect "... nor one that is mounted" lacks "${out}" "/tree is not mounted"
+cp /tmp/fstab.orig /etc/fstab
+run
+expect "with it gone from fstab: exit 0" test "${rc}" -eq 0
 
 printf '\n%d passed, %d failed\n' "${passed}" "${failed}"
 (( failed == 0 ))

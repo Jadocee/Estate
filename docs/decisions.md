@@ -952,13 +952,16 @@ through the host's own `alert.sh`. Its thresholds are in `.env`:
 - memory available under 10 %
 - a container past 75 % of its PID limit (2026-11-16)
 - a Pi's SoC at 80 °C, or throttled by its firmware
+- a filesystem `/etc/fstab` mounts at boot, not mounted (2026-12-15)
 
 **Why.** Status was up or down, so a disk filling or memory running out first
-showed as an outage. Every host already alerts on a failed unit, so the check
-is a unit that fails. `alert.sh` holds the first failure, reports the second
-with the breach named, and reminds hourly. On the Pi each success also
-reaches Uptime Kuma, so a stopped timer pages there. On the other hosts,
-`make smoke` fails while the timer is not running.
+showed as an outage. A host whose disk is mounted with `nofail`, as the media
+VM's library is, boots without it and says nothing (media/docs/decisions.md).
+Every host already alerts on a failed unit, so the check is a unit that fails.
+`alert.sh` holds the first failure, reports the second with the breach named,
+and reminds hourly. On the Pi each success also reaches Uptime Kuma, so a
+stopped timer pages there. On the other hosts, `make smoke` fails while the
+timer is not running.
 
 A push to Uptime Kuma from each VM was weighed and left. It needs an
 unauthenticated route and a token on each VM, for what the VM's own alert

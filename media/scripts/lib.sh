@@ -154,6 +154,20 @@ MEDIA_ARCHIVE='media-[0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9]-[0-9][0-9][0-9][0-
 # shellcheck disable=SC2034  # read by backup.sh, restore.sh and smoke.sh
 MEDIA_RESTORE_STATE=/var/lib/selfhost-media/restore-unfinished
 
+# Refuses a BACKUP_DEST whose filesystem /etc/fstab mounts and is not mounted
+# now. Its disk missing at boot, nofail leaves the empty directory beneath it,
+# on the VM's own disk: the timer's archives would fill that disk, and a drill
+# or a restore would find none there (docs/decisions.md).
+require_backup_dest() {
+  local target
+  while read -r target; do
+    [[ "${target}" == /* && "${target}" != / && "${BACKUP_DEST%/}/" == "${target%/}/"* ]] || continue
+    mountpoint -q "${target}" ||
+      { echo "${target}, where /etc/fstab mounts BACKUP_DEST's filesystem, is not mounted. Nothing was done: make storage mounts it." >&2; exit 1; }
+  done < <(findmnt -s -n -l -o TARGET 2>/dev/null)
+  return 0
+}
+
 # One backup, drill or restore at a time, and what a run killed outright left
 # in BACKUP_DEST removed once the lock is held. Each makes its working files
 # there, a backup its .staging-* and media-*.tar.gz.partial and a drill or a

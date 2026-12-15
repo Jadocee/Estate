@@ -874,7 +874,7 @@ qmrestore vmbackup:backup/vzdump-qemu-<vmid>-<stamp>.vma.zst 9<vmid> \
   --storage local-lvm --unique 1
 qm set 9<vmid> --onboot 0 --net0 "$(qm config 9<vmid> | sed -n 's/^net0: //p'),link_down=1"
 qm set 9<vmid> --delete hostpci0     # the media VM's copy alone: its card is in use
-time qm start 9<vmid>                # then its console: a login, or for the media VM's copy emergency mode
+time qm start 9<vmid>                # then its console: a login
 qm stop 9<vmid> && qm destroy 9<vmid> --purge
 ```
 
@@ -884,9 +884,10 @@ the original's **Start at boot**, which `--onboot 0` turns off, so a reboot
 before the destroy cannot start the copy beside the original. A restore writes a
 `backup=0` disk's line back commented out (`restore_update_config_line` in
 qemu-server's `QemuServer.pm`), so the media VM's copy never meets the library
-HDD. The copy waits for the two filesystems its `fstab` mounts and, about 90
-seconds on, stops in emergency mode, which proves its system disk as a login
-would. Its firewall file comes back with the copy and goes with `qm destroy`.
+HDD. Its `fstab` mounts the library's two filesystems with `nofail`, so it
+comes to a login without them, and the containers that need them stay down
+(media/docs/decisions.md). Its firewall file comes back with the copy and
+goes with `qm destroy`.
 
 Write down how long the restore and the boot took, with the date, in the
 VM's `docs/records.md`: that is the number a lost SSD will cost.

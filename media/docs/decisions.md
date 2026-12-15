@@ -1088,6 +1088,27 @@ erases a library. Mounting over files hides them, and the stack seems to
 have lost them. `/dev/sdb` in `fstab` mounts the wrong disk after a boot
 that names the disks in another order.
 
+### The library disk's mounts are `nofail` (2026-12-15)
+
+`storage.sh` writes both of the library disk's lines in `/etc/fstab` with
+`nofail`, and adds it to a line an earlier run wrote without it. Quadlet
+gives each container a `RequiresMountsFor=` on every host path it binds, so
+none that binds `DATA_ROOT` starts before the library is mounted.
+`backup.sh` and `restore.sh` refuse a `BACKUP_DEST` whose filesystem
+`fstab` mounts and is not mounted. `host-health.sh` fails any filesystem
+`fstab` mounts at boot that is not mounted, which alerts.
+
+**Why.** Without `nofail`, a disk missing or failed at boot holds up
+`local-fs.target`, and about 90 seconds on the VM stops in emergency mode:
+no SSH, no smoke test and no alert, with only the Proxmox console to reach
+it. With it, the VM boots, and what needs the disk waits for it rather than
+writing into the empty directory beneath the mount, on the 64 GiB OS disk.
+
+**What a naive change would break.** `nofail` without the refusals lets a
+night's archive land on the OS disk, and without the health check a VM that
+booted without its library says nothing. Removing it brings emergency mode
+back.
+
 ### One `/data` tree (2026-10-08)
 
 The \*arrs mount it whole. qBittorrent, Unpackerr and qui see `torrents/`,
