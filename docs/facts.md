@@ -151,7 +151,7 @@ from its Go module's source at that version, in `/usr/local/bin`.
 | dbus-user-session | debian | `>=1.16.6-0+deb13u1` | apps, personal, renovate | packages step |
 | python3-yaml | debian | `>=6.0.2-1` | all | packages step |
 | bind9-dnsutils | debian | `>=1:9.20.30-1~deb13u1` | gateway, standby | packages step |
-| openssl | debian | `>=3.5.10-1~deb13u1` | gateway, standby | packages step |
+| openssl | debian | `>=3.5.10-1~deb13u1` | gateway, standby, media | packages step |
 | logrotate | debian | `>=3.22.0-1` | gateway | packages step |
 | qrencode | debian | `>=4.1.1-2` | gateway | packages step |
 | keepalived | debian | `>=1:2.3.3-1` | standby | packages step |

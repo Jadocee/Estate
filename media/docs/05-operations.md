@@ -100,6 +100,12 @@ With the `qui` profile on, qui reads its session secret from
 that is missing. Run `make reload` after such a pull, and after changing
 `WIREGUARD_PRIVATE_KEY` or `QUI_SESSION_SECRET`.
 
+To give the VM a new Mullvad key, empty `WIREGUARD_PRIVATE_KEY` and
+`WIREGUARD_ADDRESSES` and run `make reload` on a terminal: its `vpn` step
+registers a new device with the account number. The old device stays on the
+account, and counts towards its limit, until it is removed on Mullvad's
+account page.
+
 ## The download side
 
 `make downloads` converges what `config/static/downloads/downloads.yaml`
@@ -335,6 +341,8 @@ stacks hang in their start.
 | `backup.sh` refuses, or `make smoke` says, a restore has not finished | A restore stopped part-way. Run it again, or, with `CONFIG_ROOT` known good, remove `/var/lib/selfhost-media/restore-unfinished` |
 | `media-drill` fails with "podman could not run pg_restore" | Podman could not pull the Postgres image the stacks pin, which nothing else keeps unless `stats` or `iptv` is on, and Docker Hub limits anonymous pulls. Podman's own line before it says why. The archive was not judged: `make drill` once the pull succeeds |
 | gluetun never becomes healthy. Its log shows handshake or i/o timeouts | The tunnel's port is not `VPN_ENDPOINT_PORT`, so the VM drops it: `sudo nft list chain inet media forward` shows the "nothing else leaves the VPN bridge" counter rising. Or the provider rejected the key or address |
+| The `vpn` step says the account already has as many devices as Mullvad allows | It names each device with the date it was added. Remove one on Mullvad's account page, then `./scripts/setup.sh --from vpn` |
+| The `vpn` step says `SERVER_COUNTRIES` or `SERVER_CITIES` names a place where Mullvad has no WireGuard relay, or that the two match none | A misspelt or retired location, with which gluetun would find no server. The message lists Mullvad's cities in those countries. Correct `.env`, then `make reload` |
 | gluetun healthy, but nothing resolves in the namespace | The DNS-over-TLS upstream is unreachable through the provider. gluetun's log names it |
 | A LAN host other than the Pi reaches a UI directly | `table inet media` is not loaded: `make firewall-check`, then `make firewall` |
 | An app given another at `VM_MEDIA_HOST` and its port times out, as Profilarr's Sonarr might | The VM's firewall drops a container's connection to a published port, which would otherwise reach the app round Authentik: give it the other's name (`http://sonarr:8989` and so on), or `localhost` inside gluetun's namespace (docs/03-services.md). `sudo nft list chain inet media forward` shows the count of "no container reaches a published port" rising |
