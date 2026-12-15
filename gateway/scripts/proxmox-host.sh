@@ -829,6 +829,8 @@ mkdir -p "${STATE}"
 now="$(date +%s)"
 say() { printf '%s\n' "$*"; }
 arm() { [[ -z "${NIC}" ]] || ethtool -s "${NIC}" wol g || say "Wake-on-LAN could not be armed on ${NIC}."; }
+verb=poweroff
+[[ "${SLEEP}" == suspend ]] && verb=suspend
 
 # Each guest stopped for the sleep, or running at a power-off, as "qm <id>"
 # or "pct <id>", started again unless it runs.
@@ -842,6 +844,7 @@ restart() {
   done <"${STATE}/restart"
   rm -f "${STATE}/restart"
 }
+rollback() { echo 0 >"${RTC}"; restart; }
 
 if [[ "${1:-}" == --woke ]]; then
   echo "${now}" >"${STATE}/woke"
@@ -863,8 +866,11 @@ read -r was before 2>/dev/null <"${STATE}/sample" || { was=0; before=0; }
 (( dry )) || echo "${now} ${bytes}" >"${STATE}/sample"
 
 [[ -n "${URL}" ]] || { say "${CONF} names no URL, so the host stays up."; exit 0; }
-if ! answer="$(curl -fsS --max-time 15 --proto =https "${URL}" 2>&1)"; then
-  say "The Pi did not answer at ${URL}, so the host stays up: ${answer}"
+# AdGuard's rewrite gives the waker's name the Pi's own address
+# (docs/01-install.md), so the address curl reached is the Pi's. curl writes it
+# after its error line on a failure too.
+if ! answer="$(curl -fsS --max-time 15 --proto =https -w '\npi=%{remote_ip}\n' "${URL}" 2>&1)"; then
+  say "The Pi did not answer at ${URL}, so the host stays up: $(head -n 1 <<<"${answer}")"
   exit 0
 fi
 get() { sed -n "s/^$1=//p" <<<"${answer}" | head -n 1; }
@@ -894,7 +900,28 @@ woke="$(cat "${STATE}/woke" 2>/dev/null || echo 0)"
 (( now - woke < AWAKE * 60 )) && held+=("it woke $(( (now - woke) / 60 )) minutes ago, and stays up ${AWAKE} at least")
 users="$(who 2>/dev/null | awk '{print $1}' | sort -u | paste -sd ' ')"
 [[ -n "${users}" ]] && held+=("${users} logged in")
-pgrep -x vzdump >/dev/null 2>&1 && held+=("a vzdump runs")
+# who lists no SSH session without a terminal, and the web UI or SPICE reached
+# at the host's own address sends no request through Traefik. The Pi's own
+# connections, its probes and Traefik's, are no operator's.
+peers="$(ss -Htn state established '( sport = :22 or sport = :8006 or sport = :3128 )' 2>/dev/null | awk -v pi="$(get pi)" '
+  { p = $4; sub(/:[0-9]+$/, "", p); gsub(/\[|\]/, "", p); sub(/%.*/, "", p); sub(/^::ffff:/, "", p) }
+  p != pi && p != "127.0.0.1" && p != "::1" && !(p in seen) { seen[p]; list = list (list == "" ? "" : " ") p }
+  END { print list }')"
+[[ -n "${peers}" ]] && held+=("${peers} connected to its SSH, web UI or SPICE proxy")
+# Proxmox names each task's worker "task UPID:node:pid:pstart:start:type:id:user:"
+# (fork_worker in RESTEnvironment.pm), so a backup by its schedule runs with
+# no process named vzdump. A console, a migration or an upgrade from the web
+# UI is a task as well.
+tasks="$(pgrep -af '^task UPID:' 2>/dev/null | awk -F: '
+  { t = $6 ($7 == "" ? "" : " " $7) }
+  !(t in seen) { seen[t]; list = list (list == "" ? "" : ", ") t }
+  END { print list }')"
+[[ -n "${tasks}" ]] && held+=("a Proxmox task runs (${tasks})")
+# unattended-upgrade-shutdown waits all day under the same truncated name, so
+# unattended-upgrade is matched by its path.
+if pgrep -x 'apt|apt-get|aptitude|dpkg' >/dev/null 2>&1 || pgrep -f '/unattended-upgrade( |$)' >/dev/null 2>&1; then
+  held+=("apt, dpkg or unattended-upgrades runs")
+fi
 locked="$(grep -l '^lock:' /etc/pve/qemu-server/*.conf /etc/pve/lxc/*.conf 2>/dev/null | sed 's#.*/##; s#\.conf$##' | paste -sd ' ')"
 [[ -n "${locked}" ]] && held+=("guest ${locked} is locked, by a backup, a snapshot or a migration")
 if (( was == 0 || now <= was || now - was > 900 )); then
@@ -909,6 +936,13 @@ elif ! at="$(date -d "${last}" +%s 2>/dev/null)"; then
   held+=("the Pi's time of the last request, ${last}, is not a time")
 elif (( now - at < IDLE * 60 )); then
   held+=("a guest was asked $(( (now - at) / 60 )) minutes ago, within ${IDLE}")
+fi
+# Without a terminal, systemctl looks for systemd's inhibitors only when
+# asked, and --dry-run looks before it stops (systemctl-logind.c and
+# systemctl-start-special.c at v257).
+if ! why="$(systemctl "${verb}" --check-inhibitors=yes --dry-run 2>&1)"; then
+  why="$(grep -Ev '^(Please retry|Alternatively)' <<<"${why}" | paste -sd ' ')"
+  held+=("systemd would refuse to ${verb}: ${why%.}")
 fi
 if (( ${#held[@]} )); then
   printf 'Within the quiet hours, and staying up: %s.\n' "${held[@]}"
@@ -942,19 +976,23 @@ if [[ "${SLEEP}" == suspend ]]; then
     qm status "${id}" 2>/dev/null | grep -q 'status: running' || continue
     if ! qm shutdown "${id}" --timeout 300; then
       say "VM ${id} did not shut down within five minutes, so the host stays up."
-      echo 0 >"${RTC}"
-      restart
+      rollback
       exit 1
     fi
     echo "qm ${id}" >>"${STATE}/restart"
   done
   say "Suspending until ${until}."
-  systemctl suspend
 else
   { qm list 2>/dev/null | awk 'NR > 1 && $3 == "running" {print "qm " $1}'
     pct list 2>/dev/null | awk 'NR > 1 && $2 == "running" {print "pct " $1}'; } >"${STATE}/restart"
   say "Powering off until ${until}."
-  systemctl poweroff
+fi
+# logind refuses an inhibited sleep even unasked (logind-dbus.c at v257), so a
+# refusal puts back what the run changed.
+if ! why="$(systemctl "${verb}" --check-inhibitors=yes 2>&1)"; then
+  say "systemctl refused to ${verb}, so the host stays up: ${why//$'\n'/ }"
+  rollback
+  exit 1
 fi
 QUIET
 }
@@ -964,7 +1002,7 @@ quiet_unit_text() {
 # Written by gateway/scripts/proxmox-host.sh --quiet-hours.
 [Unit]
 Description=Sleep through the quiet hours once the guests are idle (docs/08-proxmox.md §14)
-After=pve-guests.service
+After=pve-guests.service selfhost-wake.service
 
 [Service]
 Type=oneshot

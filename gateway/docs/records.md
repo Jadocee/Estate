@@ -950,12 +950,13 @@ no list's host, so no topic of a list was named.
 - Not run: against a PlayStation 5 or a delivery app, on the Pi, or with the
   Game Console list from its own host.
 
-### The Proxmox host's script (2026-12-14)
+### The Proxmox host's script (2026-12-15)
 
 `tests/proxmox-host.sh` ran `scripts/proxmox-host.sh` in a Debian 13 container
 dressed as a fresh Proxmox VE 9 host, its enterprise repositories on, trixie's
 OpenSSH running, root's `authorized_keys` a link into `/etc/pve` and the node's
-name its address in `/etc/hosts`: 201 of 201.
+name its address in `/etc/hosts`: 210 of 210. On 2026-12-14, before the quiet
+hours' new holds and the refusal below, 201 of 201.
 
 - With no key for root it exited 1, naming `ssh-copy-id`, and wrote no policy.
   It had turned the enterprise repositories off, in deb822 files and a `.list`,
@@ -1030,6 +1031,20 @@ name its address in `/etc/hosts`: 201 of 201.
   next run stayed up as just woken. With poweroff it listed every running
   guest, shut none down itself and powered off. `--check` passed, failed
   Wake-on-LAN off, and `--quiet-hours off` removed every file.
+- With stand-ins for `ss` and `pgrep`, the dry run stayed up for a client on
+  the LAN connected to the web UI and SSH, naming it once, and not for the
+  host's own connections or the Pi's, at the address curl reached. With no
+  answer, it gave curl's error line alone. It stayed up for a backup by its
+  schedule and an apt update, as Proxmox names their workers, naming each,
+  for unattended-upgrades upgrading and for dpkg, and not for
+  `unattended-upgrade-shutdown` waiting. An inhibitor on suspend held it up
+  by name. One taken after the dry run made the run exit 1, clear the alarm,
+  start VM 101 again and drop the list. Suspend and poweroff each asked
+  systemd with `--check-inhibitors=yes`.
+- Outside the test, in Debian 13: a Perl process that set `$0` as Proxmox's
+  workers do was named `task UPID:pve:0`, and `pgrep -x vzdump` found
+  nothing. `ss` from iproute2 6.15.0 printed an established connection's
+  peer as its fourth field, as the stand-in does.
 - In the container the governor was neither written nor read, and `--check`
   noted it. Outside the test, its functions read three stand-in cores on
   `performance` with `schedutil` offered, and `systemd-tmpfiles --create`
@@ -1681,12 +1696,26 @@ ran the rotation as the timer does, with the unit's `MemoryDenyWriteExecute` and
 - Not run: the Pi, or a rotation while Podman was wedged, which
   docs/failure-modes.md covers.
 
-### The waking page and the host's question (2026-12-14)
+### The waking page and the host's question (2026-12-15)
 
-Under Podman 4.9.3, Traefik v3.8.2 counting by service on its ping entry
-point, beside a busybox waker as `core.yaml` runs it: as nobody, read-only,
-each file its own read-only mount and the route templates read-only. A
-stand-in guest answered with a health check every 2 seconds, another address
+The pinned busybox ran the page as nobody, with the request file in a
+directory of its own and no network:
+
+- The page wrote the time to its request file, left it as it was when asked
+  again at once and wrote it again 11 seconds on. A file holding words, or
+  nothing, was written over with nothing on stderr, and each time the page
+  was served whole.
+- Under systemd 257 in a Debian 13 container, 25 writes to the request file
+  0.3 seconds apart started a stand-in `gateway-wake.service` five times. The
+  path unit then failed with `unit-start-limit-hit`, and a later write
+  started nothing. With `StartLimitIntervalSec=0` the same writes started it
+  25 times, the path stayed active and a later write started it again.
+- Not run: on the Pi, with a host to wake.
+
+On 2026-12-14, under Podman 4.9.3, Traefik v3.8.2 counting by service on its
+ping entry point, beside a busybox waker as `core.yaml` runs it: as nobody,
+read-only, each file its own read-only mount and the route templates read-only.
+A stand-in guest answered with a health check every 2 seconds, another address
 had nothing listening, and Actual's route kept no access log.
 
 - The dead guest's route answered 502 with the waking page and the waker's
