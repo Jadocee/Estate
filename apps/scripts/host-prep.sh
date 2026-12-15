@@ -50,7 +50,7 @@ if ! getent group "${PGID}" >/dev/null; then
   echo "Created group apps (${PGID})."
 fi
 install -d -m 0755 /var/lib/selfhost-apps
-stack_account_prepare "${STACK_ACCOUNT}" /var/lib/selfhost-apps/podman "${PUID}" "${PGID}"
+stack_account_prepare "${STACK_ACCOUNT}" "${STACK_HOME}" "${PUID}" "${PGID}"
 account="$(getent passwd "${PUID}" | cut -d: -f1)"
 group="$(getent group "${PGID}" | cut -d: -f1)"
 if [[ -n "${SUDO_USER:-}" ]] && ! id -nG "${SUDO_USER}" | tr ' ' '\n' | grep -qx "${group}"; then
@@ -82,9 +82,9 @@ while IFS= read -r dir; do
   install -d -o "${PUID}" -g "${PGID}" -m 0750 "${dir}"
 done < <(apps_dirs)
 # backup.sh or restore.sh makes BACKUP_DEST at its first run. Until then,
-# the nearest directory that exists is the filesystem it will land on. One
-# disk is this VM's design (docs/01-proxmox.md, section 4): the archives undo
-# a mistake made in an app, and only the off-box copy outlives the disk.
+# the nearest directory that exists is the filesystem it will land on. A VM
+# made without a data disk keeps both on its OS disk (docs/01-proxmox.md,
+# section 4), where only the off-box copy outlives the disk.
 backup_on="${BACKUP_DEST}"
 until [[ -d "${backup_on}" ]]; do backup_on="$(dirname "${backup_on}")"; done
 if [[ "$(stat -c %d "${backup_on}")" == "$(stat -c %d "${CONFIG_ROOT}")" ]] &&

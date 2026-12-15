@@ -5,8 +5,8 @@
 # same way: a probe container that could reach nothing at all would otherwise
 # pass every negative test and prove nothing. A check that could not run says
 # so and counts as a failure, never as a pass. One line is neither: with
-# BACKUP_OFFBOX_REMOTE empty, a note says that every archive is on this
-# VM's one disk, which is the operator's decision to make, not a fault.
+# BACKUP_OFFBOX_REMOTE empty, a note says that every archive stays on this
+# host, which is the operator's decision to make, not a fault.
 #
 # What it cannot see from here: that a LAN host other than the Pi is refused
 # at the published ports. The VM is the destination, and its own connections
@@ -834,7 +834,7 @@ fi
 # twenty minutes late, and may take two hours and a quarter, so 28 hours, as
 # the personal VM allows its own.
 if [[ -z "${BACKUP_OFFBOX_REMOTE:-}" ]]; then
-  note "BACKUP_OFFBOX_REMOTE is empty: every archive is on this VM's one disk, and goes with it (docs/05-operations.md, The copy off the VM)"
+  note "BACKUP_OFFBOX_REMOTE is empty: every archive stays on this host, and goes with it (docs/05-operations.md, The copy off the VM)"
 elif [[ -z "${BACKUP_AGE_RECIPIENT:-}" ]]; then
   bad "BACKUP_OFFBOX_REMOTE is set and BACKUP_AGE_RECIPIENT is not, so no push is installed and nothing leaves the VM: set it, then make reload"
 else
@@ -883,6 +883,18 @@ if [[ -x "${baseline}" ]]; then
     done < <("${baseline%/*}/host-health.sh" "${ROOT}" --check 2>&1)
     (( checked )) || bad "tools/host-health.sh --check printed nothing, so the host's resources are unchecked"
   fi
+  # The data disk's mounts, as setup's storage step left them.
+  checked=0
+  while IFS= read -r line; do
+    checked=1
+    case "${line}" in
+      "OK    "*) pass "${line#OK    }" ;;
+      "FAIL  "*) bad "${line#FAIL  }" ;;
+      "note  "*) note "${line#note  }" ;;
+      *) bad "tools/data-disk.sh --check: ${line}" ;;
+    esac
+  done < <("${baseline%/*}/data-disk.sh" "${ROOT}" --check 2>&1)
+  (( checked )) || bad "tools/data-disk.sh --check printed nothing, so the data disk is unchecked"
 else
   bad "tools/ is not checked out beside this directory, so the host's baseline is unchecked: git -C ${ROOT}/.. sparse-checkout add tools"
 fi

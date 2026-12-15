@@ -217,7 +217,7 @@ else
     echo "note: BACKUP_OFFBOX_REMOTE is set and BACKUP_AGE_RECIPIENT is not, so no off-box copy"
     echo "      is installed: backup-push.sh sends nothing off the VM in the clear."
   else
-    echo "note: no off-box copy. The archives share the VM's one disk, and outlive nothing that"
+    echo "note: no off-box copy. The archives stay on this host, and outlive nothing that"
     echo "      takes it. BACKUP_OFFBOX_REMOTE and BACKUP_AGE_RECIPIENT add one (docs/01-proxmox.md, section 4)."
   fi
 fi

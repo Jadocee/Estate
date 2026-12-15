@@ -36,6 +36,7 @@ source "${ROOT}/scripts/lib.sh"
 
 require_root
 load_env "${ROOT}/.env"
+require_backup_dest
 # The timer runs this without validate.sh, and to the prune at the end 0 or
 # an empty value would mean keeping no archive, tonight's included.
 [[ "${BACKUP_KEEP:-}" =~ ^[1-9][0-9]*$ ]] ||

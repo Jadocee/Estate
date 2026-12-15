@@ -1031,9 +1031,9 @@ again: a newly enabled SABnzbd starts on 8080.
 ### One HDD for this VM, with the archives on a partition of their own (2026-11-07)
 
 `DATA_ROOT` and `BACKUP_DEST` are two filesystems on the HDD passed whole to
-the VM. The host's other HDD is not the estate's, and nothing here touches
-it. The host's weekly dump holds the OS disk alone, the HDD marked
-`backup=0` (the gateway's docs/08-proxmox.md, section 12).
+the VM. The host's other HDD is the apps and personal VMs' thin pool, and
+nothing here touches it. The host's weekly dump holds the OS disk alone, the
+HDD marked `backup=0` (the gateway's docs/08-proxmox.md, section 12).
 
 **Why.** The archives must not sit on the disk they protect, so they are on
 the HDD, while `CONFIG_ROOT` is on the SSD: either disk's loss is recovered

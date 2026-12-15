@@ -140,6 +140,41 @@ at mode 600 passed, and at 644, 640 and 604 each failed, naming the mode.
 
 Not run: on this VM.
 
+### The data disk, by script (2026-12-15)
+
+`tests/data-disk.sh` ran `../tools/data-disk.sh`, the `storage` step, in a
+privileged container of the pinned `debian:trixie` image on loop disks,
+kernel 6.18, with the fixtures' `.env`: 43 passed, 0 failed. Its first run,
+before the refusal of another VM's disk, passed 41 of 41.
+
+- With no disk it changed nothing and said so. A `BACKUP_DEST` whose parent
+  is `/srv` was refused, with nothing written to the disk.
+- A blank 64 GiB disk took a GPT table of `backup`, 13107 MiB, and `podman`,
+  the rest, both ext4, nothing on `podman` held back for root. Both were
+  mounted by label from `fstab` with `nofail`, under one marker. The
+  account's home moved onto `podman` with every owner, mode, link count,
+  overlay whiteout, opaque attribute and checksum the same, and the archive
+  in `BACKUP_DEST` onto `backup`. Nothing was left beneath either mount.
+  `user@2000.service` was made to require the home's mount. A second run
+  changed nothing.
+- A drop-in removed, a line without `nofail` and an unmounted `backup` each
+  failed `--check`, and the next run put each back.
+- The disk kept and the VM rebuilt, it was taken as it was, its files at a
+  home that did not exist. The same disk given to the personal VM was
+  refused, naming the `apps` archives on it, and nothing was mounted.
+- Refused: a disk with another filesystem, left untouched, one under 8 GiB,
+  `podman` on ext2, an `fstab` mounting the label elsewhere, a mount beneath
+  the home, a home that is a mount of something else and an account whose
+  processes outlived 30 seconds, its home not moved. An XFS disk labelled
+  `podman` with no `backup` was taken, `BACKUP_DEST` left where it was.
+- A 1.1 TiB disk's `backup` was held to 204800 MiB. The personal VM's disk
+  was mounted at its own account's home, which its manager was made to wait
+  for.
+
+The step on a VM booted from the pinned image, with the disk gone at boot and
+the VM made again around it, is recorded in the gateway's docs/records.md,
+The LAN VMs' script.
+
 ## The firewall
 
 ### The namespace's drops (2026-11-27)

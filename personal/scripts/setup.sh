@@ -19,12 +19,13 @@ source "${ROOT}/scripts/lib.sh"
 source "${ROOT}/../tools/progress.sh" ||
   { echo "tools/ is not checked out beside this directory: git -C ${ROOT}/.. sparse-checkout add tools" >&2; exit 1; }
 
-STEPS=(packages preflight env validate host firewall stack household schedule backup)
+STEPS=(packages preflight env validate storage host firewall stack household schedule backup)
 declare -A WHAT=(
   [packages]="Podman and Debian's other packages at their floors (root)"
   [preflight]="the tools, and that .env describes this host"
   [env]="generate every empty secret in .env, never one a database already holds, and derive each sign-in secret from SSO_SEED"
   [validate]="scripts/validate.sh --install: .env and what it makes, printing only what fails"
+  [storage]="partition a blank data disk from the host's HDD, or take one labelled podman, and mount it for the account's images and BACKUP_DEST (root)"
   [host]="the account and its Podman, the trees, bridge filtering, the networks and the OS baseline (root)"
   [firewall]="table inet personal, with a 120-second revert unless kept (root)"
   [stack]="pull the images, build the household job's, start everything COMPOSE_PROFILES enables, and set Wallos and Ghostfolio up (root)"
@@ -32,7 +33,7 @@ declare -A WHAT=(
   [schedule]="the backup, off-VM copy, drill, smoke and household timers (root)"
   [backup]="an archive now, which smoke requires and the first drill reads (root)"
 )
-RELOAD_STEPS=(packages env validate host firewall stack household schedule)
+RELOAD_STEPS=(packages env validate storage host firewall stack household schedule)
 
 mode=all from="" only="" dry=false
 while (( $# )); do
@@ -254,6 +255,7 @@ GEN
 }
 
 step_validate() { ./scripts/validate.sh --install; }
+step_storage() { as_root "${ROOT}/../tools/data-disk.sh" "${ROOT}"; }
 step_host() { as_root ./scripts/host-prep.sh; }
 step_firewall() {
   if [[ "${mode}" == reload ]] && as_root ./scripts/firewall.sh --check; then

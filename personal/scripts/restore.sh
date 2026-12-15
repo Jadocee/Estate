@@ -20,6 +20,7 @@ source "${ROOT}/scripts/lib.sh"
 
 require_root
 load_env "${ROOT}/.env"
+require_backup_dest
 
 mode=restore
 minutes=0

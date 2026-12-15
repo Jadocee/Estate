@@ -145,6 +145,12 @@ out="$(apply apps "${NET[@]}" alex --gpu 01:00)"; rc=$?
 expect "--gpu for the apps VM: refused" has "${out}" "--gpu is the media VM's alone"
 out="$(apply apps "${NET[@]}" alex --data-disk /dev/disk/by-id/ata-TEST_DISK)"; rc=$?
 expect "--data-disk for the apps VM: refused" has "${out}" "--data-disk is the media VM's alone"
+out="$(apply media "${NET[@]}" alex --hdd 64)"; rc=$?
+expect "--hdd for the media VM: refused" has "${out}" "--hdd is the apps and personal VMs' alone"
+out="$(apply apps "${NET[@]}" alex --hdd 5000)"; rc=$?
+expect "a data disk past 4096 GiB: refused" has "${out}" "--hdd takes the data disk's size in GiB, 4096 at most, 0 for none, or keep."
+out="$(apply personal "${NET[@]}" alex --hdd 064)"; rc=$?
+expect "... and a size written with a leading zero" has "${out}" "--hdd takes the data disk's size in GiB"
 out="$(apply media "${NET[@]}" alex --data-disk /dev/sdb)"; rc=$?
 expect "a library disk by a name that can change at boot: refused" has "${out}" "is not a whole disk under /dev/disk/by-id"
 out="$(apply media "${NET[@]}" alex --data-disk /dev/disk/by-id/ata-TEST_DISK-part1)"; rc=$?
@@ -256,6 +262,12 @@ def die(msg, code=255):
 
 def path(vmid, what):
     return "%s/%s.%s" % (STATE, vmid, what)
+
+
+# A thin volume of storage hdd, by its name. It outlives the VM's own files,
+# as the HDD's pool outlives a lost SSD.
+def volume(name):
+    return "%s/hdd-%s.raw" % (STATE, name)
 
 
 def load(vmid):
@@ -423,12 +435,14 @@ def start(vmid):
             "-display", "none", "-serial", "file:%s" % path(vmid, "console"),
             "-daemonize", "-pidfile", path(vmid, "pid")]
     if "scsi1" in conf:
-        # The host's disk, which a container cannot open, as a sparse file
-        # of 20 GiB under the name Proxmox gives the drive.
-        lib = path(vmid, "scsi1.raw")
+        # The host's disk, which a container cannot open, as a sparse file of
+        # its size, or a thin volume of storage hdd, under the name Proxmox
+        # gives the drive.
+        vol = re.match(r"hdd:(vm-\d+-disk-\d+),", conf["scsi1"])
+        lib = volume(vol.group(1)) if vol else path(vmid, "scsi1.raw")
         if not os.path.exists(lib):
             with open(lib, "wb") as f:
-                f.truncate(20 << 30)
+                f.truncate(int(re.search(r"size=(\d+)G", conf["scsi1"]).group(1)) << 30)
         cmd += ["-device", "virtio-scsi-pci,id=virtioscsi1,bus=pci.3,addr=0x2",
                 "-drive", "file=%s,if=none,id=drive-scsi1,format=raw,cache=unsafe" % lib,
                 "-device", "scsi-hd,bus=virtioscsi1.0,drive=drive-scsi1,id=scsi1"]
@@ -498,9 +512,21 @@ def qm(args):
                     cicustom(v)
                 elif k == "scsi1":
                     m = re.fullmatch(r"(/dev/disk/by-id/[^,]+),(.*)", v)
-                    if not m or not os.path.exists(m.group(1)):
+                    h = re.fullmatch(r"hdd:(\d+),(.*)", v)
+                    kept = re.fullmatch(r"hdd:(vm-\d+-disk-\d+),(.*)", v)
+                    if h and os.path.exists(STATE + "/hdd"):
+                        n = 0
+                        while os.path.exists(volume("vm-%d-disk-%d" % (vmid, n))):
+                            n += 1
+                        with open(volume("vm-%d-disk-%d" % (vmid, n)), "wb") as f:
+                            f.truncate(int(h.group(1)) << 30)
+                        v = "hdd:vm-%d-disk-%d,%s,size=%sG" % (vmid, n, h.group(2), h.group(1))
+                    elif kept and os.path.exists(volume(kept.group(1))):
+                        v = "hdd:%s,%s,size=%dG" % (kept.group(1), kept.group(2), os.path.getsize(volume(kept.group(1))) >> 30)
+                    elif not m or not os.path.exists(m.group(1)):
                         die("400 Parameter verification failed.\nscsi1: unable to parse drive options")
-                    v = "%s,%s,size=20G" % (m.group(1), m.group(2))
+                    else:
+                        v = "%s,%s,size=20G" % (m.group(1), m.group(2))
                 elif k == "hostpci0" and not re.fullmatch(r"0000:[0-9a-f]{2}:[0-9a-f]{2},pcie=1", v):
                     die("400 Parameter verification failed.\nhostpci0: invalid format")
                 conf[k] = v
@@ -592,7 +618,20 @@ def pvesh(args):
 
 
 def pvesm(args):
-    if args[:2] == ["set", "local"] and len(args) == 4 and args[2] == "--content":
+    if args == ["status", "--storage", "hdd"]:
+        if not os.path.exists(STATE + "/hdd"):
+            die("storage 'hdd' does not exist")
+        print("Name             Type     Status           Total            Used       Available        %")
+        print("hdd           lvmthin     active      1855037440               0      1855037440    0.00%")
+    elif args[:2] == ["list", "hdd"] and (len(args) == 2 or (len(args) == 4 and args[2] == "--vmid")):
+        if not os.path.exists(STATE + "/hdd"):
+            die("storage 'hdd' does not exist")
+        print("Volid                Format  Type              Size VMID")
+        for f in sorted(os.listdir(STATE)):
+            m = re.fullmatch(r"hdd-(vm-(\d+)-disk-\d+)\.raw", f)
+            if m and (len(args) == 2 or m.group(2) == args[3]):
+                print("hdd:%-16s raw     images    %12d %s" % (m.group(1), os.path.getsize(STATE + "/" + f), m.group(2)))
+    elif args[:2] == ["set", "local"] and len(args) == 4 and args[2] == "--content":
         s = storage()
         s["content"] = args[3]
         with open(STATE + "/storage.json", "w") as f:
@@ -723,8 +762,13 @@ expect "an image that is not the one pinned: exit 1" test "${rc}" -eq 1
 expect "... saying so" has "${out}" "is not the one pinned"
 expect "... nothing left in the import directory" test -z "$(ls -A "${IMPORT}")"
 expect "... and no VM made" test "$(pvesh get /cluster/resources --type vm --output-format json)" = "[]"
+out="$(apply apps "${NET[@]}" alex --hdd 32)"; rc=$?
+expect "--hdd on a host without storage hdd: refused" has "${out}" "--hdd 32 asks for a data disk, and this host has no active storage hdd"
+expect "... and no VM made" test "$(pvesh get /cluster/resources --type vm --output-format json)" = "[]"
 
 section "6. the apps VM, made"
+# The host's second HDD a thin pool, as proxmox-host.sh --hdd makes it.
+touch "${FAKE}/hdd"
 : >"${IMPORT}/debian-13-generic-amd64-20260101-0001.qcow2"
 start=${SECONDS}
 out="$(apply apps "${NET[@]}" alex)"; rc=$?
@@ -743,6 +787,8 @@ done
 expect "config: the disk 32G with discard, iothread and ssd" grep -qE '^scsi0: local-lvm:vm-100-disk-1,discard=on,iothread=1,ssd=1,size=32G$' <<<"${conf}"
 expect "config: EFI with the keys pre-enrolled" grep -qE '^efidisk0: local-lvm:vm-100-disk-0,efitype=4m,pre-enrolled-keys=1' <<<"${conf}"
 expect "config: vmbr0, VLAN 1, the firewall ticked" grep -qE '^net0: virtio=BC:24:11:[0-9A-F:]{8},bridge=vmbr0,firewall=1,tag=1$' <<<"${conf}"
+expect "config: a data disk of 64 GiB on storage hdd, out of backups" grep -qx 'scsi1: hdd:vm-100-disk-0,backup=0,iothread=1,discard=on,size=64G' <<<"${conf}"
+expect "... named in the summary" has "${out}" "Its data disk, 64 GiB thin on the host's HDD (storage hdd), is its scsi1, left out of the host's backups."
 expect "config: no cloud-init drive and no cicustom left" lacks "${conf}" "cloudinit"
 expect "config: ... nor cicustom" lacks "${conf}" "cicustom"
 expect "the snippets taken away" test -z "$(ls -A /var/lib/vz/snippets)"
@@ -793,13 +839,72 @@ out="$(timeout 30 ssh -p "${port}" -o BatchMode=yes -o PreferredAuthentications=
        -o StrictHostKeyChecking=yes alex@127.0.0.1 true 2>&1)"
 expect "a password not offered over SSH" has "${out}" "Permission denied (publickey)"
 
-section "8. again, for the same VM"
+section "8. the apps VM's data disk"
+D=/dev/disk/by-id/scsi-0QEMU_QEMU_HARDDISK_drive-scsi1 AH=/var/lib/selfhost-apps/podman
+out="$(vm_ssh 100 alex@127.0.0.1 "lsblk -ndbo SIZE ${D}")"
+expect "the data disk in the VM, 64 GiB under the name the step looks for" test "${out}" = 68719476736
+tar -C /tree -cf - apps/scripts/lib.sh tools/podman.sh tools/data-disk.sh | vm_ssh 100 alex@127.0.0.1 'mkdir -p t && tar -C t -xf -'
+vm_ssh 100 alex@127.0.0.1 'cat >t/apps/.env' </tree/tests/fixtures/apps.env
+# The stack's account with its manager kept running by lingering, as the
+# host step leaves it, and what an image pull leaves in its home.
+printf '%s\n' "${op_pw}" | vm_ssh 100 alex@127.0.0.1 "sudo -S -p '' sh -c 'groupadd -g 2000 apps && install -d /var/lib/selfhost-apps && useradd -u 2000 -g 2000 -M -d ${AH} -s /usr/sbin/nologin apps && install -d -o 2000 -g 2000 -m 0700 ${AH} && loginctl enable-linger apps && runuser -u apps -- sh -c \"mkdir -p ${AH}/.local/share/containers/storage && echo layer >${AH}/.local/share/containers/storage/layer\" && for i in \$(seq 60); do [ -S /run/user/2000/bus ] && break; sleep 1; done && systemctl is-active user@2000.service'" >/dev/null
+out="$(printf '%s\n' "${op_pw}" | vm_ssh 100 alex@127.0.0.1 "sudo -S -p '' sh -c 't/tools/data-disk.sh t/apps && t/tools/data-disk.sh t/apps --check && findmnt -nro TARGET -M ${AH} && findmnt -nro TARGET -M /srv/backup && systemctl is-active user@2000.service && cat ${AH}/.local/share/containers/storage/layer && stat -c %U:%a ${AH}'")"
+expect "the storage step partitions the blank data disk" has "${out}" "Partitioning ${D}, which is blank: 13107 MiB labelled backup, and the rest labelled podman."
+expect "... moves the account's home onto it" has "${out}" "Moving what ${AH} holds onto"
+expect "... mounts podman at the home and backup at BACKUP_DEST's parent" bash -c 'grep -qx "$2" <<<"$1" && grep -qx /srv/backup <<<"$1"' _ "${out}" "${AH}"
+expect "... the account's manager running again, the home whole and still its own" bash -c 'grep -qx active <<<"$1" && grep -qx layer <<<"$1" && grep -qx apps:700 <<<"$1"' _ "${out}"
+expect "... its check passing" bash -c 'grep -q "^OK    user@2000.service requires" <<<"$1" && ! grep -q "^FAIL" <<<"$1"' _ "${out}"
+# The disk gone at the next boot, as a failed one would be: with its labels
+# changed, neither line in fstab finds a device.
+boot="$(vm_ssh 100 alex@127.0.0.1 cat /proc/sys/kernel/random/boot_id)"
+printf '%s\n' "${op_pw}" | vm_ssh 100 alex@127.0.0.1 "sudo -S -p '' sh -c 'systemctl stop user@2000.service && umount ${AH} /srv/backup && e2label \$(findfs LABEL=podman) gone-podman && e2label \$(findfs LABEL=backup) gone-backup && reboot'" >/dev/null
+start=${SECONDS}
+until now="$(vm_ssh 100 -o ConnectTimeout=10 alex@127.0.0.1 cat /proc/sys/kernel/random/boot_id)" &&
+      [[ "${now}" =~ ^[0-9a-f-]{36}$ && "${now}" != "${boot}" ]] || (( SECONDS - start >= 600 )); do sleep 5; done
+expect "with the data disk gone, the apps VM still boots to a login" test "${now}" != "${boot}"
+# The mounts wait for their devices for 90 seconds, then fail, and the
+# account's manager with them.
+out="$(printf '%s\n' "${op_pw}" | vm_ssh 100 alex@127.0.0.1 "sudo -S -p '' sh -c 'for i in \$(seq 60); do [ -z \"\$(systemctl list-jobs --no-legend)\" ] && break; sleep 5; done; systemctl show -p ActiveState --value user@2000.service; findmnt -nro TARGET -M ${AH} || echo unmounted; find ${AH} -mindepth 1 | head -n 1; systemctl is-system-running; journalctl -b -u user@2000.service --no-pager'")"
+expect "... the account's manager kept down, nothing written beneath the home" \
+  bash -c 'grep -qx inactive <<<"$1" && grep -qx unmounted <<<"$1" && ! grep -q "^/var/lib/selfhost-apps/podman/" <<<"$1"' _ "${out}"
+expect "... for want of the home's mount" has "${out}" "Dependency failed for user@2000.service"
+expect "... and not in emergency mode" bash -c '! grep -qxE "maintenance|stopping|offline" <<<"$1"' _ "${out}"
+out="$(printf '%s\n' "${op_pw}" | vm_ssh 100 alex@127.0.0.1 "sudo -S -p '' sh -c 'e2label \$(findfs LABEL=gone-podman) podman && e2label \$(findfs LABEL=gone-backup) backup && t/tools/data-disk.sh t/apps && findmnt -nro TARGET -M ${AH} && systemctl is-active user@2000.service && install -d -m 0700 /srv/backup/apps && echo night >/srv/backup/apps/apps-20261214T020000.tar.gz'")"
+expect "the disk back, the storage step mounts it and starts the manager" bash -c 'grep -qx "$2" <<<"$1" && grep -qx active <<<"$1"' _ "${out}" "${AH}"
+
+section "9. again, for the same VM"
 out="$(apply apps "${NET[@]}" alex)"; rc=$?
 expect "refused: exit 1" test "${rc}" -eq 1
 expect "... as apps exists" has "${out}" "A VM called apps exists already"
 qm shutdown 100 --timeout 300
+# The SSD lost and the host made again: VM 100 gone with it, its data disk
+# left on the HDD's pool with the newest archive.
+rm -rf "${FAKE:?}"/100.*
+out="$(apply apps "${NET[@]}" alex)"; rc=$?
+expect "a new data disk where VM 100's is kept: refused rather than leaving it" bash -c '[[ $1 -eq 1 && "$2" == *"Storage hdd holds hdd:vm-100-disk-0, the data disk of a VM 100 made before. --hdd keep attaches it"* ]]' _ "${rc}" "${out}"
+out="$(apply apps "${NET[@]}" alex --hdd keep)"
+expect "--hdd keep without --vmid: refused" has "${out}" "--hdd keep needs --vmid"
+out="$(apply apps "${NET[@]}" alex --vmid 103 --hdd keep)"
+expect "--hdd keep for an ID with no data disk: refused" has "${out}" "--hdd keep attaches the data disk a VM 103 left on storage hdd, and there is none"
+expect "... and no VM made" test "$(pvesh get /cluster/resources --type vm --output-format json)" = "[]"
+out="$(apply apps "${NET[@]}" alex --vmid 100 --hdd keep)"; rc=$?
+expect "--vmid 100 --hdd keep: exit 0" test "${rc}" -eq 0
+expect "... the kept disk attached as it was" grep -qx 'scsi1: hdd:vm-100-disk-0,backup=0,iothread=1,discard=on,size=64G' <<<"$(qm config 100)"
+expect "... and named in the summary" has "${out}" "Its data disk is hdd:vm-100-disk-0, kept from the VM 100 before, as its scsi1"
+op_pw="$(awk '/password, for sudo:/ {print $NF}' <<<"${out}")"
+port="$(cat "${FAKE}/100.port")"
+awk -v p="[127.0.0.1]:${port}" '/for known_hosts:/ {k = 1; next} k && $2 ~ /^ssh-/ {print p, $2, $3; next} {k = 0}' <<<"${out}" >/tmp/known_hosts
+start=${SECONDS}
+until [[ "$(banner "${port}")" == SSH- ]] || (( SECONDS - start >= 600 )); do sleep 5; done
+tar -C /tree -cf - apps/scripts/lib.sh tools/podman.sh tools/data-disk.sh | vm_ssh 100 alex@127.0.0.1 'mkdir -p t && tar -C t -xf -'
+vm_ssh 100 alex@127.0.0.1 'cat >t/apps/.env' </tree/tests/fixtures/apps.env
+printf '%s\n' "${op_pw}" | vm_ssh 100 alex@127.0.0.1 "sudo -S -p '' sh -c 'groupadd -g 2000 apps && install -d /var/lib/selfhost-apps && useradd -u 2000 -g 2000 -M -d ${AH} -s /usr/sbin/nologin apps && install -d -o 2000 -g 2000 -m 0700 ${AH} && loginctl enable-linger apps && for i in \$(seq 60); do [ -S /run/user/2000/bus ] && break; sleep 1; done'" >/dev/null
+out="$(printf '%s\n' "${op_pw}" | vm_ssh 100 alex@127.0.0.1 "sudo -S -p '' sh -c 't/tools/data-disk.sh t/apps && findmnt -nro TARGET -M ${AH} && findmnt -nro TARGET -M /srv/backup && systemctl is-active user@2000.service && cat ${AH}/.local/share/containers/storage/layer /srv/backup/apps/apps-20261214T020000.tar.gz'")"
+expect "the storage step takes the kept disk as it is" bash -c '[[ "$1" != *Partitioning* ]] && grep -qx "$2" <<<"$1" && grep -qx /srv/backup <<<"$1" && grep -qx active <<<"$1"' _ "${out}" "${AH}"
+expect "... the images and the newest archive still on it" bash -c 'grep -qx layer <<<"$1" && grep -qx night <<<"$1"' _ "${out}"
+qm shutdown 100 --timeout 300
 
-section "9. a first boot that never reaches Debian's mirror"
+section "10. a first boot that never reaches Debian's mirror"
 start=${SECONDS}
 export FAKEPVE_MIRROR=dead
 out="$(apply personal "${NET[@]}" bea)"; rc=$?
@@ -815,7 +920,7 @@ expect "... with its cloud-init drive and snippets, to start again" test -s /var
 expect "... and Start at boot still off" grep -qx "onboot: 0" <<<"$(qm config 101)"
 expect "no password shown for a VM that is not made" lacks "${out}" "password, for sudo"
 
-section "10. the media VM, with NVIDIA's card and a library disk"
+section "11. the media VM, with NVIDIA's card and a library disk"
 disk_is
 start=${SECONDS}
 out="$(applyf media "${NET[@]}" alex --gpu auto --data-disk "${DISK}")"; rc=$?

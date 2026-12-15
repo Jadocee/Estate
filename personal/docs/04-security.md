@@ -245,7 +245,7 @@ outside `personal`.
   gateway refuses Nametag's native sign-in and openNutrition's device
   sign-in outright, whose tokens would outlive the session that made them.
   No carve-out is made.
-- **Every archive is on one disk** until `BACKUP_OFFBOX_REMOTE` is set,
+- **Every archive stays on the host** until `BACKUP_OFFBOX_REMOTE` is set,
   which `make validate` and `make smoke` say on every run.
 - **Proxmox's firewall is copied by hand.** Nothing on the VM may write to
   the host, so the host's file can lag `.env`. `make smoke` fails a lag that

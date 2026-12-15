@@ -960,9 +960,9 @@ no list's host, so no topic of a list was named.
 `tests/proxmox-host.sh` ran `scripts/proxmox-host.sh` in a Debian 13 container
 dressed as a fresh Proxmox VE 9 host, its enterprise repositories on, trixie's
 OpenSSH running, root's `authorized_keys` a link into `/etc/pve` and the node's
-name its address in `/etc/hosts`: 215 of 215. On 2026-12-15, before
-`--gpu auto`, 210 of 210, and on 2026-12-14, before the quiet hours' new holds
-and the refusal below, 201 of 201.
+name its address in `/etc/hosts`: 240 of 240. Earlier on 2026-12-15, before
+`--hdd`, 215 of 215, and before `--gpu auto`, 210 of 210, and on 2026-12-14,
+before the quiet hours' new holds and the refusal below, 201 of 201.
 
 - With no key for root it exited 1, naming `ssh-copy-id`, and wrote no policy.
   It had turned the enterprise repositories off, in deb822 files and a `.list`,
@@ -1081,12 +1081,38 @@ and the refusal below, 201 of 201.
   `iwlmvm`, `mt7921e`, `rtw88_8822ce`, `ath10k_pci`, `ath11k_pci`,
   `brcmfmac`, `rtl8xxxu`, `r8723bs`, `btusb`, `hci_uart` and `btmtksdio`,
   each module ahead of the core in its order given `/bin/true`.
+- `--hdd` against stand-in disks and LVM: an SSD, a 2 TB HDD holding an empty
+  GPT, the media VM's partitioned library disk, a USB disk, a second blank HDD
+  and a DVD drive, the SSD's pool as the installer leaves it on 250 GB.
+  `--check` passed that pool at 61%, noted its guests' 144 GiB on its 137 and
+  noted no storage `hdd`. Refused with nothing changed: a name under `/dev` that
+  can change at boot, the library disk and a disk VM 101 has, the library disk's
+  refusal naming its partitions. `auto` with two blank HDDs was refused, naming
+  both by maker and neither the USB disk nor the DVD drive. With one left,
+  `--hdd auto` wiped the empty GPT and made the volume group and a thin pool of
+  1903051864 KiB with 16 GiB of metadata, as Proxmox's Disks > LVM-Thin sizes
+  1.82 TiB. It added storage `hdd`. A second run, by `auto` or by the disk's
+  name, changed nothing. `--check` passed the pool and failed it 93% full and
+  gone with its disk. It noted a data disk whose VM was gone, naming
+  `--vmid 103 --hdd keep`, but not one VM 101 has. Another disk once the pool
+  was made and a storage `hdd` of another kind were refused. A pool made in
+  Disks > LVM-Thin without the storage was adopted, the storage added alone.
+- A stand-in `lvs` that failed for the new pool ended `--check` after the pool's
+  line, without a word, under `pipefail`. The check now counts no guest disk for
+  an `lvs` that fails.
+- Outside the test, the pool's functions ran against LVM 2.03.31 in a Debian 13
+  VM, kernel 6.12.121+deb13-amd64, on a 20 GiB disk: 31 of 31. The pool took
+  17690624 KiB of data and 1048576 KiB of metadata, as Proxmox's sizing gives,
+  with 1179648 KiB left in the volume group. `--check`'s lines held for the pool
+  in use, overcommitted and inactive, and the adoption and the refusals held
+  against real volume groups.
 - Not run: on a Proxmox host. `pveversion` and `pve-firewall` were stand-ins,
   `/etc/pve` an ordinary directory and `pvesh` absent, so no test notification
   was sent and Proxmox never parsed the `cluster.fw` written.
   No card was bound to `vfio-pci` by a real boot. No host slept, woke by its
   alarm or by a magic packet, or ran its cores on `schedutil`. No real radio
-  was blocked, and no host booted with the radios' file.
+  was blocked, and no host booted with the radios' file. No HDD became a pool
+  on a Proxmox host, and Proxmox never read the storage added for it.
   The files follow Proxmox's own writer (proxmox-section-config), which
   writes each property as a tab, its name and its value, in order of name.
 
@@ -1095,11 +1121,13 @@ and the refusal below, 201 of 201.
 `tests/proxmox-vm.sh` ran `scripts/proxmox-vm.sh` against stand-ins for `qm`,
 `pvesh` and `pvesm` that booted the pinned cloud image,
 debian-13-generic-amd64-20261209-2687, under QEMU on q35 with OVMF and Secure
-Boot's keys enrolled, but for the media VM with its card: 157 of 157. Earlier on
-2026-12-15, before the boot without the library disk, 153 of 153, and on
-2026-12-12, before `--gpu auto`, 148 of 148. By Debian's manifests, the image
-differs from 20261208-2686 in dbus 1.16.6 and glibc's 2.41-12+deb13u6 alone, its
-kernel the same.
+Boot's keys enrolled, but for the media VM with its card: 184 of 184. A first
+run failed one check, which still expected the size refusal's earlier wording.
+Earlier on 2026-12-15, before the apps VM's data disk, 157 of 157, and before
+the boot without the library disk, 153 of 153. On 2026-12-12, before
+`--gpu auto`, 148 of 148. By Debian's manifests, the image differs from
+20261208-2686 in dbus 1.16.6 and glibc's 2.41-12+deb13u6 alone, its kernel the
+same.
 
 - Refused before anything was touched: an unknown VM, root as the operator,
   `--convert` for the media VM, an address past 255, a /31, a default route
@@ -1122,6 +1150,9 @@ kernel the same.
   `proxmox-host.sh --gpu` and the reboot), a card another VM has and a library
   disk that is absent, a partition, mounted by the host, holding its LVM, open
   as an encrypted volume or another VM's.
+- `--hdd`, refused before anything was touched: for the media VM, past 4096 GiB,
+  written with a leading zero and `keep` without `--vmid`. Refused on the host
+  with no VM made: `keep` for an ID with no data disk on storage `hdd`.
 - `--gpu auto` took the one display card on `vfio-pci`, and refused with none
   there, naming `proxmox-host.sh --gpu auto` and the reboot, and with two,
   naming both. The card it took was still refused while another VM had it.
@@ -1129,28 +1160,45 @@ kernel the same.
   the card from the first boot, `blacklist nouveau` and `modeset=0`. With
   Intel's card or none it left nouveau alone.
 - The apps VM was made in 3 minutes as apps/docs/01-proxmox.md sizes it, with
-  every line of its config the script sets, `tablet: 0` among them. The script
-  returned once it had started the VM again, and sshd answered 46 seconds
+  every line of its config the script sets, `tablet: 0` among them, and a data
+  disk of 64 GiB from storage `hdd` as `scsi1`, out of the host's backups. The
+  script returned once it had started the VM again, and sshd answered 46 seconds
   later. A first run on this image, which logged in at once, had every login
   reset by the guest before sshd listened, so the test now waits for sshd's
-  banner. cloud-init was then off, its drive and snippets were gone and Start
-  at boot was on. The script printed the ML-DSA-44 and Ed25519 host keys.
+  banner. cloud-init was then off, its drive and snippets were gone and Start at
+  boot was on. The script printed the ML-DSA-44 and Ed25519 host keys.
 - The operator logged in with the ML-DSA-44 key over ML-KEM, the VM signing with
   ML-DSA-44. Inside were the hostname, the fixed address, its route and
   resolver, cloud-init off by its marker, no debian account, a UEFI boot and
   OpenSSH 10.6 from the backports. sudo took the password shown and refused a
   wrong one, sshd offered no password login and root's password was the other
   one shown. A second run for apps was refused.
+- The apps VM's data disk: the guest saw 64 GiB under the name
+  `tools/data-disk.sh` looks for. With the stack's account made and a stand-in
+  image layer in its home, the step partitioned the blank disk, 13107 MiB
+  labelled `backup` and the rest `podman`. It moved the home onto `podman`,
+  mounted `backup` at `BACKUP_DEST`'s parent and started the account's manager
+  again, the layer whole and the home still the account's at mode 700, and its
+  check passed. With both labels changed, as a disk gone at boot would leave
+  them, the VM came to a login, not in emergency mode. The manager stayed down
+  for want of the home's mount, and nothing was written beneath the home.
+  Labelled again, the step mounted both and started the manager.
+- The SSD lost, as a stand-in: with VM 100's own files gone and its data disk
+  left on storage `hdd`, a plain run was refused, naming the kept disk,
+  `--hdd keep` and `pvesm free`. `--vmid 100 --hdd keep` attached the kept disk
+  as it was, and the summary named it. In the new VM, the step partitioned
+  nothing, mounted both and started the account's manager, the image layer and
+  the newest archive still there.
 - A first boot that never reached Debian's mirror: the VM powered itself off,
   and the script exited 1, naming the log to read and how to start again. It
   left the VM stopped with its drive and snippets, Start at boot off, and showed
   no password.
 - The media VM with NVIDIA's card at `01:00`, found by `--gpu auto`, and a
   library disk of 20 GiB, the card a stand-in in the host's config alone: VM 102
-  was made in 4 minutes as media/docs/01-proxmox.md sizes it, with EFI and no
+  was made in 5 minutes as media/docs/01-proxmox.md sizes it, with EFI and no
   keys enrolled, the card as `hostpci0` with PCI Express, the disk as `scsi1`
   out of backups with its own I/O thread and Start at boot off until the card is
-  proven. sshd answered 51 seconds after the script returned. Inside,
+  proven. sshd answered 45 seconds after the script returned. Inside,
   `blacklist nouveau` was in the initramfs the VM booted, Secure Boot was off
   and the disk was a `/dev/sd` device. media's `scripts/storage.sh` partitioned
   it, mounted `media` at `DATA_ROOT` and `backup` at `BACKUP_DEST`'s parent,

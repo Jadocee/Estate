@@ -3,7 +3,7 @@ SHELL := /bin/bash
 # estate's one tool for them, which asks for sudo itself (../tools/stack.sh).
 STACK := ../tools/stack.sh .
 
-.PHONY: help setup env-import purge reinstall packages reload validate up down restart pull update logs ps smoke \
+.PHONY: help setup env-import purge reinstall packages reload validate up down restart pull update logs ps smoke storage \
         backup backup-push backup-verify drill restore firewall firewall-check proxmox-firewall \
         check-tags household household-check settle mirror feeds inbox inbox-google circle \
         nutrition
@@ -53,6 +53,9 @@ ps: ## Each unit's state and its container's, health included
 
 smoke: ## Prove the running stack works and does not leak
 	@sudo ./scripts/smoke.sh
+
+storage: ## Partition a blank data disk, or take one labelled podman, and mount it for the account's images and BACKUP_DEST
+	@sudo ../tools/data-disk.sh .
 
 # backup.sh creates BACKUP_DEST root-owned at 0700, so the drill needs root to
 # read what the nightly timer writes.

@@ -121,7 +121,7 @@ This host has three disks:
 |---|---|---|
 | the 250 GB SSD | Proxmox VE, and every VM's OS disk (`local-lvm`) | the gateway's docs/08-proxmox.md |
 | one HDD | this VM's library, `DATA_ROOT`, and on a partition of its own the nightly archives, `BACKUP_DEST` | option a, below |
-| the other HDD | nothing of this stack's: it is yours, and nothing here touches it | |
+| the other HDD | nothing of this stack's: the thin pool `hdd`, which holds the apps and personal VMs' data disks | the gateway's docs/08-proxmox.md, section 10 |
 
 The archives sit on the HDD rather than beside `CONFIG_ROOT` on the SSD, so
 that either disk's loss is recovered from the other:

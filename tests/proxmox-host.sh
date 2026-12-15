@@ -17,7 +17,8 @@
 # The key is fetched here and checked against the checksum Proxmox's
 # Package_Repositories page gives, then handed to the container read only.
 # The container runs on the host's network so that a proxy the caller's
-# environment names is reachable, and its sshd listens on 127.0.0.1:22423.
+# environment names is reachable, and its sshd listens on 127.0.0.1:22423. It
+# may make device nodes, which stand for the host's disks, but not open them.
 set -uo pipefail
 
 IMAGE="docker.io/library/debian:trixie@sha256:3cda3ca472ce45507a5109c6a3907093e24d9ae67d55954c9a07a45665dafba2"
@@ -34,7 +35,7 @@ if [[ "${1:-}" != --inside ]]; then
     { echo "Proxmox's archive key could not be fetched from ${KEY_URL}." >&2; exit 2; }
   [[ "$(sha256sum "${keydir}/proxmox-archive-keyring.gpg" | cut -d' ' -f1)" == "${KEY_SHA256}" ]] ||
     { echo "Proxmox's archive key is not the one its page names (sha256 ${KEY_SHA256})." >&2; exit 2; }
-  "${engine}" run --rm --network host -e HTTP_PROXY -e HTTPS_PROXY -e NO_PROXY \
+  "${engine}" run --rm --network host --cap-add MKNOD -e HTTP_PROXY -e HTTPS_PROXY -e NO_PROXY \
     -e http_proxy -e https_proxy -e no_proxy -v "${ROOT}:/tree:ro" -v "${keydir}:/pvekey:ro" "${IMAGE}" \
     bash /tree/tests/proxmox-host.sh --inside
   exit $?
@@ -792,6 +793,168 @@ out="$(host_apply --check)"
 expect "--check: left on, noted" has "${out}" "NOTE  Wi-Fi and Bluetooth are left on, by --radios on"
 out="$(host_apply --radios off)"
 expect "--radios off: refused again from the next boot, and blocked now" bash -c '[[ -n "$(grep -v "^#" "$1")" && "$2" == 1 ]]' _ "${RADIOS}" "$(soft rfkill0)"
+
+section "13. the HDD's thin pool"
+# The host's disks as /dev/disk/by-id names them: the SSD, the HDD for the
+# pool with the empty GPT Proxmox's Initialize Disk leaves, the media VM's
+# partitioned library, a USB disk and another blank HDD. LVM, wipefs, lsblk
+# and pvesm answer from files and log what would change.
+FD=/fake/dev FB=/fake/by-id FL=/fake/lvm FS=/fake/sigs
+mkdir -p "${FD}" "${FB}" "${FL}" "${FS}" /tmp/lvm
+n=0
+for d in sda sdb sdc sdd sde sr0; do mknod "${FD}/${d}" b 8 $(( 16 * n++ )); done
+cat >/fake/disks <<'DISKS'
+sda disk 0 sata 238.5G sda1,sda2,sda3
+sdb disk 0 sata 1.8T -
+sdc disk 0 sata 3.6T sdc1,sdc2
+sdd disk 0 usb 1.8T -
+sde disk 0 sata 3.6T -
+sr0 rom 1 sata 1024M -
+DISKS
+link() { ln -sfn "${FD}/$2" "${FB}/$1"; }
+link ata-Samsung_SSD_860_EVO_250GB_S3Y9NB0K123456A sda
+link ata-Samsung_SSD_860_EVO_250GB_S3Y9NB0K123456A-part3 sda
+link wwn-0x5000c500a1b2c3d4 sdb
+link ata-ST2000DM008-2UB102_ZFL5ABCD sdb
+link ata-WDC_WD40EFPX-68C6CN0_WD-WX12A3456789 sdc
+link usb-WD_Elements_25A1_575836314445-0:0 sdd
+link ata-WDC_WD40EFPX-68C6CN0_WD-WX98B7654321 sde
+link ata-HL-DT-ST_DVDRAM_GH24NSD1_K1234 sr0
+HDD="${FB}/ata-ST2000DM008-2UB102_ZFL5ABCD" SPARE="${FB}/ata-WDC_WD40EFPX-68C6CN0_WD-WX98B7654321"
+printf 'PMBR\ngpt\n' >"${FS}/sdb"
+printf 'PMBR\ngpt\n' >"${FS}/sdc"
+cat >/tmp/lvm/lsblk <<'STUB'
+#!/bin/bash
+line="$(awk -v n="${3##*/}" '$1 == n' /fake/disks)"
+[[ -n "${line}" ]] || exit 32
+read -r name type rm tran size kids <<<"${line}"
+case "$1 $2" in
+  "-ndro TYPE") echo "${type}" ;;
+  "-ndro RM") echo "${rm}" ;;
+  "-ndro TRAN") echo "${tran}" ;;
+  "-ndro SIZE") echo "${size}" ;;
+  "-nro NAME") echo "${name}"; [[ "${kids}" == - ]] || tr ',' '\n' <<<"${kids}" ;;
+  *) echo "lsblk $*: not in this test" >&2; exit 1 ;;
+esac
+STUB
+cat >/tmp/lvm/wipefs <<'STUB'
+#!/bin/bash
+dev="${*: -1}"
+case "$1" in
+  --noheadings) cat "/fake/sigs/${dev##*/}" 2>/dev/null ;;
+  -q) echo "wipefs $*" >>/tmp/calls; : >"/fake/sigs/${dev##*/}" ;;
+  *) echo "wipefs $*: not in this test" >&2; exit 1 ;;
+esac
+STUB
+cat >/tmp/lvm/lvm <<'STUB'
+#!/bin/bash
+L=/fake/lvm cmd="${0##*/}" last="${*: -1}"
+lv="${L}/lv-${last/\//-}"
+case "${cmd}" in
+  pvcreate) echo "${cmd} $*" >>/tmp/calls; echo LVM2_member >"/fake/sigs/${last##*/}" ;;
+  vgcreate) echo "${cmd} $*" >>/tmp/calls; echo "$2" >"${L}/vg-$1" ;;
+  lvcreate) echo "${cmd} $*" >>/tmp/calls; echo '1814.88 0.00 1.05' >"${L}/lv-hdd-hdd"; echo '  1814.88 ' >"${L}/thin-hdd" ;;
+  vgs) [[ -e "${L}/vg-$1" ]] || exit 5 ;;
+  pvs)
+    case "$*" in
+      *"-o pv_size "*) echo "  1953514584.00" ;;
+      *"-o pv_name,vg_name"*) for v in "${L}"/vg-*; do [[ -e "${v}" ]] && echo "  $(cat "${v}") ${v##*/vg-}"; done ;;
+    esac ;;
+  lvs)
+    case "$*" in
+      *"-o lv_attr "*) [[ -e "${lv}" ]] || exit 5; echo "  twi-a-tz--" ;;
+      *"-o lv_size,data_percent,metadata_percent "*) [[ -e "${lv}" ]] || exit 5; echo "  $(cat "${lv}")" ;;
+      *"-o lv_size,pool_lv "*) [[ -e "${L}/vg-${last}" ]] || exit 5; cat "${L}/thin-${last}" 2>/dev/null ;;
+      *"-o lv_size "*) [[ -e "${lv}" ]] || exit 5; echo "  $(cut -d' ' -f1 "${lv}")" ;;
+      *) echo "lvs $*: not in this test" >&2; exit 1 ;;
+    esac ;;
+  pvesm)
+    [[ "$1" != list ]] || { cat "${L}/list-$2" 2>/dev/null; exit 0; }
+    echo "${cmd} $*" >>/tmp/calls
+    printf '\n%s: %s\n\tthinpool %s\n\tvgname %s\n\tcontent %s\n' "$2" "$3" "$7" "$5" "$9" >>/etc/pve/storage.cfg ;;
+esac
+STUB
+chmod 0755 /tmp/lvm/lsblk /tmp/lvm/wipefs /tmp/lvm/lvm
+for c in pvcreate vgcreate lvcreate vgs pvs lvs pvesm; do ln -sfn lvm "/tmp/lvm/${c}"; done
+# The SSD's pool as the installer leaves it on 250 GB, the four LAN VMs'
+# 144 GiB of disks on its 137.
+echo /fake/dev/sda3 >"${FL}/vg-pve"
+echo '137.00 61.20 2.40' >"${FL}/lv-pve-data"
+printf '  64.00 data\n  32.00 data\n  32.00 data\n  16.00 data\n  8.00 \n  69.37 \n' >"${FL}/thin-pve"
+cat >/etc/pve/storage.cfg <<'CFG'
+dir: local
+	path /var/lib/vz
+	content iso,vztmpl,backup
+
+lvmthin: local-lvm
+	thinpool data
+	vgname pve
+	content rootdir,images
+CFG
+printf 'scsi1: %s,backup=0,iothread=1\n' "${FB}/ata-WDC_WD40EFPX-68C6CN0_WD-WX12A3456789" >>/etc/pve/qemu-server/101.conf
+pool_apply() {
+  sed -e "s#^SYS=/sys\$#SYS=${F}#" -e "s#^PROC=/proc\$#PROC=${P}#" -e "s#^BYID=/dev/disk/by-id\$#BYID=${FB}#" "${S}" |
+    PATH="/tmp/lvm:${PATH}" bash -s -- "$@" 2>&1
+}
+: >/tmp/calls
+
+out="$(pool_apply --check)"
+expect "--check: the SSD's pool and its use" has "${out}" "OK    storage local-lvm's thin pool, pve/data, has 61.20% of its 137 GiB and 2.40% of its metadata in use"
+expect "... its guests' disks past it noted" has "${out}" "NOTE  the guest disks on pve/data add up to 144 GiB of its 137, which holds while what they write fits it"
+expect "... and no storage hdd noted" has "${out}" "NOTE  there is no storage hdd, so the apps and personal VMs keep their images and archives on the SSD"
+out="$(pool_apply --hdd /dev/sdb)"; rc=$?
+expect "--hdd /dev/sdb: refused for a name that can change" bash -c '[[ $1 -eq 1 && "$2" == *"is not a whole disk under /dev/disk/by-id"* ]]' _ "${rc}" "${out}"
+out="$(pool_apply --hdd "${FB}/ata-WDC_WD40EFPX-68C6CN0_WD-WX12A3456789")"; rc=$?
+expect "the media VM's library disk: refused, its partitions named" bash -c '[[ $1 -eq 1 && "$2" == *"holds sdc1, sdc2, and the pool takes the disk whole"* ]]' _ "${rc}" "${out}"
+out="$(pool_apply --hdd auto)"; rc=$?
+expect "auto with two blank HDDs: refused, naming both by maker" bash -c '[[ $1 -eq 1 && "$2" == *"found 2 blank disks (${3}, ${4})"* ]]' _ "${rc}" "${out}" "${HDD}" "${SPARE}"
+expect "... and neither the USB disk nor the DVD drive" bash -c '[[ "$1" != *usb-* && "$1" != *DVDRAM* ]]' _ "${out}"
+expect "... nothing changed" bash -c '[[ ! -s /tmp/calls && ! -e /fake/lvm/vg-hdd ]]'
+printf 'scsi2: %s,backup=0\n' "${SPARE}" >>/etc/pve/qemu-server/101.conf
+out="$(pool_apply --hdd "${SPARE}")"; rc=$?
+expect "a disk VM 101 has: refused" has "${out}" "is VM 101's, so the pool cannot take it"
+out="$(pool_apply --check --hdd auto)"; rc=$?
+expect "--check --hdd auto: the one blank disk left, by its maker's name" has "${out}" "--hdd auto: ${HDD}, 1.8T."
+expect "... and no storage hdd yet fails" bash -c '[[ $1 -eq 1 && "$2" == *"FAIL  there is no storage hdd: this script without --check makes it, on ${3}"* ]]' _ "${rc}" "${out}" "${HDD}"
+out="$(pool_apply --hdd auto)"; rc=$?
+expect "--hdd auto: exit 0" test "${rc}" -eq 0
+expect "... the empty GPT wiped, then the pool made as Proxmox sizes 1.82 TiB" test "$(paste -sd '|' /tmp/calls)" = \
+  "wipefs -q -a /fake/dev/sdb|pvcreate --metadatasize 250k /fake/dev/sdb|vgcreate hdd /fake/dev/sdb|lvcreate --type thin-pool -L 1903051864K --poolmetadatasize 16777216K -n hdd hdd|pvesm add lvmthin hdd --vgname hdd --thinpool hdd --content rootdir,images"
+expect "... saying so" bash -c '[[ "$1" == *"Made the thin pool hdd/hdd across ${2}, of 1815 GiB."* && "$1" == *"Storage hdd holds the apps and personal VMs'"'"' data disks"* ]]' _ "${out}" "${HDD}"
+: >/tmp/calls
+out="$(pool_apply --hdd auto)"
+expect "again: nothing to change, nothing called" bash -c '[[ "$1" == *"Nothing to change"* && ! -s /tmp/calls ]]' _ "${out}"
+out="$(pool_apply --hdd "${HDD}")"
+expect "... and by the disk's name" has "${out}" "Nothing to change"
+out="$(pool_apply --check)"
+expect "--check: the new pool and its use" has "${out}" "OK    storage hdd's thin pool, hdd/hdd, has 0.00% of its 1815 GiB and 1.05% of its metadata in use"
+expect "... and no storage hdd note" lacks "${out}" "there is no storage hdd"
+printf '%s\n' 'Volid             Format  Type          Size VMID' 'hdd:vm-101-disk-0 raw     images 68719476736 101' \
+  'hdd:vm-103-disk-0 raw     images 68719476736 103' >"${FL}/list-hdd"
+out="$(pool_apply --check)"
+expect "a data disk whose VM is gone: noted, with the way to keep it" has "${out}" "NOTE  storage hdd holds hdd:vm-103-disk-0, which no guest claims: the data disk of a VM 103 now gone. proxmox-vm.sh --vmid 103 --hdd keep attaches it"
+expect "... and not one VM 101 has" lacks "${out}" "hdd:vm-101-disk-0, which"
+rm -f "${FL}/list-hdd"
+out="$(pool_apply --hdd "${FB}/ata-WDC_WD40EFPX-68C6CN0_WD-WX12A3456789")"; rc=$?
+expect "--hdd another disk, once the pool is made: refused" has "${out}" "Volume group hdd is on /fake/dev/sdb already, not ${FB}/ata-WDC_WD40EFPX-68C6CN0_WD-WX12A3456789."
+echo '1814.88 93.10 20.00' >"${FL}/lv-hdd-hdd"
+out="$(pool_apply --check)"; rc=$?
+expect "the pool 93% full: --check fails it" bash -c '[[ $1 -eq 1 && "$2" == *"FAIL  storage hdd'"'"'s thin pool, hdd/hdd, has 93.10% of its 1815 GiB and 20.00% of its metadata in use. Full, it fails every write"* ]]' _ "${rc}" "${out}"
+mv "${FL}/vg-hdd" "${FL}/vg-hdd.gone"
+mv "${FL}/lv-hdd-hdd" "${FL}/lv-hdd-hdd.gone"
+out="$(pool_apply --check)"
+expect "the HDD gone: --check fails its pool" has "${out}" "FAIL  storage hdd's thin pool, hdd/hdd, is missing or inactive: its disk is gone or failed"
+mv "${FL}/vg-hdd.gone" "${FL}/vg-hdd"
+echo '1814.88 0.00 1.05' >"${FL}/lv-hdd-hdd"
+rm -f "${FL}/lv-hdd-hdd.gone"
+sed -i '/^lvmthin: hdd$/,$d' /etc/pve/storage.cfg
+: >/tmp/calls
+out="$(pool_apply --hdd auto)"; rc=$?
+expect "a pool made in Proxmox's Disks > LVM-Thin, without the storage: adopted" bash -c '[[ $1 -eq 0 && "$(cat /tmp/calls)" == "pvesm add lvmthin hdd --vgname hdd --thinpool hdd --content rootdir,images" ]]' _ "${rc}"
+sed -i '/^lvmthin: hdd$/,$d' /etc/pve/storage.cfg
+printf 'dir: hdd\n\tpath /mnt/hdd\n\tcontent backup\n' >>/etc/pve/storage.cfg
+out="$(pool_apply --hdd auto)"; rc=$?
+expect "a storage hdd of another kind: refused" bash -c '[[ $1 -eq 1 && "$2" == *"Storage hdd in /etc/pve/storage.cfg is not the thin pool hdd/hdd that --hdd makes"* ]]' _ "${rc}" "${out}"
 
 printf '\n%d passed, %d failed\n' "${passed}" "${failed}"
 (( failed == 0 ))

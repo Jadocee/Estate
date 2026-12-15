@@ -30,6 +30,13 @@
 #                    the media VM's library disk, whole, by its name under
 #                    /dev/disk/by-id. The host must use none of it. Left out
 #                    of the host's backups, as the library is too big for them
+#   --hdd <GiB>      the apps or personal VM's data disk, thin on the host's
+#                    HDD, storage hdd, which proxmox-host.sh --hdd makes: 64
+#                    by default wherever the host has it, and 0 for none.
+#                    Left out of the host's backups like the library
+#   --hdd keep       the data disk an earlier VM of the same --vmid left on
+#                    storage hdd, the archives on it, attached as it is,
+#                    to rebuild after a lost SSD
 #   --render <dir>   write the cloud-init files to <dir> and stop, with no
 #                    Proxmox needed. tests/proxmox-vm.sh boots them
 #
@@ -61,17 +68,17 @@ SYS=/sys
 usage() {
   echo "usage: proxmox-vm.sh <media|apps|personal|renovate> <address>[/<prefix>] <user> [--gateway <ip>] [--dns <ip>]" >&2
   echo "       [--key '<public key>']... [--vmid <n>] [--storage <id>] [--convert] [--omada] [--render <dir>]" >&2
-  echo "       [--gpu <address> | auto] [--data-disk /dev/disk/by-id/<disk>]" >&2
+  echo "       [--gpu <address> | auto] [--data-disk /dev/disk/by-id/<disk>] [--hdd <GiB> | keep]" >&2
   exit 2
 }
 die() { printf '%s\n' "$*" >&2; exit 1; }
 
-gateway="" dns="" vmid="" storage=local-lvm convert=0 omada=0 render="" mac="" gpu="" data_disk="" keys=() args=()
+gateway="" dns="" vmid="" storage=local-lvm convert=0 omada=0 render="" mac="" gpu="" data_disk="" hdd="" keys=() args=()
 while (( $# )); do
   case "$1" in
     --convert) convert=1; shift; continue ;;
     --omada) omada=1; shift; continue ;;
-    --gateway | --dns | --key | --vmid | --storage | --render | --mac | --gpu | --data-disk) [[ $# -ge 2 && -n "$2" ]] || usage ;;
+    --gateway | --dns | --key | --vmid | --storage | --render | --mac | --gpu | --data-disk | --hdd) [[ $# -ge 2 && -n "$2" ]] || usage ;;
     -*) usage ;;
     *) args+=("$1"); shift; continue ;;
   esac
@@ -85,6 +92,7 @@ while (( $# )); do
     --mac) mac="$2" ;;
     --gpu) gpu="$2" ;;
     --data-disk) data_disk="$2" ;;
+    --hdd) hdd="$2" ;;
   esac
   shift 2
 done
@@ -135,6 +143,16 @@ if [[ -n "${gpu}" ]]; then
     0x1002) card=AMD ;;
     *) die "The card at ${slot} is not NVIDIA's, Intel's or AMD's, the makers media/compose.gpu-*.yaml serve." ;;
   esac
+fi
+if [[ -n "${hdd}" ]]; then
+  [[ "${vm}" == apps || "${vm}" == personal ]] ||
+    die "--hdd is the apps and personal VMs' alone. The media VM takes a whole disk by --data-disk."
+  if [[ "${hdd}" == keep ]]; then
+    [[ -n "${vmid}" ]] || die "--hdd keep needs --vmid, the ID in the kept disk's name, vm-<vmid>-disk-0."
+  else
+    [[ "${hdd}" =~ ^(0|[1-9][0-9]{0,3})$ ]] || die "--hdd takes the data disk's size in GiB, 4096 at most, 0 for none, or keep."
+    (( hdd <= 4096 )) || die "--hdd takes the data disk's size in GiB, 4096 at most, 0 for none, or keep."
+  fi
 fi
 if [[ -n "${data_disk}" ]]; then
   [[ "${vm}" == media ]] || die "--data-disk is the media VM's alone."
@@ -385,6 +403,29 @@ if [[ -n "${data_disk}" ]]; then
   disk_opts="backup=0,iothread=1"
   [[ "$(lsblk -ndro ROTA "${real}")" != 0 ]] || disk_opts+=",discard=on,ssd=1"
 fi
+# The apps and personal VMs' images and archives, off the SSD, on a thin
+# volume of the HDD's pool wherever the host has one.
+hdd_gib=0 hdd_kept=""
+if [[ ("${vm}" == apps || "${vm}" == personal) && "${hdd}" != 0 ]]; then
+  if pvesm status --storage hdd 2>/dev/null | awk 'NR > 1 && $3 == "active" {found = 1} END {exit !found}'; then
+    # No VM has this ID yet, so a volume under it is a data disk an earlier
+    # VM of the ID left, the archives on it: a lost SSD leaves the pool whole.
+    mapfile -t kept < <(pvesm list hdd --vmid "${vmid}" 2>/dev/null | awk 'NR > 1 {print $1}')
+    if [[ "${hdd}" == keep ]]; then
+      (( ${#kept[@]} )) ||
+        die "--hdd keep attaches the data disk a VM ${vmid} left on storage hdd, and there is none: pvesm list hdd names each, with its ID."
+      (( ${#kept[@]} == 1 )) ||
+        die "Storage hdd holds ${#kept[@]} volumes of a VM ${vmid}, ${kept[*]}, and --hdd keep attaches one: pvesm free the other."
+      hdd_kept="${kept[0]}"
+    elif (( ${#kept[@]} )); then
+      die "Storage hdd holds ${kept[*]}, the data disk of a VM ${vmid} made before. --hdd keep attaches it, archives and all, and pvesm free ${kept[0]} removes it for good."
+    else
+      hdd_gib="${hdd:-64}"
+    fi
+  elif [[ -n "${hdd}" ]]; then
+    die "--hdd ${hdd} asks for a data disk, and this host has no active storage hdd: proxmox-host.sh --hdd makes it (docs/08-proxmox.md §6)."
+  fi
+fi
 
 image="${IMAGE_DIR}/${IMAGE_URL##*/}"
 install -d -m 0755 "${IMAGE_DIR}"
@@ -518,6 +559,10 @@ qm set "${vmid}" --delete ide2,cicustom >/dev/null
 qm set "${vmid}" --onboot "${onboot}" >/dev/null
 rm -f -- "${user_file:?}" "${network_file:?}"
 [[ -z "${data_disk}" ]] || qm set "${vmid}" --scsi1 "${data_disk},${disk_opts}" >/dev/null
+# Discard hands what the guest frees back to the HDD's pool. No SSD
+# emulation: the disk under it turns.
+(( hdd_gib == 0 )) || qm set "${vmid}" --scsi1 "hdd:${hdd_gib},backup=0,iothread=1,discard=on" >/dev/null
+[[ -z "${hdd_kept}" ]] || qm set "${vmid}" --scsi1 "${hdd_kept},backup=0,iothread=1,discard=on" >/dev/null
 [[ -z "${slot}" ]] || qm set "${vmid}" --hostpci0 "${slot},pcie=1" >/dev/null
 if ! qm start "${vmid}"; then
   [[ -n "${slot}" ]] || exit 1
@@ -536,6 +581,18 @@ echo
 echo "Next, from the admin machine: ssh ${user}@${ip}, clone the repository and"
 echo "follow ${vm}/docs/02-install.md. Its make proxmox-firewall prints the file for"
 echo "/etc/pve/firewall/${vmid}.fw (${vm}/docs/01-proxmox.md)."
+if [[ "${vm}" == apps || "${vm}" == personal ]]; then
+  echo
+  if (( hdd_gib )); then
+    echo "Its data disk, ${hdd_gib} GiB thin on the host's HDD (storage hdd), is its scsi1, left out of the host's backups."
+    echo "Setup's storage step partitions it, then mounts it for the account's images and BACKUP_DEST."
+  elif [[ -n "${hdd_kept}" ]]; then
+    echo "Its data disk is ${hdd_kept}, kept from the VM ${vmid} before, as its scsi1, left out of the host's backups."
+    echo "Setup's storage step mounts it as it is, the newest archive on it."
+  else
+    echo "It has no data disk, so its images and archives are on the SSD: docs/08-proxmox.md §10 adds one."
+  fi
+fi
 if [[ "${vm}" == media ]]; then
   echo
   if [[ -n "${data_disk}" ]]; then

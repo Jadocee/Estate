@@ -3,7 +3,7 @@
 The gaps still open on the apps VM. Each keeps its number, so a reference
 such as "section 7, item 17" reads here. A gap that closes is removed, and
 its fix is described where it now lives. A new gap takes the next number,
-34.
+35.
 
 ### 2. BentoPDF's Office conversions likely fail in Safari
 
@@ -94,3 +94,13 @@ gateway's `chain-admin-sameorigin` alone, so by a member of
 addresses in `OMADA_DEVICES` alone (section 3, item 2), so a LAN host would
 need to take a device's address to reach them. It closes with a controller
 release on current libraries, which Renovate moves in.
+
+### 34. The data disk has not run on the host's HDD
+
+`../tools/data-disk.sh` ran on loop disks and on a VM booted from the pinned
+image, its data disk a file (docs/records.md, The data disk, by script). Not
+run: on a thin volume of storage `hdd` on the host's HDD. A disk grown by
+`qm resize` keeps its partitions as they were: the step neither grows
+`podman` into the room nor says it is there. It closes with a run on the
+host, and with the step growing `podman`, the last partition, into a disk
+that grew.

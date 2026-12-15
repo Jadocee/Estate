@@ -188,7 +188,7 @@ Three more carry what the couple meet:
   restores, every database and dump in it read to its end. With
   `BACKUP_OFFBOX_REMOTE` set, each archive is encrypted whole and copied off
   the VM by a key that the push proves cannot delete. Left empty, every
-  archive stays on the disk it protects, and `make validate` and `make smoke`
+  archive stays on this host, and `make validate` and `make smoke`
   say so on every run.
 
 docs/04-security.md tabulates every layer, what it stops and how to prove it.
