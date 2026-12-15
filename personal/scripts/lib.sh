@@ -293,6 +293,8 @@ PERSONAL_NETWORKS=(
 #                                          and the DNS to find the server
 #   opennutrition                          openGym's server on its port,
 #                                          and nothing else on personal_gym
+#   inbox-zero                             Ollama, the media VM's model,
+#                                          through Traefik on the Pi's 443
 # validate.sh ties this list to the stacks and to the namespace's template
 # both ways. An address the template names that no service fixes is an
 # exception waiting for whichever container gets it next.
@@ -305,6 +307,7 @@ PERSONAL_FIXED=(
   "nametag|personal_ingress|172.29.2.16"
   "opengym-api|personal_ingress|172.29.2.17"
   "opennutrition|personal_gym|172.29.6.11"
+  "inbox-zero|personal_direct|172.29.1.14"
 )
 
 # The backends, fixed below their networks' dynamic ranges so that each app

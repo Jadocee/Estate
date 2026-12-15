@@ -47,6 +47,7 @@ so it is never stale.
 | media | jellystat | `ghcr.io/cyfershepard/jellystat` | `1.1.12` | `sha256:e61c759ec706` | stats | media/stacks/stats.yaml:10 |
 | media | jellystat-db | `docker.io/library/postgres` | `19.0-alpine` | `sha256:5ff02674c0b2` | stats | media/stacks/stats.yaml:69 |
 | media | lidarr | `ghcr.io/linuxserver/lidarr` | `3.1.6` | `sha256:d5d36bde027d` | music | media/stacks/vpn.yaml:376 |
+| media | ollama | `docker.io/ollama/ollama` | `0.40.22` | `sha256:d7edb5650ebf` | ollama | media/stacks/llm.yaml:15 |
 | media | profilarr | `docker.io/santiagosayshey/profilarr` | `v1.1.5` | `sha256:8033e9c6d699` | profilarr | media/stacks/automation.yaml:206 |
 | media | prowlarr | `ghcr.io/linuxserver/prowlarr` | `3.1.0` | `sha256:425932f2e287` | always | media/stacks/vpn.yaml:281 |
 | media | qbittorrent | `ghcr.io/linuxserver/qbittorrent` | `5.3.1` | `sha256:28815c590566` | always | media/stacks/vpn.yaml:192 |
@@ -66,8 +67,8 @@ so it is never stale.
 | personal | ghostfolio | `docker.io/ghostfolio/ghostfolio` | `3.105.0` | `sha256:c45fbc17a17e` | always | personal/stacks/wealth.yaml:10 |
 | personal | ghostfolio-cache | `docker.io/valkey/valkey` | `9.2.2-alpine` | `sha256:ae04a5023e8d` | always | personal/stacks/wealth.yaml:168 |
 | personal | ghostfolio-db | `docker.io/library/postgres` | `19.0-alpine` | `sha256:5ff02674c0b2` | always | personal/stacks/wealth.yaml:123 |
-| personal | inbox-zero-cache | `docker.io/valkey/valkey` | `9.2.2-alpine` | `sha256:ae04a5023e8d` | inbox | personal/stacks/inbox.yaml:188 |
-| personal | inbox-zero-db | `docker.io/library/postgres` | `19.0-alpine` | `sha256:5ff02674c0b2` | inbox | personal/stacks/inbox.yaml:145 |
+| personal | inbox-zero-cache | `docker.io/valkey/valkey` | `9.2.2-alpine` | `sha256:ae04a5023e8d` | inbox | personal/stacks/inbox.yaml:198 |
+| personal | inbox-zero-db | `docker.io/library/postgres` | `19.0-alpine` | `sha256:5ff02674c0b2` | inbox | personal/stacks/inbox.yaml:155 |
 | personal | linkding | `docker.io/sissbruecker/linkding` | `1.47.0` | `sha256:e35cb50e0581` | always | personal/stacks/bookmarks.yaml:10 |
 | personal | nametag | `ghcr.io/mattogodoy/nametag` | `0.69.0` | `sha256:d54f529e0416` | circle | personal/stacks/circle.yaml:14 |
 | personal | nametag-db | `docker.io/library/postgres` | `19.0-alpine` | `sha256:5ff02674c0b2` | circle | personal/stacks/circle.yaml:118 |
@@ -170,8 +171,8 @@ from its Go module's source at that version, in `/usr/local/bin`.
 |---|---|---|
 | gateway | 20 | 2 |
 | standby | 2 | 0 |
-| media | 27 | 5 |
+| media | 28 | 5 |
 | apps | 4 | 4 |
 | personal | 14 | 6 |
 | renovate | 2 | 0 |
-| all | 69 | 17 |
+| all | 70 | 17 |

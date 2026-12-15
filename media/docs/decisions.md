@@ -4287,3 +4287,70 @@ plugin but its pinned two.
 the household browses two music libraries, and an artist both hold appears
 in each. Removing the folder from the library by hand: the next
 `make reload` adds it back, so turn the `aurral` profile off instead.
+
+## Ollama
+
+### Ollama on the card through Vulkan (2026-12-15)
+
+Ollama 0.40.22 serves the model Inbox Zero reads mail with on the 1070 Ti
+through its Vulkan backend, on Debian's 550 driver and that driver's Vulkan
+ICD, `nvidia-vulkan-icd`, which the `gpu` step installs. The model is Qwen3
+4B Instruct 2507 at Q4_K_M, pinned in `scripts/ollama.sh` by its manifest's
+digest, with 16384 tokens of context.
+
+**Why.** Ollama's CUDA build for Linux is CUDA 12.8, and it sets aside a
+card below compute capability 7.0 while the driver is older than 570
+(`discover/cuda_compat.go` at v0.40.22), with no setting to keep it. Its own
+docs say cards of compute capability 5.0 to 6.2 need driver 570 or newer.
+The 1070 Ti is 6.1, and trixie, its backports and sid carry 550.163.01
+alone. NVIDIA's own repository for Debian 13 starts at 590, which drives no
+Pascal card, and the 580 in its repository for Debian 12 is signed by a key
+whose self-signature is SHA-1, which trixie's apt refuses from 2026-02-01.
+Vulkan needs none of that: the image's Vulkan runner keeps the card CUDA set
+aside, and the toolkit's spec gives a container the ICD and the driver's
+libraries once Debian's package holds them (`internal/discover/graphics.go`
+at v1.20.3).
+
+The model is the largest that leaves the card to Jellyfin as well. With
+16384 tokens of context it took 5.1 GiB, measured on Ollama 0.40.22, and
+Jellyfin's transcodes take the rest of the 8. Inbox Zero calls its model
+with tools, and this build calls them without the thinking the hybrid Qwen3
+builds spend before each answer. Qwen3.5 4B adds vision and thinking Inbox
+Zero does not use, in 3.3 GB, and Gemma 4's small models take 4.6 to 6.6 GB
+before any context. The context is four times Ollama's own on a card under
+23 GiB (`server/routes.go` at v0.40.22), which a long mail with Inbox Zero's
+rules and tools outgrows.
+
+**What a naive change would break.** CUDA asked for by a setting or a newer
+image: the 550 driver keeps the card from it all the same, and Ollama
+answers on Vulkan, or on the CPU without the ICD. NVIDIA's 580 from its
+Debian 12 repository: apt refuses its key. A larger model or context: the
+model no longer fits beside Jellyfin's transcodes, Ollama splits it onto the
+CPU, and the container's 2 GiB stops it there. The pin's digest dropped: a
+tag republished upstream changes the model that reads the mail with no
+change here.
+
+### Ollama answers the personal VM alone, and reaches nothing (2026-12-15)
+
+`media-ollama` is on `media_ingress` alone, with `OLLAMA_NO_CLOUD` set. A
+pull runs a second server, `media-ollama-pull`, on `media_direct` over the
+same directory, for the pull alone. The gateway routes `ollama.${DOMAIN}` to
+it on `chain-personal-vm`, which admits `VM_PERSONAL_HOST` alone, with no
+forward authentication.
+
+**Why.** Every mail Inbox Zero reads passes through the model. On
+`media_ingress` the server that holds it has no route out of the VM, and
+with `OLLAMA_NO_CLOUD` it sends nothing to ollama.com's hosted models, its
+search or its recommendations (`envconfig/config.go` at v0.40.22). Only a
+pull needs the internet, and the second server is up for that pull alone.
+Inbox Zero's client sends no session, so forward authentication would refuse
+it, and Ollama has no login of its own: the personal VM's address is the
+credential, as the Proxmox host's is for the quiet hours' question. Through
+the gateway, this VM still answers the Pi alone.
+
+**What a naive change would break.** `media-ollama` on `media_direct`: the
+server holding each mail reaches the internet. `chain-internal` or another
+`lan-only` chain on the route: every LAN device and peer can read the
+model's answers and spend the card. The port opened to the personal VM
+itself: this VM answers a second host, and the forward chain's one way in,
+from the Pi, no longer holds.

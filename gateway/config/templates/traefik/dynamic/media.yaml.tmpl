@@ -391,6 +391,26 @@ http:
             sans:
               - '*.${DOMAIN}'
 
+    # block requires: VM_PERSONAL_HOST
+    # Ollama's API, the model Inbox Zero on the personal VM reads mail with,
+    # for that VM alone: the API has no sign-in of its own, and Authentik's
+    # would answer a server with a login page (media's docs/decisions.md).
+    ollama:
+      rule: 'Host(`ollama.${DOMAIN}`)'
+      entryPoints:
+        - websecure
+      service: ollama
+      middlewares:
+        - chain-personal-vm
+        - wake
+      tls:
+        certResolver: letsencrypt
+        domains:
+          - main: '${DOMAIN}'
+            sans:
+              - '*.${DOMAIN}'
+    # end block
+
     # Refused: qui's API page at /api/docs, a Swagger UI whose script and
     # styles come from cdn.jsdelivr.net (internal/web/swagger/index.html at
     # v1.38.0), which no browser here reaches. The schema itself,
@@ -411,6 +431,21 @@ http:
           - main: '${DOMAIN}'
             sans:
               - '*.${DOMAIN}'
+
+  # block requires: VM_PERSONAL_HOST
+  middlewares:
+    # lan-only's range, then the personal VM's address within it.
+    chain-personal-vm:
+      chain:
+        middlewares:
+          - security-headers
+          - lan-only
+          - personal-vm-only
+    personal-vm-only:
+      ipAllowList:
+        sourceRange:
+          - '${VM_PERSONAL_HOST}'
+  # end block
 
   services:
     jellyfin:
@@ -534,6 +569,13 @@ http:
         passHostHeader: true
         servers:
           - url: 'http://${VM_MEDIA_HOST}:6868'
+
+    # block requires: VM_PERSONAL_HOST
+    ollama:
+      loadBalancer:
+        servers:
+          - url: 'http://${VM_MEDIA_HOST}:11434'
+    # end block
 
     # It answers only the Hosts it is given, qbit.DOMAIN among them, so the
     # Host header passes through. Its health check is what the failover above

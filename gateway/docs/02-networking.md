@@ -80,7 +80,7 @@ reaches AdGuard, Traefik and the internet alone).
 
 | Target | Works | Why |
 |---|---|---|
-| Traefik's routes | yes, chain by chain | a published port, DNAT'd with the peer's own address kept: `chain-internal`, `chain-internal-sameorigin`, `chain-household`, `chain-household-sameorigin`, `chain-personal`, `chain-identity`, `chain-identity-admin` and `chain-authenticated` admit it, `chain-admin`, `chain-admin-sameorigin` and `chain-status` only from `WG_ADMIN_SUBNET`, `chain-recovery` never |
+| Traefik's routes | yes, chain by chain | a published port, DNAT'd with the peer's own address kept: `chain-internal`, `chain-internal-sameorigin`, `chain-household`, `chain-household-sameorigin`, `chain-personal`, `chain-identity`, `chain-identity-admin` and `chain-authenticated` admit it, `chain-admin`, `chain-admin-sameorigin` and `chain-status` only from `WG_ADMIN_SUBNET`, `chain-recovery`, `chain-proxmox-host` and `chain-personal-vm` never |
 | AdGuard at `${PI_LAN_IP}:53` | yes | a published port, so the split-horizon rewrite and the blocklists follow the device |
 | The internet | yes | the full tunnel, masqueraded to `${PI_LAN_IP}` |
 | The recovery tools: Traefik's dashboard, AdGuard's UI, wg-easy's | **no**, 403 | `chain-recovery` is `home-only`: they ask for no second factor, so that they work while Authentik is down, and a key alone must not open them |
@@ -301,6 +301,8 @@ its way to Traefik.
 | `chain-household` | LAN and WireGuard (`lan-only`), after Authentik | Homarr, the household's dashboard, which a rate limit would break, with the apps VM's utilities. Anyone who can sign in |
 | `chain-household-sameorigin` | as `chain-household` | IT-Tools, whose page frames itself |
 | `chain-personal` | LAN and WireGuard (`lan-only`), after Authentik, for the group `personal` alone | the personal VM's apps: the couple's finances, bookmarks and contacts |
+| `chain-proxmox-host` | `${PROXMOX_HOST}` alone, within `lan-only` | the Proxmox host's question before it sleeps through the quiet hours |
+| `chain-personal-vm` | `${VM_PERSONAL_HOST}` alone, within `lan-only` | Ollama on the media VM, the model the personal VM's Inbox Zero reads mail with |
 
 Names follow the same line. `${DOMAIN}` is a private zone: AdGuard answers
 every name in it with `${PI_LAN_IP}`, and publicly it holds no address records
@@ -360,7 +362,7 @@ and eight rendered enumerations treat that as a credential:
 |---|---|
 | `gateway.nft` `trusted_admin` | sshd on 22, wg-easy's UI on 51821: `${ADMIN_SUBNET}` alone of the LAN with `TRUSTED_ADMIN_NARROW=1`, and never `${VM_MEDIA_HOST}`, `${VM_APPS_HOST}` or `${VM_PERSONAL_HOST}`, which `input` drops above it |
 | `gateway.nft` `lan_nets` | every port on every DMZ host, and Traefik on 80 and 443, forwarded |
-| `lan-only` | every `chain-internal`, `chain-internal-sameorigin`, `chain-household`, `chain-household-sameorigin`, `chain-personal`, `chain-identity`, `chain-identity-admin` and `chain-authenticated` route: Jellyfin among them, and to WireGuard peers as well. On `chain-personal` only with an account in `personal` too |
+| `lan-only` | every `chain-internal`, `chain-internal-sameorigin`, `chain-household`, `chain-household-sameorigin`, `chain-personal`, `chain-identity`, `chain-identity-admin` and `chain-authenticated` route: Jellyfin among them, and to WireGuard peers as well. On `chain-personal` only with an account in `personal` too. `chain-proxmox-host` and `chain-personal-vm` admit one address of it each |
 | `home-only` | the recovery tools on `chain-recovery`, which ask for no second factor: to the LAN alone, though `recovery-refused` answers `${VM_MEDIA_HOST}`, `${VM_APPS_HOST}` and `${VM_PERSONAL_HOST}` there with Traefik's own 418 |
 | `admin-only` | every `chain-admin` and `chain-status` route: keyed on `${ADMIN_SUBNET}` and `WG_ADMIN_SUBNET`, so LAN membership alone does not buy it |
 | CrowdSec whitelist and its allowlist `gateway` | its detections never produce a decision against the address, and the LAPI allowlist holding the same ranges refuses one added by hand and drops one pulled from the community blocklist or sent by a console, so the host bouncer has none to enforce (`make ban` refuses one first) |

@@ -295,7 +295,13 @@ case "${cmd}" in
   restart)
     [[ -e /stub/cdi-fails ]] && exit 1
     mkdir -p /var/run/cdi
-    printf 'cdiVersion: 0.5.0\nkind: nvidia.com/gpu\ndevices:\n- name: all\n  containerEdits:\n    deviceNodes:\n    - path: /dev/nvidia0\n' >/var/run/cdi/nvidia.yaml ;;
+    printf 'cdiVersion: 0.5.0\nkind: nvidia.com/gpu\ndevices:\n- name: all\n  containerEdits:\n    deviceNodes:\n    - path: /dev/nvidia0\n' >/var/run/cdi/nvidia.yaml
+    # As the toolkit's spec does, the Vulkan ICD while a package holds it.
+    icd=/usr/share/vulkan/icd.d/nvidia_icd.json
+    [[ -e "${icd}" ]] &&
+      printf 'containerEdits:\n  mounts:\n  - hostPath: %s\n    containerPath: /etc/vulkan/icd.d/nvidia_icd.json\n' "${icd}" \
+        >>/var/run/cdi/nvidia.yaml
+    exit 0 ;;
 esac
 STUB
 chmod 0755 /stub/bin/*
@@ -369,7 +375,9 @@ run "${G}"
 expect "contrib and non-free join the release's sources" \
   eval '(( $(grep -c "^Components: main non-free-firmware contrib non-free$" /etc/apt/sources.list.d/debian.sources) == 2 ))'
 expect "the driver's packages are installed" \
-  installed linux-headers-amd64 nvidia-kernel-dkms nvidia-smi libcuda1 libnvcuvid1 libnvidia-encode1 nvidia-persistenced
+  installed linux-headers-amd64 nvidia-kernel-dkms nvidia-smi libcuda1 libnvcuvid1 libnvidia-encode1 nvidia-vulkan-icd \
+  nvidia-persistenced
+expect "Debian's Vulkan driver puts its ICD where the toolkit finds it" eval '[[ -s /usr/share/vulkan/icd.d/nvidia_icd.json ]]'
 expect "DKMS built NVIDIA's module for trixie's kernel" eval 'dkms status 2>/dev/null | grep -Eq "^nvidia-current/.*: installed"'
 expect "with Secure Boot on, DKMS's key is queued, and it stops" refused "Enroll MOK"
 expect "with a one-time password given twice, and printed" \
@@ -402,6 +410,7 @@ expect "and COMPOSE_FILE gains NVIDIA's file" eval '[[ "$(envget COMPOSE_FILE)" 
 run "${G}" --check
 expect "--check passes nvidia-smi" clean "OK    nvidia-smi names the card"
 expect "--check passes the spec" has "${out}" "OK    /var/run/cdi/nvidia.yaml gives Podman the card"
+expect "--check passes the Vulkan driver in it" has "${out}" "OK    /var/run/cdi/nvidia.yaml gives containers NVIDIA's Vulkan driver"
 sum="$(sha256sum "${W}/.env" /etc/apt/sources.list.d/*)"
 run "${G}"
 expect "a second run finishes" done_with "nvidia-cdi-refresh writes it again at each boot"
@@ -410,6 +419,7 @@ expect "and installs and changes nothing" \
 rm -f /var/run/cdi/nvidia.yaml
 run "${G}" --check
 expect "--check fails a missing spec" has "${out}" "FAIL  /var/run/cdi/nvidia.yaml gives Podman no nvidia.com/gpu=all"
+expect "and the Vulkan driver it lacks" has "${out}" "FAIL  /var/run/cdi/nvidia.yaml gives containers no Vulkan driver"
 rm -f /stub/enabled.nvidia-cdi-refresh.service
 run "${G}" --check
 expect "--check fails nvidia-cdi-refresh disabled" has "${out}" "FAIL  nvidia-cdi-refresh.service is not enabled"

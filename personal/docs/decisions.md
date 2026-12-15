@@ -1318,6 +1318,35 @@ which would serve a schema older than its code.
 **What a naive change would break.** A server answering on a half-migrated
 database writes what the next release cannot read.
 
+### Inbox Zero reads mail with the media VM's model by default (2026-12-15)
+
+`INBOX_ZERO_LLM_PROVIDER` is `ollama` by default, and Inbox Zero asks the
+media VM's Ollama for `inbox-zero` at `https://ollama.${DOMAIN}/api`, with
+no key. It asks from its fixed address on `personal_direct`, `172.29.1.14`,
+the one address the firewall lets through to the Pi's 443 for it, and
+`ollama.${DOMAIN}` is pinned to the Pi as `auth.${DOMAIN}` is for the
+sign-in clients. A provider on the internet stays one value away, with its
+key.
+
+**Why.** The mail is the couple's most private data, and a provider on the
+internet reads every mail a rule or the assistant considers. The media VM's
+card idles most of the day, and the model on it, Qwen3 4B, calls Inbox
+Zero's tools and fits beside Jellyfin's transcodes (the media VM's
+docs/decisions.md, Ollama on the card through Vulkan). It costs nothing per
+mail. The route is the gateway's, on `chain-personal-vm`, so no new path
+crosses the LAN: this VM already reaches the Pi's 443, and the media VM
+answers the Pi alone. The price is the model's size: a provider's largest
+model sorts and drafts better than a 4B one, which is the operator's choice
+to make in `.env`.
+
+**What a naive change would break.** `OLLAMA_BASE_URL` at the media VM's own
+address meets two firewalls that refuse it, this VM's, which keeps every
+container from the LAN, and the media VM's, which answers the Pi alone. A
+model named in `INBOX_ZERO_LLM_MODEL` with `ollama` asks Ollama for one it
+has not pulled, which `make validate` fails. Inbox Zero's address on
+`personal_direct` left dynamic would hand the exception to whichever
+container got `.14` next.
+
 ## Nametag
 
 ### Nametag on this VM, under the profile `circle` (2026-12-02)

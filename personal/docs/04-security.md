@@ -219,14 +219,17 @@ outside `personal`.
   open every budget on the server. End-to-end encryption would keep them
   out, at the price of its passwords in `.env` (docs/06-household.md,
   section 3).
-- **Inbox Zero hands the mail it reads to the model's provider.** Every mail
+- **Inbox Zero hands the mail it reads to its model.** With `ollama`, the
+  default, that is the media VM's, and the mail stays in the house: the
+  gateway's route to it admits this VM alone, and Ollama there reaches
+  nothing outside the media VM. With a provider on the internet, every mail
   a rule or the assistant considers goes to the provider `.env` names, with
-  what looks like a credential or a card number masked by default. A mail
-  is also an instruction the model may follow: a sender can write one meant
-  for the assistant. What it could do with that is what Inbox Zero does,
-  labels, archives, drafts, and a reply or a forward where a rule says so,
-  never post the mail to an address on the internet, which is off at build.
-  Read each rule the assistant proposes before saving it.
+  what looks like a credential or a card number masked by default. A mail is
+  also an instruction the model may follow: a sender can write one meant for
+  the assistant. What it could do with that is what Inbox Zero does, labels,
+  archives, drafts, and a reply or a forward where a rule says so, never
+  post the mail to an address on the internet, which is off at build. Read
+  each rule the assistant proposes before saving it.
 - **Inbox Zero holds a grant to each mailbox.** Google's `gmail.modify`
   reads, labels, archives and sends, never deletes outright, and its refresh
   token is encrypted in the database with `INBOX_ZERO_EMAIL_ENCRYPT_SECRET`,

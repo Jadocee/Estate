@@ -503,12 +503,15 @@ elif admins:
 # --- Inbox Zero ---------------------------------------------------------------
 # Its own sign-in is Google's and its notifications come through Pub/Sub, so
 # with the profile on it starts only with the project's client, topic,
-# subscription and key, the addresses that may make an account, and a model.
-# Each is the household's own, from docs/02-install.md, section 7.
+# subscription and key, the addresses that may make an account, and a model,
+# with its key unless it is the media VM's. Each is the household's own, from
+# docs/02-install.md, section 7.
 if "inbox" in profiles:
+    provider = env.get("INBOX_ZERO_LLM_PROVIDER", "")
     lacking = [k for k in ("INBOX_ZERO_ALLOWED_EMAILS", "INBOX_ZERO_GOOGLE_CLIENT_ID", "INBOX_ZERO_GOOGLE_CLIENT_SECRET",
                            "INBOX_ZERO_PUBSUB_TOPIC", "INBOX_ZERO_PUBSUB_SUBSCRIPTION", "INBOX_ZERO_PUBSUB_KEY",
-                           "INBOX_ZERO_LLM_PROVIDER", "INBOX_ZERO_LLM_API_KEY") if not env.get(k)]
+                           "INBOX_ZERO_LLM_PROVIDER") + (("INBOX_ZERO_LLM_API_KEY",) if provider != "ollama" else ())
+               if not env.get(k)]
     if lacking:
         fail("the profile inbox is on, and .env lacks " + ", ".join(lacking) + " (docs/02-install.md, section 7)")
     emails = [e.strip() for e in env.get("INBOX_ZERO_ALLOWED_EMAILS", "").split(",") if e.strip()]
@@ -546,10 +549,15 @@ if "inbox" in profiles:
         elif sub and key.get("project_id") and key["project_id"] != sub.group(1):
             note(f"the relay's service account is {key['project_id']}'s and the subscription {sub.group(1)}'s: it needs"
                  " Pub/Sub Subscriber on that subscription in that project")
-    provider = env.get("INBOX_ZERO_LLM_PROVIDER", "")
-    if provider and provider not in ("anthropic", "openai", "google", "openrouter", "groq"):
-        fail(f"INBOX_ZERO_LLM_PROVIDER is {provider!r}, not anthropic, openai, google, openrouter or groq: the others"
-             " need settings this stack does not pass, or a server on the LAN, which the firewall keeps out of reach")
+    if provider and provider not in ("ollama", "anthropic", "openai", "google", "openrouter", "groq"):
+        fail(f"INBOX_ZERO_LLM_PROVIDER is {provider!r}, not ollama, anthropic, openai, google, openrouter or groq: the"
+             " others need settings this stack does not pass, or a server the firewall keeps out of reach")
+    elif provider == "ollama" and env.get("INBOX_ZERO_LLM_MODEL"):
+        fail(f"INBOX_ZERO_LLM_MODEL is {env['INBOX_ZERO_LLM_MODEL']!r} with ollama, whose one model is inbox-zero, the"
+             " name the media VM's ollama step makes and the stack gives as OLLAMA_MODEL: leave it empty")
+    elif provider == "ollama":
+        note("Inbox Zero reads mail with the media VM's inbox-zero, through https://ollama.DOMAIN on the Pi: the"
+             " media VM's ollama profile and the gateway's MEDIA_PROFILES must name ollama, which this does not see")
 for k in ("INBOX_ZERO_KV_TOKEN", "INBOX_ZERO_CRON_SECRET", "INBOX_ZERO_INTERNAL_API_KEY", "INBOX_ZERO_PUBSUB_TOKEN"):
     if env.get(k) and (len(env[k]) < 32 or not re.fullmatch(r"[A-Za-z0-9]+", env[k])):
         fail(f"{k} is shorter than 32 characters or holds more than letters and digits: setup.sh generates it,"
@@ -685,19 +693,19 @@ fi
 # internet over IPv4, and nothing else at home.
 #
 # The namespace's table, table inet personal_netns, inside the account's
-# network namespace, where the bridges are and each container's address is
-# its source. personal_direct reaches DNS_SERVERS' 53 and the internet, and
-# the Pi's 443 from the fixed addresses of the apps that sign in through
-# Authentik alone. personal_ingress reaches nothing but the Pi's 443 from
-# the fixed addresses of Actual, Nametag and openGym's server, and
-# DNS_SERVERS' 53 and SMTP submission on the internet from Nametag's. The
-# internal networks reach nothing out. No
-# container on the two outward networks reaches its neighbour, each
-# internal network carries its bridge's own traffic, and nothing crosses
-# from one network to another, but openNutrition's fixed address on
-# personal_gym, which opens openGym's server's port there and nothing else,
-# and which nothing there opens. A bridge no network declares, Podman's own
-# podman0 among them, to or from nothing.
+# network namespace, where the bridges are and each container's address is its
+# source. personal_direct reaches DNS_SERVERS' 53 and the internet, and the
+# Pi's 443 from the fixed addresses of the apps that sign in through Authentik
+# and of Inbox Zero, which asks Ollama there, alone. personal_ingress reaches
+# nothing but the Pi's 443 from the fixed addresses of Actual, Nametag and
+# openGym's server, and DNS_SERVERS' 53 and SMTP submission on the internet
+# from Nametag's. The internal networks reach nothing out. No container on the
+# two outward networks reaches its neighbour, each internal network carries
+# its bridge's own traffic, and nothing crosses from one network to another,
+# but openNutrition's fixed address on personal_gym, which opens openGym's
+# server's port there and nothing else, and which nothing there opens. A
+# bridge no network declares, Podman's own podman0 among them, to or from
+# nothing.
 #
 # Every address and port a table names is walked at its edges, and a rule
 # the walk cannot read fails rather than passing unread. And each file is
@@ -722,14 +730,15 @@ published = {int(p) for p in env.get("PERSONAL_PORTS", "").replace(" ", "").spli
 if not published:
     fail("the stacks publish no port, so the walk has no published port to hold the Pi's accept to")
 
-# Each declared network, its bridge, and who on it holds which exception:
-# the apps that sign in through Authentik, on the Pi's 443, and Nametag's
-# mail, DNS_SERVERS' 53 and SMTP submission, each by its fixed address
-# (scripts/lib.sh, PERSONAL_FIXED). Nametag holds both. A container
-# is walked from an address in its network's dynamic range too, and from
-# each address the table names in its subnet, since a container given that
-# address would be the one a rule keyed on it lets through.
-AUTH = {"actual", "linkding", "wallos", "ghostfolio", "nametag", "opengym-api"}
+# Each declared network, its bridge, and who on it holds which exception: the
+# Pi's 443 for the apps that sign in through Authentik and for Inbox Zero,
+# which asks Ollama there, and Nametag's mail, DNS_SERVERS' 53 and SMTP
+# submission, each by its fixed address (scripts/lib.sh, PERSONAL_FIXED).
+# Nametag holds both. A container is walked from an address in its network's
+# dynamic range too, and from each address the table names in its subnet,
+# since a container given that address would be the one a rule keyed on it
+# lets through.
+AUTH = {"actual", "linkding", "wallos", "ghostfolio", "nametag", "opengym-api", "inbox-zero"}
 MAIL = {"nametag"}
 # A fixed address on an internal network that opens one backend's port
 # there and nothing else, and that nothing there opens: service | the
@@ -845,7 +854,7 @@ if not out:
                     if dns:
                         want, label = "pass", f"{b} to DNS_SERVERS' 53"
                     elif sso:
-                        want, label = "pass", f"{b}'s Authentik clients to the Pi's 443"
+                        want, label = "pass", f"{b}'s Traefik clients to the Pi's 443"
                     elif home(dst):
                         want, label = "drop", f"{b} never home but there"
                     elif not dst.is_global:
@@ -854,7 +863,7 @@ if not out:
                         want, label = "pass", f"{b} to the internet"
                 elif b == bridge_of.get("personal_ingress"):
                     if sso:
-                        want, label = "pass", f"{b}'s Authentik clients to the Pi's 443"
+                        want, label = "pass", f"{b}'s Traefik clients to the Pi's 443"
                     elif src in mail and (dns or smtp):
                         want, label = "pass", "Nametag's address to DNS_SERVERS' 53 and SMTP submission"
                     else:
@@ -891,7 +900,7 @@ if not out:
                    f" and the ICMP listed, alone, and the published ports, {', '.join(map(str, sorted(published)))},"
                    f" from the Pi alone. Nothing is routed. UID {account} reaches DNS_SERVERS, the Pi's 443 and the"
                    " internet, nothing else at home. In its namespace personal_direct reaches DNS_SERVERS and the"
-                   " internet, the Pi's 443 from the Authentik clients' addresses alone, personal_ingress its three"
+                   " internet, the Pi's 443 from the Traefik clients' addresses alone, personal_ingress its three"
                    " exceptions alone, and the internal networks nothing out. No neighbour on an outward network"
                    " reaches another, nothing crosses networks, openNutrition's address on personal_gym opens"
                    " openGym's server's port alone, and an undeclared bridge reaches nothing")
@@ -1283,6 +1292,10 @@ def image_repo(image):
     return image.rpartition(":")[0] if ":" in image.rpartition("/")[2] else image
 def oidc(s):
     return any(f"https://auth.{domain}/" in str(v) for v in (s.get("environment") or {}).values())
+# Inbox Zero's model, the media VM's Ollama, through the gateway's route
+# that admits this VM alone.
+def ollama(s):
+    return any(f"https://ollama.{domain}/" in str(v) for v in (s.get("environment") or {}).values())
 
 # The ports as the stack files write them, which is how the gateway's
 # validate.sh reads them: ${VM_PERSONAL_HOST:?...}:HOST:CONTAINER, nothing else.
@@ -1529,6 +1542,12 @@ for name, s in sorted(services.items()):
         if not any(re.fullmatch(rf"auth\.{re.escape(domain)}[=:]{re.escape(pi)}", str(e)) for e in hosts):
             fail(f"{where} signs in through Authentik without extra_hosts auth.DOMAIN:PI_LAN_IP. On ingress it has no"
                  " resolver, and elsewhere the name would follow DNS rather than the firewall's exception")
+    if ollama(s):
+        hosts = s.get("extra_hosts") or []
+        hosts = [f"{k}={v}" for k, v in hosts.items()] if isinstance(hosts, dict) else hosts
+        if not any(re.fullmatch(rf"ollama\.{re.escape(domain)}[=:]{re.escape(pi)}", str(e)) for e in hosts):
+            fail(f"{where} asks Ollama through the gateway without extra_hosts ollama.DOMAIN:PI_LAN_IP, so the name"
+                 " would follow DNS rather than the firewall's exception")
     for key, cfg in nets.items():
         addr = (cfg or {}).get("ipv4_address")
         if not addr:
@@ -1697,15 +1716,16 @@ if listed:
         fail(f"the namespace's forward chain accepts from {bridge} to the LAN with no fixed source address,"
              " so every container there inherits the exception")
     clients = {name: {(c or {}).get("ipv4_address") for c in (s.get("networks") or {}).values()} - {None}
-               for name, s in services.items() if oidc(s)}
+               for name, s in services.items() if oidc(s) or ollama(s)}
     if unkeyed:
-        fail("the firewall lets any container reach the Pi's 443: its exception for Authentik must name each client's fixed address")
+        fail("the firewall lets any container reach the Pi's 443: each exception there must name its client's fixed address")
     for name, own in sorted(clients.items()):
         if not own & to_auth:
-            fail(f"service {name} signs in through Authentik, and the firewall lets no fixed address of its reach the"
-                 " Pi's 443: its code exchange would be dropped")
+            fail(f"service {name} " + ("signs in through Authentik" if oidc(services[name]) else "asks Ollama through the gateway")
+                 + ", and the firewall lets no fixed address of its reach the Pi's 443: "
+                 + ("its code exchange" if oidc(services[name]) else "each request") + " would be dropped")
     for a in sorted(to_auth - set().union(*clients.values())):
-        fail(f"the firewall lets {a} reach the Pi's 443, which is no Authentik client's fixed address")
+        fail(f"the firewall lets {a} reach the Pi's 443, which is the fixed address of no client of Authentik or Ollama")
 
 # The databases backup.sh dumps and restore.sh loads, as PERSONAL_DATABASES
 # names them, against the stack: each is a service with that engine, account,

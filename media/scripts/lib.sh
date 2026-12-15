@@ -234,7 +234,7 @@ MEDIA_TUNNELLED=(qbittorrent sabnzbd slskd prowlarr flaresolverr sonarr radarr l
 # the invariants to the model with all of these on. homarr.sh refuses a
 # declared entry whose profile is not here.
 # shellcheck disable=SC2034  # read by validate.sh and homarr.sh
-KNOWN_PROFILES="flaresolverr subtitles requests unpack declutter music books autobrr stats profilarr tdarr iptv janitorr homarr logs qui usenet soulseek aurral"
+KNOWN_PROFILES="flaresolverr subtitles requests unpack declutter music books autobrr stats profilarr tdarr iptv janitorr homarr logs qui usenet soulseek aurral ollama"
 
 # What qBittorrent.conf would not keep in QBITTORRENT_USER as written, as a
 # Python pattern. seed.sh says why. Here so that validate.sh, the gate, refuses
@@ -260,7 +260,7 @@ media_dirs() {
   for app in gluetun qbittorrent sabnzbd slskd soularr prowlarr sonarr radarr lidarr \
              bookshelf bazarr autobrr dispatcharr jellyfin seerr homarr profilarr qui \
              decluttarr/logs janitorr/logs tdarr/server tdarr/configs tdarr/logs \
-             jellystat-db aurral rendered; do
+             jellystat-db aurral ollama rendered; do
     printf '%s\n' "${CONFIG_ROOT}/${app}"
   done
 }

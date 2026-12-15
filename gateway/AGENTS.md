@@ -403,6 +403,8 @@ directories.
 | `chain-household` | headers, `lan-only`, compress, Authentik forward auth | the LAN and VPN, **and** a session, for the household's browser apps, each application unbound: Homarr, and the apps VM's utilities |
 | `chain-household-sameorigin` | `chain-household`'s, with `security-headers-sameorigin` for the headers | **IT-Tools only**: `chain-household`'s callers, with a page of its own allowed to frame it (see below) |
 | `chain-personal` | headers, `lan-only`, compress, Authentik forward auth | the LAN and VPN, **and** a session **in the group `personal`**: the personal VM's apps, the couple's alone (see below) |
+| `chain-proxmox-host` | headers, `lan-only`, `proxmox-only` | **one machine**, the Proxmox host's `PROXMOX_HOST`: its question before it sleeps (see below) |
+| `chain-personal-vm` | headers, `lan-only`, `personal-vm-only` | **one machine**, the personal VM's `VM_PERSONAL_HOST`: Ollama on the media VM, the model its Inbox Zero reads mail with (see below) |
 
 Every chain carries an `ipAllowList`, so no router answers the internet
 whatever the router forwards (invariant 3).
@@ -423,6 +425,8 @@ flowchart LR
   R -->|"homarr, searxng, bentopdf,<br/>cyberchef, privatebin,<br/>convertx, changedetection"| CHH
   R -->|"it-tools"| CHHS
   R -->|"actual, ghostfolio, wallos, linkding,<br/>nametag, opengym, inbox-zero,<br/>opennutrition"| CPER
+  R -->|"proxmox-quiet"| CPH
+  R -->|"ollama"| CPVM
 
   subgraph TRIP["crowdsec first, as a tripwire for a caller from outside"]
     direction TB
@@ -442,6 +446,8 @@ flowchart LR
     CHH["chain-household<br/>security-headers, lan-only, compress, authentik"]
     CHHS["chain-household-sameorigin<br/>the same, its frames SAMEORIGIN"]
     CPER["chain-personal<br/>security-headers, lan-only, compress, authentik.<br/>Each application admits personal alone"]
+    CPH["chain-proxmox-host<br/>security-headers, lan-only, proxmox-only"]
+    CPVM["chain-personal-vm<br/>security-headers, lan-only, personal-vm-only"]
   end
 
   CAUTH --> LAN(["lan-only = ${LAN_SUBNET} + ${WG_SUBNET}"])
@@ -452,6 +458,8 @@ flowchart LR
   CHH --> LAN
   CHHS --> LAN
   CPER --> LAN
+  CPH --> LAN
+  CPVM --> LAN
   CREC --> HOME(["home-only = ${LAN_SUBNET}"])
   CADM --> ADM(["admin-only = ${ADMIN_SUBNET} + WG_ADMIN_SUBNET,<br/>or ${ADMIN_SUBNET} alone while that is empty"])
   CADS --> ADM
@@ -475,8 +483,9 @@ the same reason.
 `chain-internal`, Jellyfin's variant of it and `chain-recovery` omit CrowdSec on
 purpose: their ranges are whitelisted anyway, and a ban that locked the operator
 out of the recovery tools is the worse failure. `chain-admin`,
-`chain-household`, `chain-personal` and their variants omit it because
-`admin-only` or `lan-only` refuses every caller it would judge.
+`chain-household`, `chain-personal`, their variants and the two chains of one
+machine omit it because `admin-only` or `lan-only` refuses every caller it would
+judge.
 
 - **`chain-recovery`** holds the recovery tools, Traefik's dashboard, AdGuard
   and wg-easy, which must answer while Authentik is down, or an outage of DNS or
@@ -528,6 +537,15 @@ out of the recovery tools is the worse failure. `chain-admin`,
   binding would look like Homarr's, unbound by design. `personal` is given by
   hand, never by invitation (docs/decisions.md, The couple's apps are on
   `chain-personal`).
+- **`chain-proxmox-host`** and **`chain-personal-vm`** each admit one machine,
+  not a person: `lan-only`'s range, then an `ipAllowList` of that machine's
+  address alone, `PROXMOX_HOST` or `VM_PERSONAL_HOST`. A server asking cannot
+  sign in, so neither has forward auth, and the address is the whole of the
+  credential. `proxmox-quiet` is the Proxmox host's question before it sleeps
+  (docs/08-proxmox.md §14). `ollama` is Inbox Zero on the personal VM asking the
+  media VM's model, which has no sign-in of its own (media/docs/decisions.md,
+  Ollama answers the personal VM alone, and reaches nothing). Each chain is in
+  its route's own template, rendered only while that address is set.
 - **`chain-status`** is Uptime Kuma's: `chain-admin`'s middlewares and
   `fonts-self`, a `Content-Security-Policy` of `font-src 'self' data:`, so a
   font from anywhere but Kuma is refused before it is asked for. Kuma is built

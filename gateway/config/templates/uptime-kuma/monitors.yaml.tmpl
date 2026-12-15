@@ -317,6 +317,17 @@ monitors:
     port: 7007
 
   # end block
+  # Ollama's route answers the personal VM alone, so it exists only while
+  # that VM's address is set.
+  # block requires: VM_MEDIA_HOST VM_PERSONAL_HOST
+  ollama:
+    name: Ollama
+    group: media
+    profile: ollama
+    url: http://${VM_MEDIA_HOST}:11434/
+    routers: [ollama]
+
+  # end block
   # block requires: VM_APPS_HOST
   searxng:
     name: SearXNG
