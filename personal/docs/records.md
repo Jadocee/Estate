@@ -177,6 +177,23 @@ Not run: on this VM.
 
 ## The firewall
 
+### The firewall at a boot (2026-12-15)
+
+In the sandbox's personal box, under systemd 257 as PID 1, installed from
+nothing by `tests/sandbox.sh fresh` with its 13 steps passing, then kept.
+
+- The firewall step had applied table inet personal, installed
+  `/etc/nftables.conf` and enabled `nftables.service` with its drop-in,
+  leaving the unit itself unstarted.
+- The box stopped and started again, in a new network namespace.
+  `nftables.service` ran at that boot and succeeded, the table was there,
+  and `firewall.sh --check` found the table, the file and the unit as
+  `.env` renders them.
+- With the unit disabled, a boot loaded no table and the check failed,
+  naming the table as not loaded. Enabled again, the next boot loaded it.
+
+Not run: the VM's own boot (docs/gaps.md, item 41).
+
 ### A firewall file's own text held to its table (2026-11-30)
 
 The check is the apps VM's, whose docs/records.md has the copy that failed

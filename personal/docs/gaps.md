@@ -54,13 +54,6 @@ five minutes after start, and a failed drill reached `alert.sh` through
 `OnFailure=`, which alerted a stand-in for `ALERT_URL` with the unit and its
 result (docs/records.md). No calendar timer was left to fire at its time.
 
-### 8. `nftables.service` has not loaded the firewall at a boot
-
-The whole install changed a Debian 13 test host itself: its account,
-Podman's settings, the firewall (applied and kept) and the units (item 41).
-`nftables.service` has not loaded the file at a boot. Proxmox's firewall is
-item 12.
-
 ### 11. The copy off the VM has not run against B2
 
 The push ran against an S3 gateway with versioning on, with rclone and age
