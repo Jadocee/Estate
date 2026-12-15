@@ -22,11 +22,12 @@ source "${ROOT}/../tools/progress.sh" ||
 # sso comes before plugins: the plugins step fails anything in Jellyfin's
 # plugins directory but the pins, and the sso step is what replaces the SSO
 # plugin's previous version once its pin moves.
-STEPS=(packages preflight env validate storage gpu host firewall seed stack jellyfin firstrun downloads seeding aurral sso plugins dashboard transcode schedule)
+STEPS=(packages preflight env vpn validate storage gpu host firewall seed stack jellyfin firstrun downloads seeding aurral sso plugins dashboard transcode schedule)
 declare -A WHAT=(
   [packages]="Podman and Debian's other packages at their floors (root)"
   [preflight]="the tools, and that .env describes this host"
   [env]="generate every empty secret in .env, or adopt the one an app already holds, and derive each sign-in secret from SSO_SEED"
+  [vpn]="with Mullvad, a key registered as one of the account's devices where .env holds none, and the relays .env picks checked"
   [validate]="scripts/validate.sh --install: .env and what it makes, printing only what fails"
   [storage]="partition a blank library disk, or take one labelled media, and mount it for DATA_ROOT and BACKUP_DEST (root)"
   [gpu]="the passed-through card's driver, NVIDIA's container toolkit or the firmware, then GPU and COMPOSE_FILE in .env (root)"
@@ -45,7 +46,7 @@ declare -A WHAT=(
   [transcode]="prove the NVIDIA card inside Jellyfin, then set Jellyfin to transcode on it (root)"
   [schedule]="the heal, backup, drill and smoke timers, and the off-box push once configured (root)"
 )
-RELOAD_STEPS=(packages env validate storage gpu host firewall seed stack jellyfin firstrun downloads seeding aurral sso plugins dashboard transcode schedule)
+RELOAD_STEPS=(packages env vpn validate storage gpu host firewall seed stack jellyfin firstrun downloads seeding aurral sso plugins dashboard transcode schedule)
 
 mode=all from="" only="" dry=false
 while (( $# )); do
@@ -402,6 +403,9 @@ janitorr_waits() {
     [[ -n "${!k:-}" ]] || echo "${k}"
   done
 }
+# mullvad.sh writes .env, and the steps after read this process's
+# environment over it, as validate.sh does.
+step_vpn() { ./scripts/mullvad.sh; load_env .env; }
 # Those keys may still be empty here: the steps after this make them.
 step_validate() { FIRSTRUN_AHEAD=1 ./scripts/validate.sh --install; }
 step_storage() { as_root ./scripts/storage.sh; }

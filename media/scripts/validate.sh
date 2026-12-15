@@ -230,6 +230,29 @@ if wep and wep != port:
     fail(f"WIREGUARD_ENDPOINT_PORT {wep} differs from VPN_ENDPOINT_PORT {port}: gluetun would dial one port and the firewall admit another")
 if wep and provider in ("fastestvpn", "nordvpn", "protonvpn", "surfshark"):
     fail(f"gluetun v3.41 refuses WIREGUARD_ENDPOINT_PORT for {provider}, so leave it empty")
+# The providers gluetun v3.41.3 takes WireGuard from (settings/provider.go),
+# each dialling its own port while WIREGUARD_ENDPOINT_PORT is empty
+# (provider/*/connection.go). custom names its port itself.
+wg_ports = {"airvpn": "1637", "custom": "", "fastestvpn": "51820", "ivpn": "58237", "mullvad": "51820",
+            "nordvpn": "51820", "protonvpn": "51820", "surfshark": "51820", "windscribe": "1194"}
+if provider and provider not in wg_ports:
+    names = sorted(wg_ports)
+    fail(f"gluetun v3.41 has no WireGuard for {provider}, only for " + ", ".join(names[:-1]) + " and " + names[-1])
+elif provider and not wep and wg_ports[provider] and port != wg_ports[provider]:
+    fail(f"VPN_ENDPOINT_PORT {port} is not {wg_ports[provider]}, the port gluetun dials for {provider} while"
+         " WIREGUARD_ENDPOINT_PORT is empty: the firewall would drop the tunnel")
+# gluetun reads each address as a prefix, taking /32 where none is given, and
+# refuses an IPv6 one where its namespace has no IPv6 route, as media_vpn has
+# none (settings/wireguard.go).
+for a in filter(None, (x.strip() for x in env.get("WIREGUARD_ADDRESSES", "").split(","))):
+    try:
+        iface = ipaddress.ip_interface(a) if re.fullmatch(r"[^/]+(/[0-9]{1,3})?", a) else None
+    except ValueError:
+        iface = None
+    if iface is None:
+        fail(f"WIREGUARD_ADDRESSES entry {a!r} is not an address")
+    elif iface.version == 6:
+        fail(f"WIREGUARD_ADDRESSES entry {a} is IPv6, which gluetun refuses: media_vpn has none. Keep the IPv4 address alone")
 if provider == "custom":
     for k in ("WIREGUARD_ENDPOINT_IP", "WIREGUARD_ENDPOINT_PORT", "WIREGUARD_PUBLIC_KEY"):
         if not env.get(k):
@@ -282,13 +305,15 @@ if env.get("AURRAL_ADMIN_USER") and not re.fullmatch(r"[A-Za-z0-9._-]{1,64}", en
     fail("AURRAL_ADMIN_USER is not 1 to 64 letters, digits, '.', '_' or '-'")
 if env.get("SLSKD_SOULSEEK_USERNAME") and not re.fullmatch(r"[A-Za-z0-9_.-]{1,30}", env["SLSKD_SOULSEEK_USERNAME"]):
     fail("SLSKD_SOULSEEK_USERNAME is not 1 to 30 letters, digits, dots, hyphens or underscores")
-if env.get("WIREGUARD_PRESHARED_KEY"):
+for k, maker in (("WIREGUARD_PRIVATE_KEY", "wg genkey"), ("WIREGUARD_PRESHARED_KEY", "wg genpsk")):
+    if not env.get(k) or env[k] == "from-your-vpn-provider":
+        continue
     try:
-        psk_ok = len(base64.b64decode(env["WIREGUARD_PRESHARED_KEY"], validate=True)) == 32
+        key_ok = len(base64.b64decode(env[k], validate=True)) == 32
     except (binascii.Error, ValueError):
-        psk_ok = False
-    if not psk_ok:
-        fail("WIREGUARD_PRESHARED_KEY is not 32 bytes in base64, the form wg genpsk writes and a provider gives")
+        key_ok = False
+    if not key_ok:
+        fail(f"{k} is not 32 bytes in base64, the form {maker} writes and a provider gives")
 if env.get("TDARR_API_KEY") and not re.fullmatch(r"tapi_[0-9a-f]{32}", env["TDARR_API_KEY"]):
     fail("TDARR_API_KEY must be tapi_ and 32 hex characters, the form setup.sh generates")
 if env.get("TDARR_ADMIN_PASSWORD") and env["TDARR_ADMIN_PASSWORD"] == env.get("TDARR_API_KEY"):

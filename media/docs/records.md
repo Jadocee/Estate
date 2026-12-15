@@ -263,6 +263,39 @@ that is none.
 
 Not run: a tunnel up on either key, which needs the provider's account.
 
+### Mullvad's device (2026-12-15)
+
+`scripts/mullvad.sh` ran against a stand-in for `api.mullvad.net`, a TLS
+server under a test CA in a scratch network namespace, serving Mullvad's
+relay lists as fetched that day, with 512 active WireGuard relays. It ran
+again in a Debian 13 container, on Python 3.13.5 and OpenSSL 3.5.10. Each
+run passed 23 checks.
+
+- With a 16-digit number, spaced as Mullvad shows it, it registered the
+  key's public half with `hijack_dns` false and wrote the key and the
+  device's address to `.env`, which stayed 0600. The public key sent was the
+  one openssl derives from the key written. Neither the key nor the number
+  was printed.
+- A second run, with the key in `.env`, registered nothing. An unknown
+  account, a malformed number and an account at its limit each stopped with
+  `.env` untouched, the last naming each device with its date. A device
+  given no address was removed again.
+- `Amsterdm` failed, and so did Australia with Amsterdam, listing
+  Australia's five cities. `australia` with `sydney` passed, as gluetun
+  matches in any case. Port 60001 failed with Mullvad's ranges, and a relay
+  list answering 500 was noted.
+- On a terminal it asked without echoing, refused a short number and asked
+  again.
+
+Mullvad's own API answered `INVALID_ACCOUNT` for a number no account has and
+`INVALID_ACCESS_TOKEN` for a made-up token, in the form the step reads.
+OpenSSL's X25519 gave RFC 7748's public key for its test vector's private
+key, in the DER the step takes apart, on 3.0.13 and 3.5.10. `validate.sh`
+failed a short key, an IPv6 address, an address with a netmask, port 4000
+for Mullvad and the provider pia, each with its own message.
+
+Not run: a real account, and a tunnel on the device it registers.
+
 ### table inet media (2026-10-10)
 
 In scratch network namespaces with `/etc` overlaid, and nft 1.0.9.

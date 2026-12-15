@@ -139,7 +139,8 @@ every unit outside gluetun's namespace healthy. Not run:
 
 - the services in gluetun's namespace on their units
 - heal's repair of a member stranded otherwise
-- gluetun's tunnel and its health check
+- gluetun's tunnel and its health check, and the `vpn` step against
+  Mullvad's own API with a real account
 - the GPU (item 5)
 - the `storage` step on the library HDD itself, which ran on a stand-in
   disk in a VM under QEMU and on loop devices (docs/records.md).

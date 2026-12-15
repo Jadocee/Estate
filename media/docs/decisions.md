@@ -381,6 +381,60 @@ bind needs no condition, and `make smoke` notes a tunnel without one.
 in gluetun's environment: container inspect hands it to whoever reads the
 API. Removing the empty file: Podman refuses to create gluetun.
 
+### Mullvad's device registered from the VM, by a key made there (2026-12-15)
+
+With `VPN_SERVICE_PROVIDER=mullvad` and no `WIREGUARD_PRIVATE_KEY`, the
+`vpn` step (`scripts/mullvad.sh`) makes an X25519 key with openssl and
+registers its public half through Mullvad's API, `POST /auth/v1/token` then
+`POST /accounts/v1/devices`, the calls Mullvad's own app makes (`mullvad-api`
+in mullvadvpn-app). It writes the key with the device's IPv4 address to
+`.env`. The account number comes from a terminal or `MULLVAD_ACCOUNT`, and is
+kept nowhere. The step then holds `SERVER_COUNTRIES` and `SERVER_CITIES` to
+the relay list gluetun's own updater reads, `/www/relays/all/`
+(`provider/mullvad/updater/api.go` at v3.41.3), and `WIREGUARD_ENDPOINT_PORT`
+to the WireGuard port ranges of `/app/v1/relays`.
+
+**Why.** Copying a key and an address from Mullvad's configuration page was
+the one part of the install done by hand, and that page makes the key in a
+browser. Made here, the private key never leaves the VM, and the address is
+the one Mullvad gave that key, which a hand copy can mismatch. The account
+number signs in to the account and manages its devices, while gluetun needs
+the key alone, so the number is not stored. A selection that matches no
+relay leaves gluetun looking for a server without end, so the step names it
+before the stack starts. Mullvad's lists are only noted when they do not
+load, so a reload never stops on Mullvad's API alone. A device that cannot be
+written to `.env` is removed again, rather than left holding a place in the
+account's limit.
+
+**What a naive change would break.** Storing the account number in `.env`:
+any copy of `.env` would hand over the account. Registering again whenever
+`.env` holds a key: the step cannot tell a key's device is gone without the
+account, and each run would add a device. Passing the number or the key to
+curl or openssl as an argument: every local account reads command lines in
+`/proc`. Matching the selection against `/app/v1/relays`' location codes
+rather than `/www/relays/all/`'s names: gluetun matches the names that list
+gives, in any case (`storage/filter.go`).
+
+### `VPN_ENDPOINT_PORT` held to the port gluetun dials (2026-12-15)
+
+While `WIREGUARD_ENDPOINT_PORT` is empty, `validate.sh` fails a
+`VPN_ENDPOINT_PORT` other than the port gluetun v3.41.3 dials for the
+provider (`provider/*/connection.go`): 51820 for Mullvad, ProtonVPN, NordVPN,
+Surfshark and FastestVPN, 1637 for AirVPN, 58237 for IVPN and 1194 for
+Windscribe. It fails a provider gluetun takes no WireGuard from
+(`settings/provider.go`), a key that is not 32 bytes of base64 and an IPv6
+address in `WIREGUARD_ADDRESSES`, which gluetun refuses while `media_vpn`
+has no IPv6 (`settings/wireguard.go`).
+
+**Why.** The VM's firewall lets the VPN bridge send `VPN_ENDPOINT_PORT` and
+nothing else. With any other, every handshake is dropped, and gluetun only
+times out (docs/05-operations.md). Each of the rest stops gluetun at its
+start, after the install has gone past the point of asking.
+
+**What a naive change would break.** Moving gluetun's pin without reading
+each `connection.go` again: a provider whose port moved would be held to the
+old one, and the firewall would drop its tunnel.
+
 ## Networks and the firewall
 
 ### Five networks, four egress classes (2026-10-08)
