@@ -755,7 +755,7 @@ if sab_on:
         # folder by its own name, so each *arr's downloads are its own.
         # SABnzbd makes its defaults, tv and movies among them, the first time
         # it lists its categories, and they would replace any made before
-        # (sabnzbd/config.py, get_categories, at 5.1.3), so it lists them
+        # (sabnzbd/config.py, get_categories, at 5.2.0), so it lists them
         # first.
         sab("get_cats")
         held = {c.get("name"): c for c in (sab("get_config", section="categories").get("config") or {}).get(

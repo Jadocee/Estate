@@ -5598,7 +5598,7 @@ checkpoint offset whenever logrotate's rename-and-create gives the new file a
 recycled inode, dropping everything written until the next restart. The default
 is `impl Default for FingerprintConfig` in `src/sources/file.rs`. Each move of
 Vector's pin runs the new release and the old taking over each other's
-checkpoints while the log grows (docs/records.md, under Vector 0.63.0).
+checkpoints while the log grows (docs/records.md, under Vector).
 
 **What a naive change would break.** Re-adding `strategy: device_and_inode` for
 "stability" brings back silent, intermittent loss of the access log, the one
@@ -5615,7 +5615,7 @@ line, and takes a line stamped as the last one, in the same generation, as new
 (`log_since` and `new_event` in `src/sources/docker_logs/mod.rs`). When a
 container it follows exits, it asks the API again and again, and that
 container's last line would reach the archive, and the off-box copy, 69 to 128
-times (docs/records.md, under Vector 0.63.0). Each line is stamped as it is
+times (docs/records.md, under Vector). Each line is stamped as it is
 written, so two lines share all four keys only when a container wrote the same
 text twice within one tick of the host's clock, and then the archive keeps one.
 A container that stays quiet while more than 5000 lines of others pass can have

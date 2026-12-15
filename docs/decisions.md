@@ -923,9 +923,9 @@ read.
   under its 512 MB cap from the containers' own logs.
 - Nothing reads them. Dozzle, the one reader of Podman's events here, takes a
   container's health only from Docker's `health_status: healthy` or
-  `health_status: unhealthy` (Dozzle 11.6.2, `store_events.go`), and Podman's
+  `health_status: unhealthy` (Dozzle 11.6.3, `store_events.go`), and Podman's
   Docker-compatible API names each one `health_status` alone (observed). Vector
-  asks for starts, deaths, pauses and resumes alone (Vector 0.63.0,
+  asks for starts, deaths, pauses and resumes alone (Vector 0.64.0,
   `src/sources/docker_logs/mod.rs`).
 - `podman wait --condition=healthy`, which each unit that waits on another runs
   (`tools/quadlet.py`), reads the container's state, not the events. With them

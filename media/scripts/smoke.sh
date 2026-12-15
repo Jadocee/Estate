@@ -322,7 +322,7 @@ profile_on music && check_arr Lidarr 8686 "${LIDARR_API_KEY}" v1
 profile_on books && check_arr Bookshelf 8787 "${BOOKSHELF_API_KEY}" v1
 
 # SABnzbd tells anyone its version, and nothing more without its key
-# (sabnzbd/interface.py, check_apikey, at 5.1.3), and its page asks for the
+# (sabnzbd/interface.py, check_apikey, at 5.2.0), and its page asks for the
 # login. The key goes in the body, which curl reads from stdin.
 if profile_on usenet; then
   sab="http://${VM_MEDIA_HOST}:8085"

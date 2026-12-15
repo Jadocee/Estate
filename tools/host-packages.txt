@@ -48,7 +48,7 @@
 # mod      go's lines alone: the module whose cmd/<package> is built
 
 crowdsec crowdsec-firewall-bouncer-nftables  =0.0.38                        gateway  by=bouncer
-nvidia   nvidia-container-toolkit-base       =1.20.2-1                      media    when=GPU=nvidia by=gpu
+nvidia   nvidia-container-toolkit-base       =1.20.3-1                      media    when=GPU=nvidia by=gpu
 
 debian   ca-certificates                     >=20250419+deb13u1             all
 debian   curl                                >=8.14.1-2+deb13u7             all
