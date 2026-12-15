@@ -10,8 +10,9 @@
 #     kept nowhere: the key is the device, and the number is needed again
 #     only to register another.
 #   SERVER_COUNTRIES and SERVER_CITIES held to Mullvad's WireGuard relays,
-#     by the list gluetun's own updater reads, and WIREGUARD_ENDPOINT_PORT
-#     to the ports those relays answer on.
+#     only those it owns while OWNED_ONLY is on, by the list gluetun's own
+#     updater reads, and WIREGUARD_ENDPOINT_PORT to the ports those relays
+#     answer on.
 #
 # A key already in .env is left alone, and Mullvad is not asked whether it
 # is still a device, which would need the account. A relay list Mullvad does
@@ -171,7 +172,9 @@ def relays():
         print(f"Mullvad's relay list answered HTTP {status}, so SERVER_COUNTRIES and SERVER_CITIES went unchecked.")
         return
     # gluetun keeps a server whose country and city each equal one named, in
-    # any case (storage/filter.go), and an empty list keeps every server.
+    # any case, an empty list keeping every server, and with OWNED_ONLY on
+    # only a server whose owned field is true (storage/filter.go).
+    owned = env.get("OWNED_ONLY", "") == "on"
     wg = [r for r in data if isinstance(r, dict) and r.get("type") == "wireguard"]
     for name, values, field in (("SERVER_COUNTRIES", countries, "country_name"), ("SERVER_CITIES", cities, "city_name")):
         known = {str(r.get(field, "")).casefold() for r in wg}
@@ -180,14 +183,19 @@ def relays():
                 fail(f"{name} names {v}, where Mullvad has no WireGuard relay, so gluetun never picks it")
     want_country = {c.casefold() for c in countries}
     want_city = {c.casefold() for c in cities}
-    in_countries = [r for r in wg if r.get("active") and (not countries or str(r.get("country_name", "")).casefold() in want_country)]
+    in_countries = [r for r in wg if r.get("active") and (not owned or r.get("owned") is True)
+                    and (not countries or str(r.get("country_name", "")).casefold() in want_country)]
     chosen = [r for r in in_countries if not cities or str(r.get("city_name", "")).casefold() in want_city]
     if chosen:
-        print(f"Mullvad has {len(chosen)} active WireGuard relays where SERVER_COUNTRIES and SERVER_CITIES point.")
+        print(f"Mullvad has {len(chosen)} active WireGuard relays{' of its own' if owned else ''} where SERVER_COUNTRIES"
+              " and SERVER_CITIES point.")
     else:
         offered = sorted({str(r.get("city_name", "")) for r in in_countries})
-        fail("SERVER_COUNTRIES and SERVER_CITIES together match no active WireGuard relay of Mullvad's, so gluetun"
-             " finds no server to connect to" + (f". Those countries' cities: {listing(offered)}" if offered else ""))
+        hint = f". Those countries' cities: {listing(offered)}" if offered else ""
+        if owned and not offered:
+            hint = ". Mullvad owns none there, and OWNED_ONLY=off takes the relays it rents too"
+        fail("SERVER_COUNTRIES and SERVER_CITIES together match no active WireGuard relay"
+             + (" Mullvad owns" if owned else " of Mullvad's") + ", so gluetun finds no server to connect to" + hint)
 
 
 def port():

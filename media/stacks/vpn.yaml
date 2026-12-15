@@ -99,6 +99,7 @@ services:
       WIREGUARD_MTU: ${WIREGUARD_MTU:-}
       SERVER_COUNTRIES: ${SERVER_COUNTRIES:-}
       SERVER_CITIES: ${SERVER_CITIES:-}
+      OWNED_ONLY: ${OWNED_ONLY:-off}
       # Spelled out, not left to defaults: DOT is only a retro alias for
       # DNS_SERVER at v3.41, and the upstream type is its own switch.
       DNS_SERVER: "on"
