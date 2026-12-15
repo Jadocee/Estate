@@ -5,7 +5,7 @@ The gaps still open on the Pi. Each keeps its number, so a reference such as
 and what closed it is described where it now lives: a decision in
 docs/decisions.md, a check in the scripts or a run in docs/records.md. The
 closed gaps are in this page's history up to commit 6e0eafe. A new gap takes the
-next number, 57.
+next number, 59.
 
 ### 2. IPv6 can come back on at the router unseen
 
@@ -319,3 +319,15 @@ parser has not read the file, nor its daemon applied it. The first run on the
 host is the proof: `pve-firewall compile >/dev/null` prints nothing about
 `cluster.fw`, `pve-firewall localnet` reports `local_network` as user defined,
 and the rest of docs/08-proxmox.md §8, step 3, holds.
+
+### 58. The quiet hours have not slept or woken a Proxmox host
+
+`tests/proxmox-host.sh` ran `selfhost-quiet` against stand-ins for the clock's
+alarm, `ethtool`, `qm`, `pct`, `ss`, `pgrep`, `curl` and `systemctl`, and
+`gateway-wake.path` ran under systemd with a stand-in for `scripts/wake.sh`
+(docs/records.md, the Proxmox host's script and the waking page). No host has
+been powered off or suspended by the script, booted by its alarm or woken by the
+Pi's magic packet, and it has not read Proxmox VE 9's own workers, `ss` or
+logind. The first night is the proof, once docs/08-proxmox.md §14, step 4, has
+tested the alarm and the packet by hand: `journalctl -u selfhost-quiet` names
+each hold or the sleep, and the host answers at the hours' end.

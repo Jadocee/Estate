@@ -7289,7 +7289,7 @@ CPU's driver, holds every core at its lowest frequency, and every guest slows
 with it. A governor set by hand in sysfs is lost at the next boot, and
 `--check` would not notice.
 
-### The Proxmox host sleeps through the quiet hours by its own decision (2026-12-14)
+### The Proxmox host sleeps through the quiet hours by its own decision (2026-12-15)
 
 With `PROXMOX_QUIET_HOURS` set on the Pi and `--quiet-hours` run on the host,
 the host powers off within the hours once its guests are idle. It boots at
@@ -7315,6 +7315,25 @@ a guest's route is asked for (docs/08-proxmox.md §14).
   hold it up, and the next run asks again five minutes later. A host left up
   costs a few watts. A host asleep while in use costs the household its
   services.
+- **What reaches the host past Traefik holds it up as well.** A client other
+  than the Pi connected to the host's SSH, web UI or SPICE proxy is a session
+  at its own address, which `who` misses without a terminal and Traefik never
+  counts. Proxmox names each task's worker `task UPID:...` (`fork_worker` in
+  `RESTEnvironment.pm`), so a backup by its schedule runs with no process
+  named `vzdump`, and every task holds the host up by that name. apt, dpkg and
+  unattended-upgrades hold it up too, as Debian's timer runs the upgrade
+  between 06:00 and 07:00, within most quiet hours.
+- **systemd's inhibitors are asked for, and a refusal is undone.** Without a
+  terminal, systemctl looks for an inhibitor only when `--check-inhibitors=yes`
+  asks (`systemctl-logind.c` at v257), so the run asks, by `--dry-run` while
+  it decides and again as it sleeps. logind refuses an inhibited sleep even
+  unasked (`logind-dbus.c` at v257), so a refusal clears the alarm and starts
+  again the guests the run stopped.
+- **The wake has no start limit.** systemd stops a path unit once the unit it
+  starts reaches its limit (`path.c` at v257), and no page wakes the host
+  until the next boot or `make reload`. `gateway-wake.service` has none, and
+  the waker writes its request at most once in 10 seconds, so a client
+  retrying a guest that is down starts `scripts/wake.sh` no more often.
 - **The waking page is the innermost middleware, on the guests' routes
   alone.** It turns only the 502, 503 and 504 of the guest's own service into
   the page, after the route's chain has let the request in, so a request the
@@ -7337,7 +7356,15 @@ own failures, such as Authentik's 502 while it restarts, with the waking page,
 and wakes the host for nothing. Counting Uptime Kuma's checks or the host's own
 question as requests keeps the host up all night. Without the window, every
 guest's monitor alerts on every night the host sleeps, and the alerts that
-matter drown.
+matter drown. Matching `vzdump` by its process name misses every backup its
+schedule starts, and the host powers off under it. Matching unattended-upgrades
+by its process name also matches `unattended-upgrade-shutdown`, which waits all
+day, and the host never sleeps. Counting the Pi's own connections as sessions
+holds the host up whenever Homepage's probe of its web UI, or Traefik's pooled
+connection to it, happens to be open. systemd's default start limit on
+`gateway-wake.service` lets one client retrying a guest that is down stop every
+wake until the next boot. A refusal left unread keeps the alarm set and, under
+suspend, the media VM shut down until the host next boots.
 
 ### Wi-Fi and Bluetooth off on the Proxmox host (2026-12-14)
 

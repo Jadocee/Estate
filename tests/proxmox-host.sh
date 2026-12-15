@@ -510,10 +510,35 @@ p="$(cat /run/sshd.pid 2>/dev/null)"
 case "$1" in
   reload) [[ -n "${p}" ]] && kill -HUP "${p}" && sleep 2 ;;
   is-enabled) grep -q "^systemctl enable .*${*: -1}" /tmp/calls ;;
-  daemon-reload|enable|disable|suspend|poweroff|start) ;;
+  daemon-reload|enable|disable|start) ;;
+  suspend|poweroff)
+    # An inhibitor at every call, or one taken after the dry run.
+    if [[ -e /tmp/inhibit || ( -e /tmp/inhibit-late && " $* " != *" --dry-run "* ) ]]; then
+      echo 'Operation inhibited by "backup-tool" (PID 4242 "sleep", user root), reason is "a test".' >&2
+      echo 'Please retry operation after closing inhibitors and logging out other users.' >&2
+      echo "Alternatively, ignore inhibitors and users with 'systemctl $1 -i'." >&2
+      exit 1
+    fi ;;
   *) echo "systemctl $*: not in this test" >&2; exit 1 ;;
 esac
 STUB
+# pgrep over /tmp/procs, a process a line as PID, COMM and CMDLINE apart by
+# tabs, as a Proxmox worker's COMM holds a space.
+cat >/usr/local/bin/pgrep <<'STUB'
+#!/bin/bash
+rc=1
+while IFS=$'\t' read -r pid comm cmd; do
+  case "$1" in
+    -x) [[ "${comm}" =~ ^($2)$ ]] ;;
+    -f) [[ "${cmd}" =~ $2 ]] ;;
+    -af) [[ "${cmd}" =~ $2 ]] && echo "${pid} ${cmd}" ;;
+    *) false ;;
+  esac && rc=0
+done < <(cat /tmp/procs 2>/dev/null)
+exit "${rc}"
+STUB
+# ss's established connections, as ss -Htn state established prints them.
+printf '#!/bin/bash\ncat /tmp/ss 2>/dev/null\nexit 0\n' >/usr/local/bin/ss
 cat >/usr/local/sbin/ethtool <<'STUB'
 #!/bin/bash
 echo "ethtool $*" >>/tmp/calls
@@ -536,12 +561,16 @@ echo "pct $*" >>/tmp/calls
 [[ "$1" == list ]] && printf 'VMID       Status     Lock         Name\n'
 exit 0
 STUB
+# The Pi's answer, and its address where curl is asked to write it.
 cat >/usr/local/bin/curl <<'STUB'
 #!/bin/bash
 [[ -s /tmp/quiet-answer ]] || { echo "curl: (7) Failed to connect" >&2; exit 7; }
 cat /tmp/quiet-answer
+if [[ "$*" == *'%{remote_ip}'* ]]; then printf '\npi=192.168.0.2\n'; fi
+exit 0
 STUB
-chmod 0755 /usr/local/sbin/systemctl /usr/local/sbin/ethtool /usr/local/sbin/qm /usr/local/sbin/pct /usr/local/bin/curl
+chmod 0755 /usr/local/sbin/systemctl /usr/local/sbin/ethtool /usr/local/sbin/qm /usr/local/sbin/pct /usr/local/bin/curl \
+  /usr/local/bin/pgrep /usr/local/bin/ss
 : >/tmp/calls
 QCONF=/etc/default/selfhost-quiet QBIN=/usr/local/sbin/selfhost-quiet QSTATE=/var/lib/selfhost-quiet
 RTCF="${F}/class/rtc/rtc0/wakealarm"
@@ -572,7 +601,7 @@ expect "again, without --sleep: suspend kept, nothing to change" bash -c 'grep -
 
 rm -f /tmp/quiet-answer
 out="$("${QBIN}" --dry-run)"; rc=$?
-expect "the Pi not answering: the host stays up, exit 0" bash -c '[[ $1 -eq 0 && "$2" == *"The Pi did not answer"* ]]' _ "${rc}" "${out}"
+expect "the Pi not answering: the host stays up, exit 0, with curl's error" bash -c '[[ $1 -eq 0 && "$2" == *"The Pi did not answer"*"stays up: curl: (7) Failed to connect" ]]' _ "${rc}" "${out}"
 printf 'window=\ntz=UTC\nlast=\n' >/tmp/quiet-answer
 out="$("${QBIN}" --dry-run)"
 expect "no PROXMOX_QUIET_HOURS on the Pi: stays up" has "${out}" "names no quiet hours"
@@ -599,6 +628,33 @@ touch /run/selfhost-quiet.hold
 out="$("${QBIN}" --dry-run)"
 rm -f /run/selfhost-quiet.hold
 expect "the hold file: stays up" has "${out}" "/run/selfhost-quiet.hold holds it up"
+printf '0 0 [::ffff:192.168.0.10]:8006 [::ffff:192.168.0.50]:51234\n0 0 192.168.0.10:22 192.168.0.50:40022\n' >/tmp/ss
+out="$("${QBIN}" --dry-run)"
+expect "the web UI and SSH from the LAN, straight to the host: stays up, naming the client once" \
+  has "${out}" "192.168.0.50 connected to its SSH, web UI or SPICE proxy"
+printf '0 0 [::ffff:192.168.0.10]:8006 [::ffff:192.168.0.2]:51234\n0 0 127.0.0.1:8006 127.0.0.1:40000\n0 0 [::1]:3128 [::1]:40001\n' >/tmp/ss
+out="$("${QBIN}" --dry-run)"
+expect "... the Pi's connections and the host's own: no hold" lacks "${out}" "connected to its"
+rm -f /tmp/ss
+printf '4100\ttask UPID:pve:0\ttask UPID:pve:00001004:0000A1B2:6759A0B0:vzdump:100:root@pam:\n4101\ttask UPID:pve:0\ttask UPID:pve:00001005:0000A1B3:6759A0B1:aptupdate::root@pam:\n' >/tmp/procs
+out="$("${QBIN}" --dry-run)"
+expect "a backup by its schedule and an apt update, as Proxmox's tasks: stays up, naming each" \
+  has "${out}" "a Proxmox task runs (vzdump 100, aptupdate)"
+printf '900\tunattended-upgr\t/usr/bin/python3 /usr/share/unattended-upgrades/unattended-upgrade-shutdown --wait-for-signal\n' >/tmp/procs
+out="$("${QBIN}" --dry-run)"
+expect "unattended-upgrades waiting for a shutdown alone: no hold" lacks "${out}" "unattended-upgrades runs"
+printf '901\tunattended-upgr\t/usr/bin/python3 /usr/bin/unattended-upgrade\n' >>/tmp/procs
+out="$("${QBIN}" --dry-run)"
+expect "unattended-upgrades upgrading: stays up" has "${out}" "apt, dpkg or unattended-upgrades runs"
+printf '902\tdpkg\t/usr/bin/dpkg --configure -a\n' >/tmp/procs
+out="$("${QBIN}" --dry-run)"
+expect "dpkg: stays up" has "${out}" "apt, dpkg or unattended-upgrades runs"
+rm -f /tmp/procs
+touch /tmp/inhibit
+out="$("${QBIN}" --dry-run)"
+rm -f /tmp/inhibit
+expect "an inhibitor on suspend: stays up, naming it" \
+  has "${out}" 'systemd would refuse to suspend: Operation inhibited by "backup-tool" (PID 4242 "sleep", user root), reason is "a test".'
 out="$("${QBIN}" --dry-run)"
 expect "idle, within the hours: would suspend until their end" has "${out}" "Would suspend now, until $(date -u -d '60 min' '+%F %H:%M') UTC"
 
@@ -609,8 +665,21 @@ end_at="$(date -u -d "${end_hhmm}" +%s)"
 (( end_at > $(date +%s) )) || end_at="$(date -u -d "tomorrow ${end_hhmm}" +%s)"
 expect "the run: the clock's alarm at the hours' end" test "$(cat "${RTCF}")" = "${end_at}"
 expect "... the VM with the card shut down, the one whose card is in a snapshot alone left running" test "$(grep '^qm shutdown' /tmp/calls)" = "qm shutdown 101 --timeout 300"
-expect "... and suspended" grep -qx 'systemctl suspend' /tmp/calls
+expect "... and suspended, inhibitors respected" grep -qx 'systemctl suspend --check-inhibitors=yes' /tmp/calls
 expect "... with VM 101 to start again" test "$(cat "${QSTATE}/restart")" = "qm 101"
+echo running >/tmp/vm-101
+echo "$(( $(date +%s) - 300 )) 0" >"${QSTATE}/sample"
+touch /tmp/inhibit-late
+: >/tmp/calls
+out="$("${QBIN}" 2>&1)"; rc=$?
+rm -f /tmp/inhibit-late
+expect "an inhibitor taken after the dry run: exit 1, saying so" \
+  bash -c '[[ $1 -eq 1 && "$2" == *"systemctl refused to suspend, so the host stays up: Operation inhibited by"* ]]' _ "${rc}" "${out}"
+expect "... VM 101 started again, the alarm cleared and the list gone" \
+  bash -c 'grep -qx "qm start 101" /tmp/calls && [[ "$(cat "$1")" == 0 && ! -e "$2/restart" ]]' _ "${RTCF}" "${QSTATE}"
+echo "$(( $(date +%s) - 300 )) 0" >"${QSTATE}/sample"
+: >/tmp/calls
+"${QBIN}" >/tmp/quiet-out 2>&1
 : >/tmp/calls
 "${QBIN}" --woke
 expect "--woke: VM 101 started" grep -qx 'qm start 101' /tmp/calls
@@ -624,7 +693,7 @@ echo "$(( $(date +%s) - 300 )) 0" >"${QSTATE}/sample"
 : >/tmp/calls
 "${QBIN}" >/tmp/quiet-out 2>&1
 expect "poweroff: every running VM listed, and no VM shut down by the script" bash -c '[[ "$(paste -sd "|" "$1/restart")" == "qm 101|qm 102" ]] && ! grep -q "^qm shutdown" /tmp/calls' _ "${QSTATE}"
-expect "... and powered off" grep -qx 'systemctl poweroff' /tmp/calls
+expect "... and powered off, inhibitors respected" grep -qx 'systemctl poweroff --check-inhibitors=yes' /tmp/calls
 sed -i 's/^SLEEP=poweroff$/SLEEP=suspend/' "${QCONF}"
 
 rm -f /tmp/quiet-answer

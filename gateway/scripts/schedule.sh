@@ -634,16 +634,19 @@ else
 fi
 
 # Wake on request, guarded on PROXMOX_HOST and PROXMOX_MAC (docs/08-proxmox.md
-# §14). gw-waker's page touches its request file each time a guest's route
-# fails, and this path unit starts scripts/wake.sh, which sends the host its
-# magic packet only while the host does not answer. A page asked for again
-# while the service runs is one start, not two. No alert and no push monitor:
-# a host that does not wake tells whoever asked, and Uptime Kuma watches the
-# waker.
+# §14). gw-waker's page writes the time to its request file when a guest's
+# route fails, at most once in 10 seconds, and this path unit starts
+# scripts/wake.sh, which sends the host its magic packet only while the host
+# does not answer. A page asked for again while the service runs is one start,
+# not two. The service has no limit on its starts: once the unit a path starts
+# reaches its limit, systemd stops the path until the next boot or make reload
+# (path.c at v257). No alert and no push monitor: a host that does not wake
+# tells whoever asked, and Uptime Kuma watches the waker.
 if [[ -n "${PROXMOX_HOST:-}" && -n "${PROXMOX_MAC:-}" ]]; then
   cat >/etc/systemd/system/gateway-wake.service <<WAKE
 [Unit]
 Description=Wake the Proxmox host for a page that asked one of its guests
+StartLimitIntervalSec=0
 
 [Service]
 Type=oneshot

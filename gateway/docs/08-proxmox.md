@@ -1010,20 +1010,27 @@ are idle, and wakes at the hours' end. A request for a guest wakes it sooner.
    - the guests' network ports have moved no more than 64 KiB/s since the
      last run, so a stream, a download or a seeding torrent keeps it up.
    - it has been up for at least 30 minutes since it last woke.
-   - nobody is logged in, no `vzdump` runs and no guest is locked.
+   - nobody is logged in, and no client but the Pi is connected to the
+     host's SSH, web UI or SPICE proxy, so a session at the host's own
+     address keeps it up as a request through Traefik does.
+   - no Proxmox task runs, such as a backup, a console or a migration, no
+     apt, dpkg or unattended-upgrades runs, and no guest is locked.
+   - no systemd inhibitor blocks the sleep.
    - `/run/selfhost-quiet.hold` does not exist. `touch` it to keep the host up
      until its next boot.
 3. **It sleeps until the hours end.** It sets the clock's wake alarm to the
-   hours' end, arms Wake-on-LAN and notes the guests it stops. At each boot and
-   resume, `selfhost-wake.service` clears the alarm, arms Wake-on-LAN again and
-   starts those guests.
+   hours' end, arms Wake-on-LAN and notes the guests it stops. If systemd
+   refuses the sleep, it clears the alarm, starts those guests again and asks
+   again at its next run. At each boot and resume, `selfhost-wake.service`
+   clears the alarm, arms Wake-on-LAN again and starts those guests.
 4. **A request wakes it.** The `wake` middleware, the last on every guest's
    route, answers a 502, 503 or 504 with the Pi's waking page, which tries
-   again every 20 seconds. Each time it is served, `gateway-wake.path` runs
-   `scripts/wake.sh`, which sends the magic packet for `PROXMOX_MAC` to the
-   LAN's broadcast address unless the host's port 8006 answers. This needs
-   `PROXMOX_MAC` alone, so it also wakes a host shut down by hand, once
-   Wake-on-LAN is armed. `make wake` sends the same packet from the Pi.
+   again every 20 seconds. Each time it is served, at most once in 10
+   seconds, `gateway-wake.path` runs `scripts/wake.sh`, which sends the magic
+   packet for `PROXMOX_MAC` to the LAN's broadcast address unless the host's
+   port 8006 answers. This needs `PROXMOX_MAC` alone, so it also wakes a host
+   shut down by hand, once Wake-on-LAN is armed. `make wake` sends the same
+   packet from the Pi.
 5. **Uptime Kuma looks away.** `make reload` declares a maintenance window,
    "Proxmox quiet hours", over the host's group and every guest's. None of
    their monitors is checked within the hours, so a host asleep alerts nobody.
@@ -1056,8 +1063,8 @@ hand, as step 4 below shows, before choosing it.
 
 - every guest's timers are `Persistent=true`, so a nightly backup or push the
   hours passed over runs once its VM starts again.
-- §12's weekly backup holds the host up while `vzdump` runs. Keep its
-  schedule clear of the hours, or it may start after the host is asleep.
+- §12's weekly backup holds the host up while it runs. Keep its schedule clear
+  of the hours, or it may start after the host is asleep.
 - the dashboard's Updates group shows the Renovate VM "Not read" until its
   next six-hourly read after the hours.
 
