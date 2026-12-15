@@ -22,7 +22,8 @@
 #   --omada          the apps VM's memory for its omada profile, with
 #                    --convert or alone
 #   --gpu <address>  the media VM's card, at its PCI address as lspci prints
-#                    it, which proxmox-host.sh --gpu has handed to vfio-pci.
+#                    it, which proxmox-host.sh --gpu has handed to vfio-pci,
+#                    or auto for the one display card vfio-pci holds.
 #                    Attached once the first boot is done, with Secure Boot
 #                    off (media/docs/decisions.md)
 #   --data-disk <path>
@@ -60,7 +61,7 @@ SYS=/sys
 usage() {
   echo "usage: proxmox-vm.sh <media|apps|personal|renovate> <address>[/<prefix>] <user> [--gateway <ip>] [--dns <ip>]" >&2
   echo "       [--key '<public key>']... [--vmid <n>] [--storage <id>] [--convert] [--omada] [--render <dir>]" >&2
-  echo "       [--gpu <address>] [--data-disk /dev/disk/by-id/<disk>]" >&2
+  echo "       [--gpu <address> | auto] [--data-disk /dev/disk/by-id/<disk>]" >&2
   exit 2
 }
 die() { printf '%s\n' "$*" >&2; exit 1; }
@@ -108,6 +109,18 @@ fi
 slot="" card=""
 if [[ -n "${gpu}" ]]; then
   [[ "${vm}" == media ]] || die "--gpu is the media VM's alone."
+  if [[ "${gpu}" == auto ]]; then
+    held=()
+    for d in "${SYS}"/bus/pci/devices/*.0; do
+      [[ "$(cat "${d}/class" 2>/dev/null)" == 0x03* && "$(readlink "${d}/driver" 2>/dev/null)" == */vfio-pci ]] && held+=("${d##*/}")
+    done
+    (( ${#held[@]} )) ||
+      die "--gpu auto found no display card on vfio-pci: proxmox-host.sh --gpu auto hands the card over, and the host's next boot gives it to vfio-pci."
+    (( ${#held[@]} == 1 )) ||
+      die "--gpu auto found ${#held[@]} display cards on vfio-pci (${held[*]}): give the media VM's, --gpu 01:00 or the like."
+    gpu="${held[0]%.0}"
+    echo "--gpu auto: the card at ${gpu}, which vfio-pci holds."
+  fi
   [[ "${gpu,,}" =~ ^(([0-9a-f]{4}):)?([0-9a-f]{2}):([0-9a-f]{2})(\.[0-7])?$ ]] ||
     die "'${gpu}' is no PCI address. lspci prints the card's as 01:00.0, and --gpu takes 01:00 for all of its functions."
   slot="${BASH_REMATCH[2]:-0000}:${BASH_REMATCH[3]}:${BASH_REMATCH[4]}"

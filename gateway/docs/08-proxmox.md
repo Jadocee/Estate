@@ -418,9 +418,11 @@ compares alone, exiting 1 on any difference. It:
    ([03-security.md](03-security.md#the-kernel-on-every-host)). QEMU runs as
    root, so none of them stands in a guest's way.
 7. With `--gpu <address>`, the card's address as `lspci` prints it (`01:00`
-   for all of its functions), hands the media VM's card to `vfio-pci` from
-   the next boot: its IDs ahead of each host driver, vfio's modules and
-   `iommu=pt` on the kernel's command line, with
+   for all of its functions), or `--gpu auto`, which takes the one display
+   card of NVIDIA, Intel or AMD it finds, or of several the one the host
+   does not boot on, and refuses to choose among more, hands the media VM's
+   card to `vfio-pci` from the next boot: its IDs ahead of each host driver,
+   vfio's modules and `iommu=pt` on the kernel's command line, with
    `initcall_blacklist=sysfb_init` beside it when the host boots on the
    card. It refuses, with nothing changed, while the IOMMU is off or another
    device shares the card's IOMMU group. A run without `--gpu` leaves a card
@@ -672,8 +674,9 @@ name but `root` and `debian`. The options:
 - `--convert` gives the apps VM its `convert` profile's memory, and `--omada`
   its `omada` profile's.
 - `--gpu <address>` gives the media VM the card `proxmox-host.sh --gpu` handed
-  to `vfio-pci` (§6). It refuses the card while any of its functions is not
-  yet `vfio-pci`'s, or while another VM has it.
+  to `vfio-pci` (§6), and `--gpu auto` the one display card `vfio-pci` holds.
+  It refuses the card while any of its functions is not yet `vfio-pci`'s, or
+  while another VM has it.
 - `--data-disk /dev/disk/by-id/<disk>` gives the media VM its library disk,
   whole, by a name that stays the same from boot to boot. It refuses a
   partition, a disk the host has mounted, holds open or takes up at boot as
@@ -895,7 +898,7 @@ VM's `docs/records.md`: that is the number a lost SSD will cost.
 2. Add the `vmbackup` storage again, as above: the same NAS share, or the
    same USB disk, with `--is_mountpoint yes`.
 3. Before the media VM, hand the card to `vfio-pci` again:
-   `proxmox-host.sh --gpu 01:00` (§6), a reboot, then `--check`. Its dump
+   `proxmox-host.sh --gpu auto` (§6), a reboot, then `--check`. Its dump
    keeps `hostpci0`, which would fail on a host that does not yet give the
    card up.
 4. Restore each VM to its own ID, from its newest dump:

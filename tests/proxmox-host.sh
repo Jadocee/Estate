@@ -455,6 +455,22 @@ expect "... and that the screen goes dark" has "${out}" "its screen goes dark as
 out="$(gpu_apply --gpu 0000:01:00)"; rc=$?
 expect "again: nothing to change" has "${out}" "Nothing to change"
 expect "... nothing run again" test -z "$(calls)"
+out="$(gpu_apply --gpu auto)"; rc=$?
+expect "--gpu auto: the one display controller, the card" has "${out}" "--gpu auto: the card at 0000:01:00, 10de:1b82."
+expect "... the same files, so nothing to change" has "${out}" "Nothing to change"
+fake_dev 0000:0a:00.0 1002 15d8 030000 16 amdgpu
+echo 1 >"${F}/bus/pci/devices/0000:0a:00.0/boot_vga"
+echo 0 >"${F}/bus/pci/devices/0000:01:00.0/boot_vga"
+out="$(gpu_apply --gpu auto)"; rc=$?
+expect "--gpu auto beside an iGPU the host boots on: the card" has "${out}" "--gpu auto: the card at 0000:01:00, 10de:1b82."
+echo 0 >"${F}/bus/pci/devices/0000:0a:00.0/boot_vga"
+out="$(gpu_apply --gpu auto)"; rc=$?
+expect "--gpu auto with two cards, neither booted on: exit 1" test "${rc}" -eq 1
+expect "... naming both" has "${out}" "--gpu auto found 2 cards (0000:01:00.0 0000:0a:00.0) and cannot tell which the media VM takes"
+rm -rf "${F}/bus/pci/devices/0000:0a:00.0" "${F}/kernel/iommu_groups/16"
+echo 1 >"${F}/bus/pci/devices/0000:01:00.0/boot_vga"
+gpu_apply --gpu 01:00 >/dev/null
+: >/tmp/boot-calls
 
 out="$(gpu_apply --check)"; rc=$?
 expect "--check before the reboot: exit 1" test "${rc}" -eq 1

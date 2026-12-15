@@ -955,8 +955,9 @@ no list's host, so no topic of a list was named.
 `tests/proxmox-host.sh` ran `scripts/proxmox-host.sh` in a Debian 13 container
 dressed as a fresh Proxmox VE 9 host, its enterprise repositories on, trixie's
 OpenSSH running, root's `authorized_keys` a link into `/etc/pve` and the node's
-name its address in `/etc/hosts`: 210 of 210. On 2026-12-14, before the quiet
-hours' new holds and the refusal below, 201 of 201.
+name its address in `/etc/hosts`: 215 of 215. On 2026-12-15, before
+`--gpu auto`, 210 of 210, and on 2026-12-14, before the quiet hours' new holds
+and the refusal below, 201 of 201.
 
 - With no key for root it exited 1, naming `ssh-copy-id`, and wrote no policy.
   It had turned the enterprise repositories off, in deb822 files and a `.list`,
@@ -1008,6 +1009,10 @@ hours' new holds and the refusal below, 201 of 201.
   card after a later boot and the framebuffer's option lost. On a host
   booted by `proxmox-boot-tool`, the options went to `/etc/kernel/cmdline`,
   refreshed by it, with no GRUB file.
+- `--gpu auto` on the same sysfs took the card at `0000:01:00`, naming its
+  IDs, and changed nothing, as `--gpu 01:00` had written the same files.
+  Beside an AMD iGPU the host booted on it took the card again. With neither
+  booted on it exited 1, naming both and asking for an address.
 - In the container, the kernel's settings were neither written nor read, and
   `--check` noted it. Outside the test, its kernel code ran in a privileged
   Debian 13 container with systemd 257 and its own network namespace, the
@@ -1080,14 +1085,15 @@ hours' new holds and the refusal below, 201 of 201.
   The files follow Proxmox's own writer (proxmox-section-config), which
   writes each property as a tab, its name and its value, in order of name.
 
-### The LAN VMs' script (2026-12-12)
+### The LAN VMs' script (2026-12-15)
 
 `tests/proxmox-vm.sh` ran `scripts/proxmox-vm.sh` against stand-ins for `qm`,
 `pvesh` and `pvesm` that booted the pinned cloud image,
 debian-13-generic-amd64-20261209-2687, under QEMU on q35 with OVMF and Secure
-Boot's keys enrolled, but for the media VM with its card: 148 of 148. By
-Debian's manifests, the image differs from 20261208-2686 in dbus 1.16.6 and
-glibc's 2.41-12+deb13u6 alone, its kernel the same.
+Boot's keys enrolled, but for the media VM with its card: 153 of 153. On
+2026-12-12, before `--gpu auto`, 148 of 148. By Debian's manifests, the image
+differs from 20261208-2686 in dbus 1.16.6 and glibc's 2.41-12+deb13u6 alone,
+its kernel the same.
 
 - Refused before anything was touched: an unknown VM, root as the operator,
   `--convert` for the media VM, an address past 255, a /31, a default route
@@ -1110,12 +1116,15 @@ glibc's 2.41-12+deb13u6 alone, its kernel the same.
   `proxmox-host.sh --gpu` and the reboot), a card another VM has and a library
   disk that is absent, a partition, mounted by the host, holding its LVM, open
   as an encrypted volume or another VM's.
+- `--gpu auto` took the one display card on `vfio-pci`, and refused with none
+  there, naming `proxmox-host.sh --gpu auto` and the reboot, and with two,
+  naming both. The card it took was still refused while another VM had it.
 - `--render` for the media VM with NVIDIA's card: the user data kept nouveau off
   the card from the first boot, `blacklist nouveau` and `modeset=0`. With
   Intel's card or none it left nouveau alone.
-- The apps VM was made in 2 minutes as apps/docs/01-proxmox.md sizes it, with
+- The apps VM was made in 3 minutes as apps/docs/01-proxmox.md sizes it, with
   every line of its config the script sets, `tablet: 0` among them. The script
-  returned once it had started the VM again, and sshd answered 31 seconds
+  returned once it had started the VM again, and sshd answered 46 seconds
   later. A first run on this image, which logged in at once, had every login
   reset by the guest before sshd listened, so the test now waits for sshd's
   banner. cloud-init was then off, its drive and snippets were gone and Start
@@ -1130,19 +1139,19 @@ glibc's 2.41-12+deb13u6 alone, its kernel the same.
   and the script exited 1, naming the log to read and how to start again. It
   left the VM stopped with its drive and snippets, Start at boot off, and showed
   no password.
-- The media VM with NVIDIA's card at `01:00` and a 20 GiB library disk, the card
-  a stand-in in the host's config alone: VM 102 was made in 3 minutes as
-  media/docs/01-proxmox.md sizes it, with EFI and no keys enrolled, the card as
-  `hostpci0` with PCI Express, the disk as `scsi1` out of backups with its own
-  I/O thread and Start at boot off until the card is proven. sshd answered 30
-  seconds after the script returned. Inside, `blacklist nouveau` was in the
-  initramfs the VM booted, Secure Boot was off and the disk was a `/dev/sd`
-  device. media's `scripts/storage.sh` partitioned it, mounted `media` at
-  `DATA_ROOT` and `backup` at `BACKUP_DEST`'s parent, both ext4, and its check
-  passed. After a reboot, `fstab` mounted both again. A first run, on a
-  machine busy with other work, failed there: the old boot's sshd answered
-  the wait, and the login after it met the shutdown. The test now waits for a
-  login to another boot ID.
+- The media VM with NVIDIA's card at `01:00`, found by `--gpu auto`, and a
+  20 GiB library disk, the card a stand-in in the host's config alone: VM 102
+  was made in 4 minutes as media/docs/01-proxmox.md sizes it, with EFI and no
+  keys enrolled, the card as `hostpci0` with PCI Express, the disk as `scsi1`
+  out of backups with its own I/O thread and Start at boot off until the card is
+  proven. sshd answered 35 seconds after the script returned. Inside, `blacklist
+  nouveau` was in the initramfs the VM booted, Secure Boot was off and the disk
+  was a `/dev/sd` device. media's `scripts/storage.sh` partitioned it, mounted
+  `media` at `DATA_ROOT` and `backup` at `BACKUP_DEST`'s parent, both ext4, and
+  its check passed. After a reboot, `fstab` mounted both again. A first run, on
+  a machine busy with other work, failed there: the old boot's sshd answered the
+  wait, and the login after it met the shutdown. The test now waits for a login
+  to another boot ID.
 - Not run: on a Proxmox host (docs/gaps.md, item 56), or with a card passed
   through.
 

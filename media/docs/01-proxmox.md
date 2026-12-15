@@ -75,7 +75,7 @@ name found (section 2):
 
 ```bash
 ssh root@<the Proxmox host> bash -s -- media 192.168.0.22 <you> --dns 192.168.0.2 \
-  --gpu 01:00 --data-disk /dev/disk/by-id/ata-<model>_<serial> < scripts/proxmox-vm.sh
+  --gpu auto --data-disk /dev/disk/by-id/ata-<model>_<serial> < scripts/proxmox-vm.sh
 ```
 
 Without `--gpu` the VM has no card, and Jellyfin transcodes on the CPU.
@@ -254,20 +254,28 @@ usual ones on an AMD board such as this host's:
 - The card in the top x16 slot, the one wired to the CPU, where it normally
   gets an IOMMU group of its own.
 
-**2. The host.** From the admin machine's checkout, in `gateway/`, find the
-card's address, hand the card over, reboot the host and check it:
+**2. The host.** From the admin machine's checkout, in `gateway/`, hand the
+card over, reboot the host and check it:
 
 ```bash
-ssh root@<the Proxmox host> lspci -nn | grep -iE 'vga|3d|display'
-#   01:00.0 VGA compatible controller [0300]: ... GP104 [GeForce GTX 1070 Ti] [10de:1b82]
-ssh root@<the Proxmox host> bash -s -- --gpu 01:00 < scripts/proxmox-host.sh
+ssh root@<the Proxmox host> bash -s -- --gpu auto < scripts/proxmox-host.sh
+#   --gpu auto: the card at 0000:01:00, 10de:1b82.
 ssh root@<the Proxmox host> reboot
 ssh root@<the Proxmox host> bash -s -- --check < scripts/proxmox-host.sh
 ```
 
-The address, `01:00` here, is the board's: on this host's AMD board it may
-well be another. `--gpu` takes the one `lspci` prints at the start of the
-card's line, without its `.0`, for all of the card's functions.
+`--gpu auto` finds the card itself: on this host, with no integrated
+graphics, the only display card there is. Beside an iGPU the host boots on
+it takes the other, and with more cards than that it names them and stops.
+`--gpu` also takes an address, the one lspci prints at the start of the
+card's line, without its `.0`, for all of the card's functions: `01:00`
+here, though on this host's AMD board it may well be another. This lists
+the cards and their addresses:
+
+```bash
+ssh root@<the Proxmox host> lspci -nn | grep -iE 'vga|3d|display'
+#   01:00.0 VGA compatible controller [0300]: ... GP104 [GeForce GTX 1070 Ti] [10de:1b82]
+```
 
 `--gpu` hands each function, the GPU and its HDMI audio, to `vfio-pci` at
 every boot from the next, so that no host driver claims either. It writes
@@ -302,17 +310,17 @@ working passthrough. Mend what kept the network away, then reboot as normal.
 This is why the VM's **Start at boot** stays off until passthrough is proven
 (section 1).
 
-**3. The VM.** `scripts/proxmox-vm.sh media ... --gpu 01:00` (section 1)
-makes the VM with the card. It refuses the card while any of its functions
-is not yet `vfio-pci`'s, or while another VM has it. Debian's first boot runs
-without the card and blacklists `nouveau`, the kernel's own driver for
-NVIDIA's cards, so that it never takes the card ahead of NVIDIA's driver.
-The script then attaches the card as `hostpci0`, with all its functions and
-PCI-Express, and starts the VM. Ballooning is off for this VM, card or none:
-passthrough pins all of the VM's memory for the card's DMA, so a balloon
-could never give any back, and the host needs the VM's whole memory free to
-start it. Primary GPU stays off: the card transcodes, and the VM keeps its
-own console.
+**3. The VM.** `scripts/proxmox-vm.sh media ... --gpu auto` (section 1)
+makes the VM with the card, the one display card `vfio-pci` holds. It
+refuses the card while any of its functions is not yet `vfio-pci`'s, or
+while another VM has it. Debian's first boot runs without the card and
+blacklists `nouveau`, the kernel's own driver for NVIDIA's cards, so that it
+never takes the card ahead of NVIDIA's driver. The script then attaches the
+card as `hostpci0`, with all its functions and PCI-Express, and starts the
+VM. Ballooning is off for this VM, card or none: passthrough pins all of the
+VM's memory for the card's DMA, so a balloon could never give any back, and
+the host needs the VM's whole memory free to start it. Primary GPU stays
+off: the card transcodes, and the VM keeps its own console.
 
 With the card, the VM is made with Secure Boot off, as its EFI disk holds no
 keys. With Secure Boot on, the kernel would refuse NVIDIA's module until the

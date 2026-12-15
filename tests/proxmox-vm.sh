@@ -150,6 +150,8 @@ out="$(apply media "${NET[@]}" alex --data-disk /dev/disk/by-id/ata-TEST_DISK-pa
 expect "a partition as the library disk: refused" has "${out}" "is not a whole disk under /dev/disk/by-id"
 out="$(apply media "${NET[@]}" alex --gpu 1:0)"; rc=$?
 expect "a card's address lspci would not print: refused" has "${out}" "'1:0' is no PCI address"
+out="$(apply media "${NET[@]}" alex --gpu auto)"; rc=$?
+expect "--gpu auto with no card on vfio-pci: refused" has "${out}" "--gpu auto found no display card on vfio-pci"
 
 # The script with the PCI bus it reads made of files: an NVIDIA card and its
 # audio on vfio-pci, a NIC, a card by no maker the stacks serve, and Intel's
@@ -665,6 +667,13 @@ expect "... naming the host's step and its check" has "${out}" "run proxmox-host
 printf '{"name": "old-media", "hostpci0": "0000:01:00,pcie=1", "net0": "virtio=BC:24:11:00:00:02,bridge=vmbr0"}\n' >"${FAKE}/106.json"
 out="$(applyf media "${NET[@]}" alex --gpu 01:00)"; rc=$?
 expect "a card another VM has: refused" has "${out}" "VM 106 has the card at 0000:01:00 already"
+out="$(applyf media "${NET[@]}" alex --gpu auto)"; rc=$?
+expect "--gpu auto: the one display card vfio-pci holds" has "${out}" "--gpu auto: the card at 0000:01:00, which vfio-pci holds."
+expect "... checked as its address is" has "${out}" "VM 106 has the card at 0000:01:00 already"
+pci 0000:05:00.0 0x030000 0x1002 vfio-pci
+out="$(applyf media "${NET[@]}" alex --gpu auto)"; rc=$?
+expect "--gpu auto with two cards on vfio-pci: refused" has "${out}" "--gpu auto found 2 display cards on vfio-pci (0000:01:00.0 0000:05:00.0)"
+rm -rf /fake/sys/bus/pci/devices/0000:05:00.0
 rm -f "${FAKE}/106.json"
 out="$(applyf media "${NET[@]}" alex --data-disk "${DISK}")"; rc=$?
 expect "a library disk that is not here: refused" has "${out}" "${DISK} is no disk here"
@@ -808,11 +817,12 @@ expect "no password shown for a VM that is not made" lacks "${out}" "password, f
 section "10. the media VM, with NVIDIA's card and a library disk"
 disk_is
 start=${SECONDS}
-out="$(applyf media "${NET[@]}" alex --gpu 01:00 --data-disk "${DISK}")"; rc=$?
+out="$(applyf media "${NET[@]}" alex --gpu auto --data-disk "${DISK}")"; rc=$?
 echo "the script took $(( (SECONDS - start) / 60 )) minutes"
 expect "exit 0" test "${rc}" -eq 0
 expect "... VM 102, sized as media/docs/01-proxmox.md says" has "${out}" "Creating VM 102, media: 4 cores, 6144 MiB, a 64 GiB disk on local-lvm."
 expect "... the disk named as its scsi1" has "${out}" "The library disk ${DISK} is its scsi1, left out of the host's backups."
+expect "... the card found by --gpu auto" has "${out}" "--gpu auto: the card at 0000:01:00, which vfio-pci holds."
 expect "... the card as its hostpci0, with Secure Boot off" has "${out}" "The NVIDIA card at 0000:01:00 is its hostpci0, and Secure Boot is off for its driver."
 media_pw="$(awk '/password, for sudo:/ {print $NF}' <<<"${out}")"
 conf="$(qm config 102)"
