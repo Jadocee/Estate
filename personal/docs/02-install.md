@@ -110,8 +110,8 @@ gateway makes. On the Pi:
   is known to be theirs, set `email_verified: true` in that account's
   attributes, there too. The clients' `Personal email` scope passes that
   attribute on, where Authentik's own sends `false` for everyone. linkding
-  finds an account by address, and Nametag refuses a sign-in without a
-  verified one, so each partner needs one.
+  finds an account by address, and Nametag and Inbox Zero refuse a sign-in
+  without a verified one, so each partner needs one.
 - **The household job's account**, `actual-bot`, is made in Actual by
   `make household`, never in Authentik, where the gateway keeps its name by
   an account no one can sign in as. docs/06-household.md, section 3,
@@ -372,16 +372,17 @@ here and nothing else.
 
 Inbox Zero sorts each partner's Gmail, archives and labels by rules you
 write in plain words, drafts replies and answers questions about the mail,
-with a model of your choice. It is optional, under the profile `inbox`,
-and an install of its own: until `make inbox` turns it on, nothing of it is
-generated, built or started, and `.env` needs none of its values. It needs
-a Google Cloud project of your own: its OAuth client signs each of you in
-and grants the mailbox at the same consent, and its Pub/Sub tells Inbox
-Zero of new mail. Nothing reaches this VM from the internet for it:
-the relay pulls Gmail's notifications from a subscription and makes the
-calls upstream's hosted service makes on a timer (docs/decisions.md). Gmail
-alone is wired. Outlook's notifications must reach a public address, which
-nothing here offers.
+with a model of your choice. It is optional, under the profile `inbox`, and
+an install of its own: until `make inbox` turns it on, nothing of it is
+generated, built or started, and `.env` needs none of its values. Each of
+you signs in through Authentik, by the gateway's client `inbox_zero`, which
+the container writes into Inbox Zero's database each time it starts. It
+needs a Google Cloud project of your own: its OAuth client grants each
+mailbox, and its Pub/Sub tells Inbox Zero of new mail. Nothing reaches this
+VM from the internet for it: the relay pulls Gmail's notifications from a
+subscription and makes the calls upstream's hosted service makes on a timer
+(docs/decisions.md). Gmail alone is wired. Outlook's notifications must
+reach a public address, which nothing here offers.
 
 1. **A Google Cloud project.** At console.cloud.google.com, signed in as
    whichever of you will own it, make a project. Its ID, lower case with
@@ -439,31 +440,37 @@ nothing here offers.
 
    or `make inbox` alone, without the file from step 4. It asks for each
    value `.env` lacks (a secret without echo), and asks again for one that
-   will not do. The values are your two Google addresses, the only ones that
-   may make an account, and the OAuth client's ID and secret. The three
-   Pub/Sub values follow unless the file gave them. Then comes the model's
-   provider. `ollama`, the default, is the media VM's model on its card,
-   which asks for no key and no name and keeps the mail in the house. It
-   needs the media VM's `ollama` profile, there and in the gateway's
-   `MEDIA_PROFILES` (the media VM's docs/03-services.md). `anthropic`,
-   `openai`, `google`, `openrouter` or `groq` is a provider on the internet,
-   which then reads the mail Inbox Zero hands it: for one, it asks for its
-   API key and a model's name, or Enter for Inbox Zero's default for that
-   provider. Each value is written to `.env` as it is given. Then the
-   profile `inbox` is added to `COMPOSE_PROFILES` and `make reload` runs.
-   That generates the secrets, builds the image for your domain in about a
-   minute and starts the five containers, the app once its migrations have
-   applied. Then, as it says, add `inbox` to `PERSONAL_PROFILES` in the
-   gateway's `.env` and `make reload` on the Pi, so Uptime Kuma watches it.
+   will not do. The values are the addresses that may make an account, each
+   partner's as their Authentik account holds it, and the OAuth client's ID
+   and secret. The three Pub/Sub values follow unless the file gave them.
+   Then comes the model's provider. `ollama`, the default, is the media VM's
+   model on its card, which asks for no key and no name and keeps the mail
+   in the house. It needs the media VM's `ollama` profile, there and in the
+   gateway's `MEDIA_PROFILES` (the media VM's docs/03-services.md).
+   `anthropic`, `openai`, `google`, `openrouter` or `groq` is a provider on
+   the internet, which then reads the mail Inbox Zero hands it: for one, it
+   asks for its API key and a model's name, or Enter for Inbox Zero's
+   default for that provider. Each value is written to `.env` as it is
+   given. Then the profile `inbox` is added to `COMPOSE_PROFILES` and
+   `make reload` runs. That generates the secrets, derives the client's from
+   `SSO_SEED`, builds the image for your domain in about a minute and starts
+   the five containers, the app once its migrations have applied and its
+   client is written. Then, as it says, add `inbox` to `PERSONAL_PROFILES`
+   in the gateway's `.env` and `make reload` on the Pi, so Uptime Kuma
+   watches it.
 
-6. **Sign in**, each of you, at `https://inbox.<DOMAIN>`: Authentik first,
-   as `personal`, then **Continue with Google**, with the address listed
-   for you, granting what it asks for. Inbox Zero makes the account and
-   links that mailbox, and asks the relay's topic to watch it. Its
-   **Settings** let each of you change what it does, the sensitive-data
-   setting included (docs/04-security.md). The model is `.env`'s for both.
-   `sudo make smoke` then checks each mailbox's watch and the relay's last
-   pull from Google.
+6. **Sign in and connect Gmail**, each of you, from **Inbox Zero** in
+   Authentik's library or at `https://inbox.<DOMAIN>`. Authentik signs you
+   in, as `personal`, and Inbox Zero makes your account at the first visit
+   from the address Authentik vouches for (section 2, "Each partner's
+   address is vouched for"), asking nothing. **Connect your mailbox** comes
+   next: **Add Google**, choose the Gmail to sort, which need not be the
+   address Authentik holds, and grant what it asks for. Inbox Zero links
+   that mailbox and asks the relay's topic to watch it, and each later visit
+   goes straight to it. Its **Settings** let each of you change what it
+   does, the sensitive-data setting included (docs/04-security.md). The
+   model is `.env`'s for both. `sudo make smoke` then checks each mailbox's
+   watch and the relay's last pull from Google.
 
 `scripts/inbox.sh --status` says whether it is on and what `.env` still
 lacks. `make inbox OFF=1` turns it off: the profile leaves

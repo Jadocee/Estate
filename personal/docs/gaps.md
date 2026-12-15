@@ -5,21 +5,26 @@ reference such as "section 7, item 17" reads here. A gap that closes is
 removed, and its fix is described where it now lives. A new gap takes the
 next number, 52.
 
-### 3. Only openGym's sign-in here has run through Authentik itself
+### 3. Five apps' sign-ins here have not run through Authentik itself
 
 openGym's ran through the pinned Authentik behind the gateway's own forward
-authentication, clicked in Chromium (item 39). A stand-in serving
-Authentik's paths over TLS under a test CA, its clients bound to `personal`
-as the gateway's blueprint binds them, signed both partners in to Actual,
-Ghostfolio, Wallos and linkding, each app making its code exchange from its
-own fixed address, and refused an account outside `personal`. The gateway's
-blueprint has since been applied to the pinned Authentik from empty and as
-an upgrade. Its `Personal email` and `Wallos household account` mappings ran
-for both partners and an account outside `personal` (the gateway's
-docs/records.md). Nametag's sign-in has run against neither. Not run: a
-sign-in through Authentik itself into Actual, Ghostfolio, Wallos, linkding
-or Nametag, and any with the gateway's wildcard certificate in front. Each
-of theirs was driven over HTTP by a script, never clicked in a browser.
+authentication, clicked in Chromium (item 39). Inbox Zero's ran through the
+pinned Authentik given the gateway's `access.yaml`, from an empty database
+and as an upgrade, clicked in Chromium from `/` to Google's consent, but
+with neither the gateway's routes nor its forward authentication in front
+(docs/records.md, Inbox Zero's sign-in through Authentik). A stand-in
+serving Authentik's paths over TLS under a test CA, its clients bound to
+`personal` as the gateway's blueprint binds them, signed both partners in to
+Actual, Ghostfolio, Wallos and linkding, each app making its code exchange
+from its own fixed address, and refused an account outside `personal`. The
+gateway's blueprint has since been applied to the pinned Authentik from
+empty and as an upgrade. Its `Personal email` and `Wallos household account`
+mappings ran for both partners and an account outside `personal` (the
+gateway's docs/records.md). Nametag's sign-in has run against neither. Not
+run: a sign-in through Authentik itself into Actual, Ghostfolio, Wallos,
+linkding or Nametag, and any but openGym's with the gateway's wildcard
+certificate in front. Each of those five was driven over HTTP by a script,
+never clicked in a browser.
 
 ### 5. The household job's image has not been built on the VM
 
@@ -184,9 +189,11 @@ build`, whose checks and tests read the new release (docs/decisions.md).
 Its image, its 213 migrations, the bridge with the real Upstash client and
 the scheduled calls ran here against Valkey, Postgres and a stand-in for
 Google's token endpoint and Pub/Sub, under a test CA, as did the relay's
-signed assertion, pull, delivery and acknowledgement (docs/records.md). Not
-run: a Google sign-in, the list of allowed addresses refusing another, a
-mailbox's watch with Gmail, a real notification and a mail read by a model.
+signed assertion, pull, delivery and acknowledgement (docs/records.md). The
+sign-in through Authentik reached Google's consent for linking a mailbox,
+and the list of allowed addresses refused another. Not run: Google's
+consent and the linking's return, Google's own sign-in, a mailbox's watch
+with Gmail, a real notification and a mail read by a model.
 The first mailbox linked on the VM is the proof, and `make smoke` then fails
 a lapsed watch or a relay whose pulls Google stops answering.
 
@@ -210,8 +217,9 @@ apply, as both images are Alpine's. Each app is reached through the
 gateway's `chain-personal` alone, so by a member of `personal` signed in to
 Authentik from the LAN or a WireGuard peer, and the VM's firewall takes
 their ports from the Pi alone. Trivy 0.76.2 read them on 2026-12-06 (the
-gateway's docs/records.md, the estate audited). Each closes with a release of its app on a fixed Next.js, which
-Renovate moves in. Inbox Zero's waits on a numbered release (item 44).
+gateway's docs/records.md, the estate audited). Each closes with a release
+of its app on a fixed Next.js, which Renovate moves in. Inbox Zero's waits
+on a numbered release (item 44).
 
 ### 50. openNutrition has not run with openGym through Authentik
 

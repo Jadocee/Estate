@@ -255,7 +255,9 @@ if currency and not re.fullmatch(r"[A-Z]{3}", currency):
 # hold the same value and only the seed is copied. setup.sh's env step, which
 # make reload runs, fills each one that is empty. Each app refuses to start
 # without its own, so the core's four are required, Nametag's while circle is
-# on and openGym's while gym is.
+# on and openGym's while gym is. Inbox Zero's, while inbox is on, is too:
+# without it the image's start writes no client, and Google's sign-in would
+# be the one left.
 profiles = [p.strip() for p in env.get("COMPOSE_PROFILES", "").split(",") if p.strip()]
 import importlib.util
 spec = importlib.util.spec_from_file_location("sso_secret", os.path.join(os.environ["REPO"], "..", "tools", "sso-secret.py"))
@@ -272,6 +274,8 @@ if "circle" in profiles:
     clients["NAMETAG"] = "nametag"
 if "gym" in profiles:
     clients["OPENGYM"] = "opengym"
+if "inbox" in profiles:
+    clients["INBOX_ZERO"] = "inbox_zero"
 assert set(clients.values()) <= set(sso.CLIENTS["personal"]), "a client here that tools/sso-secret.py does not derive"
 for app, cid in clients.items():
     if env.get(f"{app}_SSO_CLIENT_ID") != cid:
@@ -501,11 +505,11 @@ elif admins:
          " profile's counts, storage and roles and disables accounts, though no one's workouts")
 
 # --- Inbox Zero ---------------------------------------------------------------
-# Its own sign-in is Google's and its notifications come through Pub/Sub, so
-# with the profile on it starts only with the project's client, topic,
-# subscription and key, the addresses that may make an account, and a model,
-# with its key unless it is the media VM's. Each is the household's own, from
-# docs/02-install.md, section 7.
+# It connects Gmail by Google's consent and its notifications come through
+# Pub/Sub, so with the profile on it starts only with the project's client,
+# topic, subscription and key, the addresses that may make an account, and a
+# model, with its key unless it is the media VM's. Each is the household's
+# own, from docs/02-install.md, section 7.
 if "inbox" in profiles:
     provider = env.get("INBOX_ZERO_LLM_PROVIDER", "")
     lacking = [k for k in ("INBOX_ZERO_ALLOWED_EMAILS", "INBOX_ZERO_GOOGLE_CLIENT_ID", "INBOX_ZERO_GOOGLE_CLIENT_SECRET",
@@ -2073,7 +2077,14 @@ if "inbox-zero" in services:
         "NEXT_PUBLIC_CONTACTS_ENABLED": ("false", "it would ask Google for every contact as well as the mail"),
         "NEXT_PUBLIC_WELCOME_UPGRADE_ENABLED": ("false", "it would offer the hosted service's plans"),
         "NEXT_PUBLIC_DISABLE_REFERRAL_SIGNATURE": ("true", "a reply could carry upstream's referral link"),
-        "SSO_LOGIN_ENABLED": ("false", "it would offer a sign-in of its own beside Google's"),
+        "SSO_LOGIN_ENABLED": ("false", "its sign-in page would link a page asking for an organisation, whose"
+                              " /api/sso/ the gateway refuses"),
+        "ESTATE_SSO_ISSUER": (f"https://auth.{domain}/application/o/inbox-zero/", "its start would write another"
+                              " application's endpoints, and every sign-in through Authentik would fail there"),
+        "ESTATE_SSO_REDIRECT_URI": (f"https://inbox.{domain}/api/auth/sso/callback/authentik", "it would not be the"
+                                    " return address Better Auth sends, and its start would write no client"),
+        "ESTATE_SSO_SCOPES": ("openid profile inbox_zero", "the gateway's client gives a vouched-for address with the"
+                              " scope inbox_zero alone, and without it every sign-in through Authentik is refused"),
         "APP_REVIEW_DEMO_ENABLED": ("false", "it would sign in the app stores' review accounts"),
         "CLI_LLM_ENABLED": ("false", "it could run a command line tool in a model's place"),
     }.items():

@@ -192,13 +192,16 @@ http:
     # and the scheduled calls, each taken by its token or its secret alone,
     # the work Inbox Zero queues for itself, Outlook, Slack, Teams, Telegram
     # and the connectors, none of which is set up, the billing services'
-    # webhooks, the external API, its own SSO and app-review sign-ins, and
-    # the public booking pages, which nobody outside could reach. Next.js
+    # webhooks, the external API, its own SSO and app-review sign-ins, its
+    # SSO plugin's registry of providers and SAML, which the VM writes and
+    # leaves out, and the public booking pages, which nobody outside could
+    # reach. Its sign-in through the gateway's client and its return stay
+    # open. Next.js
     # matches a path's case exactly, and this rule any case. Above Inbox
     # Zero's own router, whose priority is its rule's length, and below the
     # outpost's 1000 (decided on 2026-12-01).
     inbox-zero-refused:
-      rule: 'Host(`inbox.${DOMAIN}`) && PathRegexp(`(?i)^/(api/(google/webhook|watch/all|cron/|resend/|ai/digest|digest-preview|automation-jobs/|follow-up-reminders|meeting-briefs|outlook/|slack/|teams/|telegram/|mcp/|apple/|stripe/|lemon-squeezy/|v1/|sso/|mobile-review/|public/)|book(/|$))`)'
+      rule: 'Host(`inbox.${DOMAIN}`) && PathRegexp(`(?i)^/(api/(google/webhook|watch/all|cron/|resend/|ai/digest|digest-preview|automation-jobs/|follow-up-reminders|meeting-briefs|outlook/|slack/|teams/|telegram/|mcp/|apple/|stripe/|lemon-squeezy/|v1/|sso/|auth/sso/(register|providers|get-provider|update-provider|delete-provider|request-domain-verification|verify-domain|saml2/)|mobile-review/|public/)|book(/|$))`)'
       entryPoints:
         - websecure
       service: noop@internal

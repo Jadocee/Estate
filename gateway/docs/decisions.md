@@ -3751,7 +3751,10 @@ At `inbox.${DOMAIN}`, `inbox-zero-refused`, on Traefik's `noop@internal` and
 `/api/automation-jobs/`, `/api/outlook/`, `/api/slack/`, `/api/teams/`,
 `/api/telegram/`, `/api/mcp/`, `/api/apple/`, `/api/stripe/`,
 `/api/lemon-squeezy/`, `/api/v1/`, `/api/sso/`, `/api/mobile-review/` and
-`/api/public/`.
+`/api/public/`, and its SSO plugin's registry of providers and SAML:
+`/api/auth/sso/register`, `providers`, `get-provider`, `update-provider`,
+`delete-provider`, `request-domain-verification`, `verify-domain` and everything
+under `saml2/`.
 
 **Why.** Only the personal VM's relay calls the webhook and scheduled routes, on
 that stack's own network, with the webhook's token or the cron secret
@@ -3760,17 +3763,23 @@ holds a `personal` session, to guess at a token, and nothing here ever posts a
 notification. The rest serve what the image is built without or the stack
 switches off: Microsoft's mail, the chat and MCP integrations, the external API,
 single sign-on, digests, follow-up reminders, meeting briefs, booking links and
-billing (personal/docs/03-services.md). Refused here, each answers 418 rather
-than an error page of a feature that is not there, and a later image that turns
-one on stays unreachable until a decision opens it. Next.js matches a path's
-case exactly, so the rule's `(?i)` only widens the refusal.
+billing (personal/docs/03-services.md). The plugin's registry is the personal
+VM's to write, at Inbox Zero's every start, and today it answers a session
+Forbidden or fails, as Inbox Zero's table of providers holds no owner: refused
+here, a release that adds one does not open it. Its sign-in,
+`/api/auth/sign-in/sso`, and its return, `/api/auth/sso/callback/authentik`,
+stay open. Refused here, each answers 418 rather than an error page of a feature
+that is not there, and a later image that turns one on stays unreachable until a
+decision opens it. Next.js matches a path's case exactly, so the rule's `(?i)`
+only widens the refusal.
 
-`make validate` reads 36 spellings against the routers: every refused path, and
-Inbox Zero's pages, its health, Google's sign-in callbacks, the calendar's among
-them, `/api/watch`, `/api/user/me`, `/api/user/meeting-briefs`, `/api/ai/models`
-and `/bookshelf` reaching its own router. `make smoke` asks for four from the Pi
-and fails any answer but 418. The router is `unmonitored`, with nothing behind
-it.
+`make validate` reads 45 spellings against the routers: every refused path, and
+Inbox Zero's pages, the household's sign-in page, its health, its sign-in
+through Authentik and its return, Google's sign-in callbacks, the calendar's
+among them, the linking of a mailbox, `/api/watch`, `/api/user/me`,
+`/api/user/meeting-briefs`, `/api/ai/models` and `/bookshelf` reaching its own
+router. `make smoke` asks for four from the Pi and fails any answer but 418. The
+router is `unmonitored`, with nothing behind it.
 
 **What a naive change would break.** Removing it, or ranking it below
 `inbox-zero`, opens the relay's routes to every signed-in session, each one
@@ -3993,12 +4002,13 @@ through it unasked.
 
 ### The personal apps sign in through OpenID clients of their own (2026-12-02)
 
-The personal VM's Actual, Ghostfolio, Wallos, linkding, Nametag and openGym sit
-behind forward auth and sign in through OpenID clients of their own: `actual`,
-`ghostfolio`, `wallos`, `linkding`, `nametag` and `opengym`. openNutrition has
-no OpenID sign-in at 0.3.2, so its forward-auth application, `openNutrition`,
-shown in the library, is the gateway's only part in its sign-in, and behind it
-each partner keeps an account of openNutrition's own.
+The personal VM's Actual, Ghostfolio, Wallos, linkding, Nametag, openGym and
+Inbox Zero sit behind forward auth and sign in through OpenID clients of their
+own: `actual`, `ghostfolio`, `wallos`, `linkding`, `nametag`, `opengym` and
+`inbox_zero` (Inbox Zero signs in through its own OpenID client). openNutrition
+has no OpenID sign-in at 0.3.2, so its forward-auth application,
+`openNutrition`, shown in the library, is the gateway's only part in its
+sign-in, and behind it each partner keeps an account of openNutrition's own.
 
 **Why.** Forward auth decides who reaches an app, not who they are inside it,
 and each partner needs an account of their own in these apps. Forward auth stays
@@ -4073,6 +4083,39 @@ household group, adding `refresh_token` or returning by `regex` fails
 `make validate`. Renaming a client's slug without the personal VM's discovery
 and issuer URLs fails every sign-in, which `make validate` names with personal/
 beside.
+
+### Inbox Zero signs in through its own OpenID client (2026-12-15)
+
+The client `inbox_zero`, application `inbox-zero` in the library, returns to
+`https://inbox.${DOMAIN}/api/auth/sso/callback/authentik` alone, maps upstream's
+`openid` and `profile` and a scope of its own, `inbox_zero`, and is bound to
+`personal`. That scope's claim `inbox_zero_email` is the account's address in
+lower case, given only where the attribute `email_verified` is `true`, and
+nothing otherwise. The forward-auth provider that held the bare name
+`Inbox Zero` until then is declared absent first, as openGym's was, and comes
+back as `Inbox Zero forward auth`, hidden from the library. The application
+opens at `https://inbox.${DOMAIN}`, where the personal VM's image sends a
+visitor without a session to its own page that signs in at once.
+
+**Why.** Inbox Zero signs in by Better Auth's SSO plugin, which reads the
+address from the user's details and takes it as the account's subject too, and
+reads no `email_verified` from a provider (personal/docs/decisions.md, Inbox
+Zero signs in through Authentik). A claim given only for a vouched-for address
+keeps an invitee's typed address from making an account there, since without it
+the sign-in is refused, and keyed on the address, the accounts Google's sign-in
+made before are linked by the personal VM rather than left behind. The ID is the
+slug with an underscore for its hyphen, since a secret's name,
+`INBOX_ZERO_OIDC_CLIENT_SECRET`, holds no hyphen, and its issuer stays the
+slug's. The personal VM writes the client's endpoints into Inbox Zero itself, so
+the plugin's registry is refused here (Inbox Zero's webhooks, schedules and
+unused features are refused).
+
+**What a naive change would break.** Upstream's `email` claim, or the
+`Personal email` scope, in place of `inbox_zero` makes an account for whatever
+address an invitee typed. The client added without the absent entry finds and
+changes the forward-auth provider of the same name, and the route loses its
+forward auth. The slug renamed without the personal VM's `ESTATE_SSO_ISSUER`
+fails every sign-in, which `make validate` names with personal/ beside.
 
 ### Every OpenID client's secret is required (2026-12-07)
 

@@ -133,12 +133,12 @@ Inbox Zero's 8484:3000, Nametag's 8585:3000 and openNutrition's
 5. **Every exception in the firewall is keyed to a fixed address**, below
    its network's dynamic range, set by the service's `ipv4_address`,
    declared in `PERSONAL_FIXED` and written literally in the namespace's
-   template.
-   `validate.sh` ties the three together both ways, reading the template as
-   nft lists it, holds the exception to the Pi's 443 to the six apps
-   that sign in through Authentik, and fails any accept towards the LAN,
-   from a network other than `personal_direct`, that names no fixed source
-   address. `smoke.sh` proves each from inside the container that holds it.
+   template. `validate.sh` ties the three together both ways, reading the
+   template as nft lists it, holds the exception to the Pi's 443 to the
+   seven apps that sign in through Authentik and Inbox Zero's model, and
+   fails any accept towards the LAN, from a network other than
+   `personal_direct`, that names no fixed source address. `smoke.sh` proves
+   each from inside the container that holds it.
 6. **No network has a name service, and the Pi is admitted before the
    relay.** Each network is made with no name service, so each container
    asks `DNS_SERVERS` itself, from its own address, where the namespace's

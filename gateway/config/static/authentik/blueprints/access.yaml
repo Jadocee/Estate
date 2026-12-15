@@ -2,8 +2,8 @@
 # UI: the four groups, a forward-auth provider and application for every
 # route that carries forward auth, the embedded outpost that answers for them,
 # and the OpenID clients Jellyfin's SSO plugin, Homarr, qui, Aurral and the
-# personal VM's Actual, Ghostfolio, Wallos, linkding, Nametag and openGym sign
-# in through. openNutrition there has forward auth alone.
+# personal VM's Actual, Ghostfolio, Wallos, linkding, Nametag, openGym and
+# Inbox Zero sign in through. openNutrition there has forward auth alone.
 #
 # Every chain-admin router has an application here bound to gateway-admins,
 # and every chain-personal router one bound to personal. An application with
@@ -996,21 +996,72 @@ entries:
       identifiers: {target: !KeyOf app-opengym, group: !KeyOf personal}
       attrs: {order: 0}
 
-    # Inbox Zero signs in through Google, the same consent that grants the
-    # mailbox, and admits the addresses the personal VM's .env lists: forward
-    # auth, bound to personal alone, stands in front of that.
+    # Until 2026-12-15 Inbox Zero signed in through Google alone, behind this
+    # forward-auth provider under the name Inbox Zero, which the client below
+    # takes. It goes first, as openGym's did, and where it never existed this
+    # does nothing.
+    - model: authentik_providers_proxy.proxyprovider
+      identifiers: {name: Inbox Zero}
+      state: absent
     - model: authentik_providers_proxy.proxyprovider
       id: provider-inbox
-      identifiers: {name: Inbox Zero}
+      identifiers: {name: Inbox Zero forward auth}
       attrs:
         <<: *forward-auth
         external_host: !Format [https://inbox.%s, !Context domain]
     - model: authentik_core.application
       id: app-inbox
       identifiers: {slug: inbox}
-      attrs: {name: Inbox Zero, group: Personal, provider: !KeyOf provider-inbox, meta_icon: fa://fa-inbox}
+      attrs: {name: Inbox Zero forward auth, group: Personal, provider: !KeyOf provider-inbox, meta_hide: true}
     - model: authentik_policies.policybinding
       identifiers: {target: !KeyOf app-inbox, group: !KeyOf personal}
+      attrs: {order: 0}
+    # Inbox Zero makes an account at a first sign-in and finds one by
+    # address, so this claim, its subject and its address alike, is given
+    # only for an address an administrator has vouched for, as the
+    # attribute email_verified: true on the account says (see
+    # scope-personal-email). Without it the sign-in is refused, rather than
+    # taking an address an invitee typed at enrolment. Lower case, as the
+    # personal VM keys the accounts it links to this client.
+    - model: authentik_providers_oauth2.scopemapping
+      id: scope-inbox-zero
+      identifiers: {name: Inbox Zero address}
+      attrs:
+        scope_name: inbox_zero
+        description: Your verified email address
+        expression: |
+          if request.user.attributes.get("email_verified", False) is True and request.user.email:
+              return {"inbox_zero_email": request.user.email.lower()}
+          return {}
+    # Inbox Zero signs in by Better Auth's SSO plugin with PKCE (S256), sends
+    # its secret by HTTP Basic, and asks the endpoints the personal VM writes
+    # into its database at every start, so it never fetches discovery
+    # (tools/inbox-zero/sso.mjs). Its own address list then decides who may
+    # make an account, and connecting Gmail is Google's consent after that.
+    # Forward auth, bound to personal alone, stays in front.
+    - model: authentik_providers_oauth2.oauth2provider
+      id: provider-inbox-zero
+      identifiers: {name: Inbox Zero}
+      attrs:
+        <<: *provider-flows
+        client_type: confidential
+        client_id: inbox_zero
+        client_secret: !Env INBOX_ZERO_OIDC_CLIENT_SECRET
+        grant_types: [authorization_code]
+        redirect_uris:
+          - matching_mode: strict
+            url: !Format [https://inbox.%s/api/auth/sso/callback/authentik, !Context domain]
+        signing_key: !Find [authentik_crypto.certificatekeypair, [name, authentik Self-signed Certificate]]
+        property_mappings:
+          - !Find [authentik_providers_oauth2.scopemapping, [managed, goauthentik.io/providers/oauth2/scope-openid]]
+          - !Find [authentik_providers_oauth2.scopemapping, [managed, goauthentik.io/providers/oauth2/scope-profile]]
+          - !KeyOf scope-inbox-zero
+    - model: authentik_core.application
+      id: app-inbox-zero
+      identifiers: {slug: inbox-zero}
+      attrs: {name: Inbox Zero, group: Personal, provider: !KeyOf provider-inbox-zero, meta_icon: fa://fa-inbox}
+    - model: authentik_policies.policybinding
+      identifiers: {target: !KeyOf app-inbox-zero, group: !KeyOf personal}
       attrs: {order: 0}
 
     - model: authentik_providers_proxy.proxyprovider

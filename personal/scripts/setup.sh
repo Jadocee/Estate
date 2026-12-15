@@ -189,6 +189,13 @@ GEN
     unbound INBOX_ZERO_PUBSUB_TOKEN hex32
     unbound INBOX_ZERO_KV_TOKEN hex32
     unbound INBOX_ZERO_CACHE_PASSWORD hex
+    # The gateway's client for it, which access.yaml fixes, so an install
+    # from before it signs in through Authentik from this reload on. Its
+    # secret is derived below, with the others.
+    if [[ "${INBOX_ZERO_SSO_CLIENT_ID:-}" != inbox_zero ]]; then
+      put INBOX_ZERO_SSO_CLIENT_ID inbox_zero
+      echo "set INBOX_ZERO_SSO_CLIENT_ID to inbox_zero, the gateway's client"
+    fi
   fi
   # Nametag's, only while its profile is on (make circle). Its database's
   # account is bound to its database. The session key and the secret its
