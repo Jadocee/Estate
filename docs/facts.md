@@ -9,9 +9,9 @@ so it is never stale.
 
 | Directory | Service | Image | Tag | Digest | Profiles | Pinned at |
 |---|---|---|---|---|---|---|
-| gateway | adguard-theme | `docker.io/library/busybox` | `1.38.0-musl` | `sha256:85e6d0ef3fa6` | always | gateway/stacks/dns.yaml:112 |
-| gateway | adguardhome | `docker.io/adguard/adguardhome` | `v1.0.2` | `sha256:bf07bd1fcdc4` | always | gateway/stacks/dns.yaml:38 |
-| gateway | adguardhome-sync | `ghcr.io/bakito/adguardhome-sync` | `v0.10.3` | `sha256:7a4c1d65b513` | standby-sync | gateway/stacks/dns.yaml:163 |
+| gateway | adguard-theme | `docker.io/library/busybox` | `1.38.0-musl` | `sha256:85e6d0ef3fa6` | always | gateway/stacks/dns.yaml:144 |
+| gateway | adguardhome | `docker.io/adguard/adguardhome` | `v1.0.2` | `sha256:bf07bd1fcdc4` | always | gateway/stacks/dns.yaml:68 |
+| gateway | adguardhome-sync | `ghcr.io/bakito/adguardhome-sync` | `v0.10.3` | `sha256:7a4c1d65b513` | standby-sync | gateway/stacks/dns.yaml:195 |
 | gateway | authentik-postgres | `docker.io/library/postgres` | `19.0-alpine` | `sha256:5ff02674c0b2` | always | gateway/stacks/identity.yaml:8 |
 | gateway | authentik-server | `ghcr.io/goauthentik/server` | `2026.11.0` | `sha256:2621c13c611e` | always | gateway/stacks/identity.yaml:63 |
 | gateway | authentik-worker | `ghcr.io/goauthentik/server` | `2026.11.0` | `sha256:2621c13c611e` | always | gateway/stacks/identity.yaml:160 |
@@ -26,11 +26,13 @@ so it is never stale.
 | gateway | security-txt | `docker.io/library/busybox` | `1.38.0-musl` | `sha256:85e6d0ef3fa6` | always | gateway/stacks/core.yaml:214 |
 | gateway | squid | `docker.io/ubuntu/squid` | `7.2-26.04_edge` | `sha256:c75c17afe63c` | always | gateway/stacks/access.yaml:71 |
 | gateway | unbound | `docker.io/klutchell/unbound` | `1.26.3` | `sha256:708f2bb58bf9` | always | gateway/stacks/dns.yaml:6 |
+| gateway | unbound-work | `docker.io/klutchell/unbound` | `1.26.3` | `sha256:708f2bb58bf9` | always | gateway/stacks/dns.yaml:43 |
 | gateway | vector | `docker.io/timberio/vector` | `0.64.0-alpine` | `sha256:27d3b143120b` | always | gateway/stacks/observability.yaml:136 |
 | gateway | waker | `docker.io/library/busybox` | `1.38.0-musl` | `sha256:85e6d0ef3fa6` | always | gateway/stacks/core.yaml:263 |
 | gateway | wg-easy | `ghcr.io/wg-easy/wg-easy` | `15.5.0` | `sha256:071f79a639e9` | always | gateway/stacks/access.yaml:13 |
-| standby | adguardhome | `docker.io/adguard/adguardhome` | `v1.0.2` | `sha256:bf07bd1fcdc4` | always | standby/compose.yaml:44 |
+| standby | adguardhome | `docker.io/adguard/adguardhome` | `v1.0.2` | `sha256:bf07bd1fcdc4` | always | standby/compose.yaml:72 |
 | standby | unbound | `docker.io/klutchell/unbound` | `1.26.3` | `sha256:708f2bb58bf9` | always | standby/compose.yaml:11 |
+| standby | unbound-work | `docker.io/klutchell/unbound` | `1.26.3` | `sha256:708f2bb58bf9` | always | standby/compose.yaml:49 |
 | media | autobrr | `ghcr.io/autobrr/autobrr` | `v1.92.0` | `sha256:31e3bddf14c9` | autobrr | media/stacks/vpn.yaml:458 |
 | media | bookshelf | `ghcr.io/pennydreadful/bookshelf` | `softcover-v0.4.21.182` | `sha256:23defe59522d` | books | media/stacks/vpn.yaml:409 |
 | media | config-render | `docker.io/library/alpine` | `3.25.0` | `sha256:694479177966` | unpack, declutter, janitorr, soulseek | media/stacks/automation.yaml:50 |
@@ -169,10 +171,10 @@ from its Go module's source at that version, in `/usr/local/bin`.
 
 | Directory | Services pulled | Services built here |
 |---|---|---|
-| gateway | 20 | 2 |
-| standby | 2 | 0 |
+| gateway | 21 | 2 |
+| standby | 3 | 0 |
 | media | 28 | 5 |
 | apps | 4 | 4 |
 | personal | 14 | 6 |
 | renovate | 2 | 0 |
-| all | 70 | 17 |
+| all | 72 | 17 |

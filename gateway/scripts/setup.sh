@@ -717,6 +717,8 @@ STATIC_READS=(
   "dozzle|dozzle/dozzle.yml"
   "homepage|homepage/purplecoral-header.jpg"
   "unbound|unbound/unbound.conf"
+  "unbound-work|unbound/unbound.conf"
+  "unbound-work|unbound-work/work.conf"
   "waker|waker/waking.html"
   "waker|waker/cgi-bin/wake"
   "waker|waker/cgi-bin/quiet"

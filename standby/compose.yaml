@@ -40,12 +40,42 @@ services:
     cap_drop:
       - NET_RAW
 
+  # The work network's resolver, as the gateway's gw-unbound-work: the
+  # gateway's work.conf byte for byte, over the same gateway.conf. The sync
+  # mirrors AdGuard's "Work network" client with its upstream, so
+  # 172.28.1.54:53 has to be that Unbound on both hosts. keepalived's
+  # unbound_work probe asks it directly.
+  unbound-work:
+    image: docker.io/klutchell/unbound:1.26.3@sha256:708f2bb58bf9e3939f01b2a56007fbf07a306b966188a651b783d9816135d1cc
+    container_name: sb-unbound-work
+    restart: unless-stopped
+    volumes:
+      - ./config/static/unbound-work/work.conf:/etc/unbound/unbound.conf:ro
+      - ./config/static/unbound/gateway.conf:/etc/unbound/gateway.conf:ro
+    networks:
+      dns:
+        ipv4_address: 172.28.1.54
+    healthcheck:
+      test: ["CMD", "drill", "-Q", "cloudflare.com", "@127.0.0.1"]
+      interval: 120s
+      start_interval: 5s
+      timeout: 10s
+      retries: 3
+      start_period: 30s
+    security_opt:
+      - no-new-privileges:true
+    pids_limit: 2048
+    cap_drop:
+      - NET_RAW
+
   adguardhome:
     image: docker.io/adguard/adguardhome:v1.0.2@sha256:bf07bd1fcdc47c4b5878897442d77ff8ed103de9cbe65c6b1d868829bf86d152
     container_name: sb-adguardhome
     restart: unless-stopped
     depends_on:
       unbound:
+        condition: service_started
+      unbound-work:
         condition: service_started
     environment:
       TZ: ${TZ:?TZ must be set in .env}

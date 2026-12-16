@@ -95,6 +95,7 @@ Raspberry Pi 4 ── eth0    192.168.0.2   LAN
    │           ──► Proxmox VMs (file provider)
    │           ──► DMZ hosts (file provider)
    ├── AdGuard ──► Unbound (172.28.1.53) ──► root servers
+   │         ├── the work network ──► its own Unbound (172.28.1.54) ──► root servers
    │         └── standby sync, every 15 min, HTTPS ──► the standby's AdGuard
    ├── Authentik (forward auth for Traefik)
    ├── CrowdSec (agent + LAPI + AppSec, LAPI also on 127.0.0.1:808)
@@ -125,7 +126,7 @@ Raspberry Pi 4 ── eth0    192.168.0.2   LAN
 | Network | Purpose | Internal |
 |---|---|---|
 | `gw_edge` | Traefik ↔ routed services | no |
-| `gw_dns` | AdGuard ↔ Unbound (fixed at 172.28.1.53), and the standby sync's run container | no |
+| `gw_dns` | AdGuard ↔ Unbound (fixed at 172.28.1.53) and the work network's Unbound (172.28.1.54), and the standby sync's run container | no |
 | `gw_identity` | Authentik ↔ Postgres | yes |
 | `gw_socket` | Traefik/Vector ↔ socket proxy | yes |
 | `gw_security` | Traefik ↔ CrowdSec LAPI + AppSec | no |
@@ -630,8 +631,8 @@ section describes updates that section in the same commit.
   between fails on the version difference. `make validate` compares the two pins
   whenever failover is on and the sibling checkout is present, and CI on every
   pull request into `main`. The same holds for everything else the parity check
-  reads: `unbound.conf`, `dns-health.sh`, `lib.sh`, `render.sh`, keepalived's
-  VRRP parameters and the port the sync pushes to.
+  reads: `unbound.conf`, `work.conf`, `dns-health.sh`, `lib.sh`, `render.sh`,
+  keepalived's VRRP parameters and the port the sync pushes to.
 - **Comments**: configuration files carry only comments that convey operator
   intent. No narration of what a line obviously does.
 - **Australian English** in all prose.

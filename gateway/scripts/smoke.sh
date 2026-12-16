@@ -337,6 +337,29 @@ elif need dig; then
       printf '      cannot recurse (the WAN is down, or the clock is too stale for DNSSEC)\n'
     fi
   fi
+
+  # The work network's Unbound, asked directly: AdGuard forwards the Work
+  # network client alone to it, and this host is not that client. What it runs
+  # is read from the container itself, so a mount that slipped back to the
+  # household's file shows here as stripped private answers would on a laptop.
+  ask alive.gw-health 172.28.1.54; alive="${dns_addr}"
+  if [[ "${alive}" != 127.0.0.53 ]]; then
+    bad "the work network's Unbound at 172.28.1.54 answers alive.gw-health with ${alive:-${dns_status}}, not"
+    printf '      127.0.0.53: gw-unbound-work is down, work devices resolve nothing and keepalived yields DNS_VIP\n'
+  else
+    ask example.com 172.28.1.54; public="${dns_addr}"
+    work_private="$(timeout 20 podman exec gw-unbound-work unbound-checkconf -o private-domain /etc/unbound/unbound.conf </dev/null 2>/dev/null)"
+    work_ttl="$(timeout 20 podman exec gw-unbound-work unbound-checkconf -o cache-min-ttl /etc/unbound/unbound.conf </dev/null 2>/dev/null)"
+    if [[ -z "${public}" ]]; then
+      bad "the work network's Unbound answers at 172.28.1.54 but has no address for example.com (${dns_status}):"
+      printf '      it cannot recurse\n'
+    elif [[ "${work_private}" != "." || "${work_ttl}" != 0 ]]; then
+      bad "gw-unbound-work runs private-domain '${work_private:-unset}' and cache-min-ttl '${work_ttl:-unset}', not '.'"
+      printf '      and 0: it strips work devices'"'"' private answers or holds their TTLs, as config/static/unbound-work/work.conf must not\n'
+    else
+      pass "the work network's Unbound answers at 172.28.1.54, recurses, passes private answers and keeps each TTL"
+    fi
+  fi
 else
   skip "DNS checks: dig is not installed (apt install dnsutils)"
 fi
@@ -548,11 +571,12 @@ else
     failing=""
     sh "${health}" adguard "${PI_LAN_IP}" "vrrp-probe.${DOMAIN}" "${PI_LAN_IP}" || failing+="adguard "
     sh "${health}" unbound 172.28.1.53 || failing+="unbound "
+    sh "${health}" unbound 172.28.1.54 || failing+="unbound_work "
     sh "${health}" clock || failing+="clock "
     if [[ -n "${failing}" ]]; then
       bad "keepalived's probes fail on this Pi: ${failing}. It runs below a healthy standby and yields DNS_VIP"
     else
-      pass "keepalived's three probes pass on this Pi (adguard, unbound, clock)"
+      pass "keepalived's four probes pass on this Pi (adguard, unbound, unbound_work, clock)"
     fi
 
     if [[ ${holds} -eq 1 && "${handover}" == 1 && ${standby_ok} -eq 1 ]]; then

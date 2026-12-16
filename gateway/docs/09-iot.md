@@ -322,22 +322,29 @@ appliances are LAN members. Set it like this:
 |---|---|---|---|---|
 | the uplink, to the router | untagged | tagged | tagged, once the work network is built | 1 |
 | the access point, the spare Wi-Fi router | not a member | untagged | not a member | 30 |
-| work laptop 1's dock and work laptop 2's dock | not a member | not a member | untagged | 40 |
+| work laptop 1's dock and work laptop 2's dock, isolated | not a member | not a member | untagged | 40 |
+| the EAP723, isolated | untagged | not a member | tagged, once the work network is built | 1 |
 | PC 1, PC 2 and the TV | untagged | not a member | not a member | 1 |
 | the unmanaged gigabit switch, with the Steam Machine and the PlayStation 5 | untagged | not a member | not a member | 1 |
 | any spare | untagged, or disabled | not a member | not a member | 1 |
 
 In the controller, before the switch is adopted, that table is three networks
-and five port profiles, at **Settings > Wired & Wireless Networks > LAN**:
+and six port profiles, at **Settings > Wired & Wireless Networks > LAN**:
 
 - The networks: `Default`, VLAN 1, which the controller makes itself, then
   `IoT`, VLAN 30, and `Work`, VLAN 40, each of purpose *VLAN*. Never one for
   VLAN `${DMZ_VLAN_ID}`.
 - The profiles, each named for what it carries. `Uplink`: native network
   `Default`, with `IoT` and `Work` tagged. `IoT`: native network `IoT`,
-  nothing tagged. `Work`: native network `Work`, nothing tagged. The
-  controller's own `Default` for PC 1, PC 2, the TV and the gaming switch, and
-  its `Disable` for every spare.
+  nothing tagged. `Work`: native network `Work`, nothing tagged, with Port
+  Isolation on. `Access point`: native network `Default`, with `Work` tagged
+  and Port Isolation on. The controller's own `Default` for PC 1, PC 2, the TV
+  and the gaming switch, and its `Disable` for every spare.
+- Port Isolation on exactly the ports that hand VLAN 40 to a device: the docks'
+  and the EAP723's. An isolated port reaches every port that is not, so the
+  household's SSID on the EAP723 still reaches PC 1, PC 2, the TV and the
+  uplink, and work devices reach no one but the uplink (10-work-devices.md §6).
+  Never on the uplink, which every port needs.
 - No port keeps the controller's `All`, which adoption gives every port. It
   takes untagged frames into `Default` and carries every other network
   tagged, so the access point or a dock on one puts its devices on the LAN.

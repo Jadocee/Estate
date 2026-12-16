@@ -342,15 +342,17 @@ else
   # firewall filters published ports in forward, but a wider publish is still a
   # wider publish. Unbound is AdGuard's upstream by address, the same address on
   # both hosts, because AdGuard resolves an upstream NAME through its public
-  # bootstrap servers and never through a network's name service. AdGuard's work
+  # bootstrap servers and never through a network's name service. The work
+  # network's Unbound is its client's upstream the same way. AdGuard's work
   # volume needs both host-prep.sh's chmod 0700 and the nocopy mount that keeps
   # it.
   compose config --format json >"${RENDERED}/.compose.json" 2>/dev/null
   svc="$(STANDBY_LAN_IP="${STANDBY_LAN_IP:-}" DNS_VIP="${DNS_VIP:-}" \
-         python3 - "${RENDERED}/.compose.json" config/static/unbound/unbound.conf 2>&1 <<'SVCPY'
+         python3 - "${RENDERED}/.compose.json" config/static/unbound/unbound.conf \
+           config/static/unbound-work/work.conf 2>&1 <<'SVCPY'
 import ipaddress, json, os, re, sys
 
-UNBOUND = "172.28.1.53"
+UNBOUND, WORK = "172.28.1.53", "172.28.1.54"
 standby, vip = os.environ["STANDBY_LAN_IP"], os.environ["DNS_VIP"]
 try:
     doc = json.load(open(sys.argv[1]))
@@ -366,9 +368,10 @@ def find(container, key):
     return services.get(key)
 
 agh, unbound = find("sb-adguardhome", "adguardhome"), find("sb-unbound", "unbound")
+work_unbound = find("sb-unbound-work", "unbound-work")
 problems = []
-if agh is None or unbound is None:
-    print("no service with container_name sb-adguardhome and sb-unbound")
+if agh is None or unbound is None or work_unbound is None:
+    print("no service with container_name sb-adguardhome, sb-unbound and sb-unbound-work")
     sys.exit(0)
 
 ports = agh.get("ports") or []
@@ -413,37 +416,43 @@ if work:
         problems.append("scripts/host-prep.sh never makes %s 0700: nocopy keeps whatever mode it has, "
                         "and AdGuard warns at every start unless it is 0700" % vol)
 
-nets = unbound.get("networks") or {}
-got = [(n or {}).get("ipv4_address") for n in nets.values()]
-if UNBOUND not in got:
-    problems.append("sb-unbound's address is %r, not %s: AdGuard's upstream (%s:53, mirrored from the "
-                    "gateway) and keepalived's probe both name that address" % (got, UNBOUND, UNBOUND))
-if unbound.get("ports"):
-    problems.append("sb-unbound publishes ports: it answers only AdGuard, never the LAN")
-
-# unbound.conf includes gateway.conf by its path inside the container, so the
-# include and the mount have to name the same file.
-targets = {v.get("target"): v for v in unbound.get("volumes") or []}
-try:
-    conf = open(sys.argv[2]).read()
-except OSError:
-    conf = ""
-includes = re.findall(r'(?m)^\s*include:\s*"?([^"\s]+)"?', conf)
-if not includes:
-    problems.append("config/static/unbound/unbound.conf has no include: line for gateway.conf")
-for path in ["/etc/unbound/unbound.conf"] + includes:
-    v = targets.get(path)
-    if v is None:
-        problems.append("sb-unbound does not mount %s" % path)
-    elif not v.get("read_only"):
-        problems.append("sb-unbound mounts %s read-write" % path)
-    elif v.get("type") == "bind" and not os.path.isfile(v.get("source") or ""):
-        problems.append("sb-unbound mounts %s from %s, which does not exist" % (path, v.get("source")))
+# Each Unbound's configuration includes gateway.conf by its path inside the
+# container, so the include and the mount have to name the same file, and its
+# own file has to be what it mounts as unbound.conf.
+for name, svc, addr, conf_path, upstream in (
+        ("sb-unbound", unbound, UNBOUND, sys.argv[2], "AdGuard's upstream"),
+        ("sb-unbound-work", work_unbound, WORK, sys.argv[3], "the Work network client's upstream")):
+    nets = svc.get("networks") or {}
+    got = [(n or {}).get("ipv4_address") for n in nets.values()]
+    if addr not in got:
+        problems.append("%s's address is %r, not %s: %s (%s:53, mirrored from the gateway) and "
+                        "keepalived's probe both name that address" % (name, got, addr, upstream, addr))
+    if svc.get("ports"):
+        problems.append("%s publishes ports: it answers only AdGuard, never the LAN" % name)
+    targets = {v.get("target"): v for v in svc.get("volumes") or []}
+    try:
+        conf = open(conf_path).read()
+    except OSError:
+        conf = ""
+    includes = re.findall(r'(?m)^\s*include:\s*"?([^"\s]+)"?', conf)
+    if not includes:
+        problems.append("%s has no include: line for gateway.conf" % conf_path)
+    for path in ["/etc/unbound/unbound.conf"] + includes:
+        v = targets.get(path)
+        if v is None:
+            problems.append("%s does not mount %s" % (name, path))
+        elif not v.get("read_only"):
+            problems.append("%s mounts %s read-write" % (name, path))
+        elif v.get("type") == "bind" and not os.path.isfile(v.get("source") or ""):
+            problems.append("%s mounts %s from %s, which does not exist" % (name, path, v.get("source")))
+    own = targets.get("/etc/unbound/unbound.conf") or {}
+    if own.get("type") == "bind" and os.path.basename(own.get("source") or "") != os.path.basename(conf_path):
+        problems.append("%s mounts %s as its unbound.conf, not %s" % (name, own.get("source"), conf_path))
 print("\n".join(problems) if problems else "CLEAN")
 SVCPY
 )"
   if [[ "${svc}" == CLEAN ]]; then
-    pass "AdGuard publishes only on STANDBY_LAN_IP and DNS_VIP, cannot swap, keeps its work volume's 0700, and Unbound sits at 172.28.1.53"
+    pass "AdGuard publishes only on STANDBY_LAN_IP and DNS_VIP, cannot swap, keeps its work volume's 0700, and the household's and the work network's Unbound sit at 172.28.1.53 and 172.28.1.54"
   elif [[ "${svc}" == UNREADABLE ]]; then
     bad "could not read the services from the stacks' model: their addresses and limits are unverified"
   else
@@ -1155,8 +1164,9 @@ for cidr in re.findall(r"\b\d{1,3}(?:\.\d{1,3}){3}/\d{1,2}\b", prep):
         nets.append(ipaddress.ip_network(cidr, strict=False))
     except ValueError:
         pass
-if not any(ipaddress.ip_address("172.28.1.53") in n for n in nets):
-    problems.append("no subnet in host-prep.sh contains 172.28.1.53, so Podman cannot give sb-unbound its address")
+for addr, name in (("172.28.1.53", "sb-unbound"), ("172.28.1.54", "sb-unbound-work")):
+    if not any(ipaddress.ip_address(addr) in n for n in nets):
+        problems.append("no subnet in host-prep.sh contains %s, so Podman cannot give %s its address" % (addr, name))
 print("\n".join("      " + p for p in problems))
 print("COUNT=%d" % len(declared))
 BRIDGEPY
@@ -1164,7 +1174,7 @@ BRIDGEPY
 bridge_count="${bridges##*COUNT=}"
 bridge_problems="$(printf '%s' "${bridges%%COUNT=*}" | sed '/^[[:space:]]*$/d')"
 if [[ -z "${bridge_problems}" ]]; then
-  pass "${bridge_count} container bridge(s) named identically in host-prep.sh and standby.nft.tmpl, around 172.28.1.53"
+  pass "${bridge_count} container bridge(s) named identically in host-prep.sh and standby.nft.tmpl, around 172.28.1.53 and 172.28.1.54"
 else
   bad "the container bridge names or subnet disagree between host-prep.sh and standby.nft.tmpl:"
   printf '%s\n' "${bridge_problems}"
@@ -1207,9 +1217,9 @@ elif [[ ! -x "${HEALTH}" ]]; then
 else
   pass "${HEALTH} is present and executable"
 fi
-for conf in config/static/unbound/gateway.conf config/static/unbound/unbound.conf; do
+for conf in config/static/unbound/gateway.conf config/static/unbound/unbound.conf config/static/unbound-work/work.conf; do
   if [[ ! -r "${conf}" ]]; then
-    bad "${conf} is missing or unreadable: sb-unbound mounts it"
+    bad "${conf} is missing or unreadable: sb-unbound or sb-unbound-work mounts it"
   fi
 done
 if [[ -r config/static/unbound/gateway.conf ]] &&
@@ -1484,7 +1494,7 @@ for script in scripts/*.sh; do
   [[ "${script}" == scripts/lib.sh || -x "${script}" ]] || bad "${script} is not executable"
 done
 
-note "pin, gateway.conf, dns-health.sh, lib.sh, render.sh, VRRP and sync-port parity with the gateway is checked by the gateway's validate.sh, not here"
+note "pin, gateway.conf, work.conf, dns-health.sh, lib.sh, render.sh, VRRP and sync-port parity with the gateway is checked by the gateway's validate.sh, not here"
 
 if [[ ${fail} -eq 0 ]]; then
   echo "All checks passed."

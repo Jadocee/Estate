@@ -3,13 +3,14 @@
 # the stack is up. standby-smoke.timer runs it daily with --strict.
 #
 # validate.sh proves the configuration is coherent. This proves the standby
-# could take DNS over from the Pi 4 at any moment: that both containers stayed
-# up inside their memory limit, that AdGuard answers the split-horizon rewrite
-# and reaches Unbound, that its setup wizard is closed, that it carries the
-# settings the gateway mirrors, the lean blocklists it owns and the certificate
-# the gateway pins, that the host has the memory, the single LAN address, the
-# clock and the power it needs, and that keepalived is running with every probe
-# it was configured with.
+# could take DNS over from the Pi 4 at any moment: that its three containers
+# stayed up inside their memory limit, that AdGuard answers the split-horizon
+# rewrite and reaches Unbound, that the work network's Unbound answers, that
+# AdGuard's setup wizard is closed, that it carries the settings the gateway
+# mirrors, the lean blocklists it owns and the certificate the gateway pins,
+# that the host has the memory, the single LAN address, the clock and the power
+# it needs, and that keepalived is running with every probe it was configured
+# with.
 #
 # Read-only apart from the record of container restart counts and the marker
 # that has alert.sh report a restart at once. Safe to re-run. Every check
@@ -60,7 +61,7 @@ ask() {  # ask NAME SERVER
 HEALTH=/etc/keepalived/dns-health.sh
 [[ -x "${HEALTH}" ]] || HEALTH="${ROOT}/config/static/keepalived/dns-health.sh"
 PROBE="vrrp-probe.${DOMAIN}"
-CONTAINERS=(sb-unbound sb-adguardhome)
+CONTAINERS=(sb-unbound sb-unbound-work sb-adguardhome)
 RESTARTS=/var/lib/standby-alert/restart-counts
 RESTARTED=/var/lib/standby-alert/smoke-restart
 LISTS="${ROOT}/config/static/adguard/filters.tsv"
@@ -68,7 +69,7 @@ LISTS="${ROOT}/config/static/adguard/filters.tsv"
 need podman || { echo "podman is not installed: run this on the standby, after 'make up'." >&2; exit 1; }
 
 # ---------------------------------------------------------------------------
-# Both containers are up, healthy and have not been restarting. On a 512 MB
+# All three containers are up, healthy and have not been restarting. On a 512 MB
 # host the likeliest restart is the memory limit killing AdGuard during a filter
 # rebuild, and a restarted container reads as running to anything that only
 # asks whether it is there. Each container is a unit's, which systemd restarts
@@ -84,7 +85,7 @@ if [[ ${#podq[@]} -eq 0 ]]; then
   skip "the containers and AdGuard's settings: root's Podman holds them. Re-run with sudo"
 elif ! "${podq[@]}" info >/dev/null 2>&1; then
   podman_ok=0
-  bad "Podman does not answer as root, so neither container nor AdGuard's settings can be checked"
+  bad "Podman does not answer as root, so no container and none of AdGuard's settings can be checked"
 fi
 declare -A seen_count=()
 if [[ -r "${RESTARTS}" ]]; then
@@ -190,6 +191,27 @@ if need dig; then
     bad "example.com does not resolve through ${STANDBY_LAN_IP}: the WAN is down, Unbound cannot"
     printf '      recurse, or the clock is too stale for DNSSEC. This never moves DNS_VIP, by design:\n'
     printf '      the same fault would fail the Pi 4 too, but LAN clients get no public answers from here\n'
+  fi
+
+  # The work network's Unbound, asked directly: AdGuard forwards the Work
+  # network client alone to it. What it runs is read from the container, as
+  # the gateway's smoke reads gw-unbound-work.
+  if [[ "$(ask alive.gw-health 172.28.1.54)" != 127.0.0.53 ]]; then
+    bad "the work network's Unbound at 172.28.1.54 does not answer alive.gw-health: sb-unbound-work is"
+    printf '      down, and work devices would resolve nothing while this standby serves\n'
+  elif [[ -z "$(ask example.com 172.28.1.54)" ]]; then
+    bad "the work network's Unbound answers at 172.28.1.54 but has no address for example.com: it cannot recurse"
+  elif [[ ${podman_ok} -ne 1 ]]; then
+    skip "what the work network's Unbound runs: root's Podman holds it. Re-run with sudo"
+  else
+    work_private="$(timeout 20 "${podq[@]}" exec sb-unbound-work unbound-checkconf -o private-domain /etc/unbound/unbound.conf </dev/null 2>/dev/null)"
+    work_ttl="$(timeout 20 "${podq[@]}" exec sb-unbound-work unbound-checkconf -o cache-min-ttl /etc/unbound/unbound.conf </dev/null 2>/dev/null)"
+    if [[ "${work_private}" != "." || "${work_ttl}" != 0 ]]; then
+      bad "sb-unbound-work runs private-domain '${work_private:-unset}' and cache-min-ttl '${work_ttl:-unset}', not '.'"
+      printf '      and 0: it strips work devices'"'"' private answers or holds their TTLs, as config/static/unbound-work/work.conf must not\n'
+    else
+      pass "the work network's Unbound answers at 172.28.1.54, recurses, passes private answers and keeps each TTL"
+    fi
   fi
 else
   skip "DNS through ${STANDBY_LAN_IP}: dig is not installed (apt install bind9-dnsutils)"
@@ -688,12 +710,13 @@ else
   failing=""
   sh "${HEALTH}" adguard "${STANDBY_LAN_IP}" "${PROBE}" "${PI_LAN_IP}" || failing+="adguard "
   sh "${HEALTH}" unbound 172.28.1.53 || failing+="unbound "
+  sh "${HEALTH}" unbound 172.28.1.54 || failing+="unbound_work "
   sh "${HEALTH}" clock || failing+="clock "
   if [[ -n "${failing}" ]]; then
     bad "keepalived's probes fail on this standby: ${failing}. It advertises below 100, and a Pi 4"
     printf '      failing the same way would keep DNS_VIP rather than hand it here\n'
   else
-    pass "keepalived's three probes pass on this standby (adguard, unbound, clock)"
+    pass "keepalived's four probes pass on this standby (adguard, unbound, unbound_work, clock)"
   fi
 
   if ip -4 -o addr show dev "${LAN_IF}" 2>/dev/null | grep -qF " ${DNS_VIP}/"; then

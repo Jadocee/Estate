@@ -9,7 +9,8 @@
 #   - this host holds DNS_VIP: the Pi 4 is down, unhealthy or handed over.
 #     While the Pi still answers the rewrite probe at PI_LAN_IP, the line says
 #     which: a split-brain confirmed by a second ARP reply for DNS_VIP, the
-#     Pi's Unbound failing, or else its clock, a handover or VRRP not arriving.
+#     Pi's Unbound failing, or else its clock or its work network's Unbound, a
+#     handover or VRRP not arriving.
 #   - keepalived is not active, is in FAULT, or has dropped a track script,
 #     so this standby could not take DNS_VIP when it had to.
 # It exits 0, and forgets when the takeover began, otherwise.
@@ -109,10 +110,11 @@ if ip -4 -o addr show dev "${LAN_IF}" 2>/dev/null | grep -qF " ${DNS_VIP}/"; the
 
   # The Pi's own AdGuard, asked at its own address the way keepalived there asks
   # it. Its rewrite needs no Unbound, so answering means only that the Pi and
-  # its AdGuard are up: the Pi may still have yielded for its Unbound or its
+  # its AdGuard are up: the Pi may still have yielded for either Unbound or its
   # clock, or on purpose, or VRRP may not be passing between the two. The
-  # unbound probe, asked through that AdGuard, separates a failing Unbound from
-  # the rest.
+  # unbound probe, asked through that AdGuard, separates a failing household
+  # Unbound from the rest. The work network's answers AdGuard's work client
+  # alone, so nothing here can ask it.
   if sh "${HEALTH}" adguard "${PI_LAN_IP}" "vrrp-probe.${DOMAIN}" "${PI_LAN_IP}"; then
     confirmed=0
     # iputils' arping -D exits 1 when anyone else answers ARP for the address,
@@ -129,7 +131,7 @@ if ip -4 -o addr show dev "${LAN_IF}" 2>/dev/null | grep -qF " ${DNS_VIP}/"; the
     elif ! sh "${HEALTH}" unbound "${PI_LAN_IP}"; then
       reasons+=("standby is serving DNS: the Pi 4's AdGuard answers at ${PI_LAN_IP} but its Unbound does not (alive.gw-health), so it yielded. DNS_VIP ${DNS_VIP} held here ${held}")
     else
-      reasons+=("this standby holds DNS_VIP ${DNS_VIP} (${held}) while the Pi 4 answers at ${PI_LAN_IP}: its clock probe is failing, it handed over (make handover), or VRRP is not reaching it (split-brain not confirmed)")
+      reasons+=("this standby holds DNS_VIP ${DNS_VIP} (${held}) while the Pi 4 answers at ${PI_LAN_IP}: its clock or work network Unbound probe is failing (make failover-status there says which), it handed over (make handover), or VRRP is not reaching it (split-brain not confirmed)")
     fi
   else
     reasons+=("standby is serving DNS: the Pi 4 is down, unhealthy or handed over. DNS_VIP ${DNS_VIP} is held here ${held}")

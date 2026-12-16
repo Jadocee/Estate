@@ -1795,12 +1795,13 @@ always holds the VIP, and only a link going down faults it. The effective
 priority is clamped to the range 1 to 254, and docs/07-standby.md §3 tables the
 order the weights produce.
 
-There are three probes. The first is AdGuard's own answer to
+There are four probes. The first is AdGuard's own answer to
 `vrrp-probe.${DOMAIN}`, the rewrite, asked over TCP because AdGuard's rate
-limiter acts on UDP only. The second is `alive.gw-health`, a `local-data` record
-with a TTL of 0 asked of Unbound directly, which a cache can never serve,
-because dnsproxy never caches an answer carrying such a record while
-`cache_ttl_min` is 0, which `make smoke` asserts. The third is
+limiter acts on UDP only. The second and third are `alive.gw-health`, a
+`local-data` record with a TTL of 0 asked directly of the household's Unbound
+and of the work network's (The work network has an Unbound of its own), which a
+cache can never serve, because dnsproxy never caches an answer carrying such a
+record while `cache_ttl_min` is 0, which `make smoke` asserts. The fourth is
 `NTPSynchronized`, because Unbound checks signature times against the clock,
 allowing a skew of 10% of the signature's lifetime, clamped to between one hour
 and one day.
@@ -7858,3 +7859,59 @@ filtering off takes the refusal away with the lists: AdGuard then matches that
 client against no rule, its user rules included. Naming the standby's
 `WORK_SUBNET` differently from the Pi's leaves the segment without DNS whenever
 the standby holds `${DNS_VIP}`.
+
+### The work network has an Unbound of its own (2026-12-16)
+
+AdGuard's *Work network* client forwards to `gw-unbound-work` at `172.28.1.54`
+alone, and to `sb-unbound-work` at the same address on the standby. Each runs
+the household's `unbound.conf`, included whole, under
+`config/static/unbound-work/work.conf`, which sets `private-domain: "."` and
+`cache-min-ttl: 0` and sizes it for a few laptops. keepalived's `unbound_work`
+probe weighs −60 on both nodes, as the household's does.
+
+**Why.** Two of the household's settings break what an employer's VPN and
+secure web gateway expect of a resolver. `private-address` strips every answer
+in the private ranges, the household's protection against rebinding, which also
+empties an employer's split-horizon names, published with inside addresses for
+the VPN to reach. `cache-min-ttl: 300` holds a laptop for up to five minutes on
+a Citrix Gateway or Netskope data centre that global load balancing has already
+moved it off. Neither can differ by client inside one Unbound: views carry
+local zones and data, not those options. A work device loses nothing by the
+change, because the router refuses the segment every private range and the
+switch keeps work devices from one another.
+
+AdGuard keeps a client's own upstream out of its shared cache, so neither
+network's answers reach the other, in either order (docs/records.md, The work
+network's Unbound). AdGuard's `fallback_dns` was tried as a second path and
+rejected: it answered the work client about 21 s after its upstream died,
+longer than a client waits. A probe that moves `${DNS_VIP}` is the failover
+instead.
+
+**What a naive change would break.** Pointing the client back at
+`172.28.1.53` breaks the employer's names again, and adding `private-domain`
+to the household's file lifts the household's rebinding protection. Dropping
+the probe leaves every work device without DNS behind a Pi that still answers
+the household. A `work.conf` that differs between the nodes gives work devices
+different answers from each, which `make validate` fails. A list option added
+to `work.conf` appends to the household's list rather than replacing it.
+
+### Work devices are kept apart by SSID and port isolation (2026-12-16)
+
+The work SSID has SSID isolation, and the switch ports that hand VLAN 40 to a
+device, the two docks' and the EAP723's, have port isolation. The EAP723 takes a
+switch port, not the router's.
+
+**Why.** The router's rules govern what it routes, and two work devices never
+pass through it: they share VLAN 40 on the switch and on the radio. SSID
+isolation covers the radio alone, so without the switch's a docked laptop
+reaches a wireless one, and two docked laptops reach each other. Under the
+Omada controller, an isolated port exchanges frames with every port that is not
+isolated and with none that is (Omada's document 116685), so isolating exactly
+those three ports keeps work devices apart while the uplink and the household's
+ports work as before. On the router's own port, the EAP723 would put the
+router's own switching between the docks and the radio, which none of its rules
+sees.
+
+**What a naive change would break.** Isolating the uplink cuts every work
+device off from its gateway. Leaving the EAP723's port unisolated, or moving
+the EAP723 to the router's port, lets a docked laptop reach every wireless one.

@@ -221,13 +221,14 @@ do_status() {
   if command -v dig >/dev/null 2>&1; then
     local name
     local -a args
-    for name in adguard unbound clock; do
+    for name in adguard unbound unbound_work clock; do
       case "${name}" in
-        adguard) args=("${PI_LAN_IP}" "${PROBE}" "${PI_LAN_IP}") ;;
-        unbound) args=(172.28.1.53) ;;
-        clock)   args=() ;;
+        adguard)      args=(adguard "${PI_LAN_IP}" "${PROBE}" "${PI_LAN_IP}") ;;
+        unbound)      args=(unbound 172.28.1.53) ;;
+        unbound_work) args=(unbound 172.28.1.54) ;;
+        clock)        args=(clock) ;;
       esac
-      if sh "${HEALTH}" "${name}" "${args[@]}"; then
+      if sh "${HEALTH}" "${args[@]}"; then
         echo "  PASS  ${name}"
       else
         echo "  FAIL  ${name} (costs this Pi its weight, docs/07-standby.md)"

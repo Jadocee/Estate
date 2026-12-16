@@ -167,9 +167,10 @@ above five lists.
   AdGuard on a 1 GB router. The Pi's full TIF, 2.29 M rules, needs "at least
   2 GB RAM" by HaGeZi's own README.
 - The Zero's budget, inferred: 420 to 450 MiB after the firmware's share,
-  less the OS, Unbound, keepalived, a conmon of a few MiB per container and a
-  50 MiB `MemAvailable` floor. That leaves AdGuard 160 to 250 MiB at its
-  peak. Podman holds no daemon, so it leaves more than Docker did.
+  less the OS, both Unbounds, keepalived, a conmon of a few MiB per container
+  and a 50 MiB `MemAvailable` floor. That leaves AdGuard 160 to 250 MiB at its
+  peak, less the work network's Unbound, at most about 25 MiB with its caches
+  full. Podman holds no daemon, so it leaves more than Docker did.
 - Scaled from PR #8498's multipliers by rule count, the 2026-10-16 set comes
   to about 80 MiB steady, 133 MiB at a rebuild with `GOGC=20` and 178 MiB at
   a concurrent one. 380,000 rules give 158 and 212 MiB: inside AdGuard's
@@ -384,31 +385,51 @@ upstream would point at nothing, or at a public resolver through the
 bootstrap. `validate.sh` checks the address and that `host-prep.sh`'s subnet
 contains it.
 
+### The work network's Unbound, `172.28.1.54`, as on the gateway (2026-12-16)
+
+`sb-unbound-work` runs the gateway's `work.conf` byte for byte over the same
+`gateway.conf`, at the gateway's `172.28.1.54`. keepalived's `unbound_work`
+probe asks it directly, at −60 as on the Pi.
+
+**Why.** The sync mirrors AdGuard's *Work network* client whole, its upstream
+included, so `172.28.1.54:53` has to be that Unbound here too, or the work
+network resolves nothing whenever this node holds `DNS_VIP`. Why it exists is
+the gateway's decision (its docs/decisions.md, The work network has an Unbound
+of its own). `work.conf` sizes it for a few laptops on either node: one thread,
+4m and 8m caches and the kernel's receive buffer. It held 12 MiB resident at
+start on a test host (the gateway's docs/records.md, The work network's
+Unbound), and its caches bound the rest at roughly as much again, which the
+memory budget below counts.
+
+**Do not** edit `work.conf` here, which fails the gateway's parity check and
+gives work devices a different resolver on each node, or drop the service to
+save memory: the client would forward to nothing.
+
 ## The containers and the host
 
-### Both services drop `NET_RAW` (2026-11-16)
+### Every service drops `NET_RAW` (2026-11-16)
 
-`validate.sh` fails either service that keeps `NET_RAW` or lacks
+`validate.sh` fails any service that keeps `NET_RAW` or lacks
 `no-new-privileges`. It also fails one that is privileged or adds a capability
 that reaches the network or the host.
 
 **Why.** `NET_RAW` crafts packets on every network a container shares, and
-AdGuard publishes on the LAN. Neither service opens a raw socket: AdGuard
-serves no DHCP here and no health check pings. Both passed their health
-checks without it (docs/records.md).
+AdGuard publishes on the LAN. No service opens a raw socket: AdGuard serves
+no DHCP here and no health check pings. Each passed its health checks without
+it (docs/records.md).
 
 **Do not** add it back to quiet an error. Nothing here needs it, and DHCP is
 never this host's.
 
-### A PID limit of 2048 for both services (2026-11-16)
+### A PID limit of 2048 for every service (2026-11-16)
 
-As every service on the Pi. `validate.sh` fails either without one from 1 to
-2048, and `standby-health.timer` names either past `HEALTH_PIDS_PCT`, 75 per
+As every service on the Pi. `validate.sh` fails any without one from 1 to
+2048, and `standby-health.timer` names any past `HEALTH_PIDS_PCT`, 75 per
 cent, of its limit.
 
 **Why.** Podman's default of 2048 is a setting a host may change
 (`pids_limit`, containers.conf(5)). Without the stacks' own, a fork bomb or a
-thread leak in either could take every process the Zero can start, sshd's
+thread leak in any could take every process the Zero can start, sshd's
 and keepalived's included. AdGuard runs 8 tasks at rest and Unbound 2.
 
 **Do not** remove a limit, which hands one container the Zero's whole process
@@ -490,8 +511,8 @@ single fault (30 at worst) without relying on the clamp. With no
   serving.
 
 `validate.sh` fails the `adguard` weight, `nopreempt` and `preempt_delay`.
-The gateway's parity check fails an `unbound` or `clock` probe that differs
-from the Pi's.
+The gateway's parity check fails an `unbound`, `unbound_work` or `clock`
+probe that differs from the Pi's.
 
 ### A static address under systemd-networkd that keeps `DNS_VIP` (2026-09-26)
 

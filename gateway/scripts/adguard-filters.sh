@@ -1237,7 +1237,10 @@ converge_services() {  # converge_services RESOLVED
 # held. Its own settings, not the household's: rules on, so the block
 # reaches it, and safe browsing, parental control, safe search and blocked
 # services off, as the exception lifts the lists. The query log and the
-# statistics ignore it. Its tags, upstreams and schedule are left as they are.
+# statistics ignore it. Its one upstream is the work network's own Unbound,
+# which passes private answers and keeps each record's TTL, as an employer's
+# VPN and secure web gateway need (docs/10-work-devices.md §7). Its tags and
+# schedule are left as they are.
 CLIENT_PY="$(cat <<'PY'
 import json, sys
 
@@ -1252,7 +1255,7 @@ taken = next((c for c in clients if c is not mine and subnet in (c.get("ids") or
 want = {"ids": [subnet], "use_global_settings": False, "filtering_enabled": True,
         "parental_enabled": False, "safebrowsing_enabled": False,
         "use_global_blocked_services": False, "blocked_services": [],
-        "ignore_querylog": True, "ignore_statistics": True}
+        "ignore_querylog": True, "ignore_statistics": True, "upstreams": ["172.28.1.54:53"]}
 
 
 def fits(c):
@@ -1268,7 +1271,7 @@ if mode == "plan":
         print("taken\tthe persistent client %r already holds WORK_SUBNET %s, and AdGuard lets no two "
               "clients share one: take it from that client, then make reload" % (taken.get("name"), subnet))
     elif mine is None:
-        data = dict(want, name=name, tags=[], upstreams=[],
+        data = dict(want, name=name, tags=[],
                     safe_search={"enabled": False, "bing": False, "duckduckgo": False, "ecosia": False,
                                  "google": False, "pixabay": False, "yandex": False, "youtube": False})
         print("add\t" + json.dumps(data))
@@ -1289,13 +1292,15 @@ elif mode == "held":
               "its settings: take the range from it, then make reload" % (taken.get("name"), subnet))
     elif mine is None:
         print("FAIL  AdGuard has no persistent client for the work network %s, so its lookups fill the "
-              "query log and meet the household's safe browsing: make reload makes it" % subnet)
+              "query log, meet the household's safe browsing and lose their private answers: make reload "
+              "makes it" % subnet)
     elif fits(mine):
         print("OK    AdGuard's persistent client %r holds the work network %s, out of the query log and "
-              "statistics, with nothing of the household's but its rules" % (name, subnet))
+              "statistics, with nothing of the household's but its rules, forwarding to the work "
+              "network's Unbound" % (name, subnet))
     else:
-        print("FAIL  AdGuard's persistent client %r is not as WORK_SUBNET gives it: edited in its UI: make "
-              "reload puts it right" % name)
+        print("FAIL  AdGuard's persistent client %r is not as WORK_SUBNET gives it, edited in its UI or made "
+              "before it had the work network's Unbound: make reload puts it right" % name)
 PY
 )"
 

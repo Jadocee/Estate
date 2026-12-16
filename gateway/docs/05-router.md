@@ -511,8 +511,16 @@ peers, which they cannot either (docs/02-networking.md).
   ISP's buffer, where you cannot manage it, to the router's, where you can.
   Measure first: an incorrectly low cap is indistinguishable from a slow
   connection.
-- **Attack Defense / DoS protection** is safe to enable. It acts on packet rates
-  at the WAN, before anything reaches the Pi.
+- **Attack Defense / DoS protection** is safe to enable, with its UDP flood
+  thresholds above the line's own packet rate. It acts on packet rates at the
+  WAN, before anything reaches the Pi, and a tunnel is the busiest UDP from one
+  address the house has: Mullvad's WireGuard to the media VM, a peer's to
+  wg-easy, and an employer's DTLS to each work laptop (10-work-devices.md §4.3).
+  At full-sized packets the line carries its rate in bits a second over 12,000,
+  about 8,300 packets a second at 100 Mb/s. Set the thresholds for UDP floods,
+  from one address and from all, above that, and read the defence's log after
+  a busy day. A tunnel's far end listed there means a threshold is too low,
+  never that the defence should go.
 
 Destination NAT preserves the source address, which the geoblock judges on every
 new WireGuard handshake (docs/decisions.md, A new WireGuard handshake comes from
@@ -646,7 +654,7 @@ and stops enforcing.
 | VLAN `${DMZ_VLAN_ID}` still has only the Pi's and Proxmox's ports as tagged members, and no LAN entry of its own | Network > VLAN, Network > LAN | a firmware update, an Omada re-adoption, a new port or a new LAN entry (§4) |
 | Any outbound DNS ACL exempts `${PI_LAN_IP}`, and `${STANDBY_LAN_IP}` with failover on | ACL | adding or editing one (§2) |
 | The NAT / Virtual Server list is still §3's rows and nothing else, UPnP off | NAT | anyone adding a games console: see below |
-| Bandwidth Control, if set | §6 | a change of line rate |
+| Bandwidth Control, if set, and the UDP flood thresholds above the line's packet rate | §6 | a change of line rate or a firmware update |
 | `${WG_HOST}`'s A record still points at the current WAN address and is DNS-only. `${DOMAIN}` still has no address records | the DNS provider, not the router | any WAN address change: `make smoke` notices both |
 | The web UI and SSH answer `${ADMIN_SUBNET}` alone. Telnet, SNMP, remote and cloud management off | System Tools > Admin Setup, §11 | a firmware update or an Omada adoption: `make smoke` notices what the Pi can see |
 | Block Ping from WAN on, and every unused ALG off | Attack Defense, ALG, §11 | a firmware update |

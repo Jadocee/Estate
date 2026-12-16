@@ -67,7 +67,7 @@ restart: ## Recreate the containers (refuses without the firewall or while holdi
 	$(STACK) install
 	$(STACK) restart
 
-logs: ## Follow both containers' logs in the journal
+logs: ## Follow the containers' logs in the journal
 	@$(STACK) logs
 
 ps: ## Show each unit's state and its container's, health included

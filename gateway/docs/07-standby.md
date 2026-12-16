@@ -25,9 +25,9 @@ design that validates, not a proven one.
 
 **It is DNS and ad-blocking, and nothing else.** The router advertises one
 resolver, `${DNS_VIP}`. keepalived keeps that address on this Pi while its
-AdGuard, its Unbound and its clock pass their probes, and moves it to the
+AdGuard, its two Unbounds and its clock pass their probes, and moves it to the
 standby, at `${STANDBY_LAN_IP}`, when they do not. The standby runs the same
-AdGuard and Unbound at the same pins. It holds the same `*.${DOMAIN}` rewrite
+AdGuard and Unbounds at the same pins. It holds the same `*.${DOMAIN}` rewrite
 and the Pi's rules, allowlists and clients, which the Pi pushes to it every 15
 minutes. Its blocklists are its own lean set, sized for 512 MB.
 
@@ -89,20 +89,24 @@ flowchart TB
 
   subgraph PI["Pi 4: gateway/, ${PI_LAN_IP}"]
     direction TB
-    PKA["keepalived, vrrp_instance DNS, VRID 53<br/>priority 150, preempt_delay 30<br/>adguard −120, unbound −60, clock −60, handover −100"]
+    PKA["keepalived, vrrp_instance DNS, VRID 53<br/>priority 150, preempt_delay 30<br/>adguard −120, unbound −60, unbound_work −60,<br/>clock −60, handover −100"]
     PAG["gw-adguardhome<br/>on ${PI_LAN_IP}:53 and ${DNS_VIP}:53"]
     PUB["gw-unbound<br/>172.28.1.53 on gw_dns"]
+    PUW["gw-unbound-work<br/>172.28.1.54 on gw_dns"]
     PSY["gateway-standby-sync.timer, at :07/15<br/>standby-sync.sh runs gw-adguardhome-sync"]
     PAG -->|"upstream 172.28.1.53:53"| PUB
+    PAG -->|"the Work network client's, 172.28.1.54:53"| PUW
   end
 
   subgraph SB["Pi Zero 2 W: standby/, ${STANDBY_LAN_IP}"]
     direction TB
-    SKA["keepalived, vrrp_instance DNS, VRID 53<br/>priority 100, no preempt_delay<br/>adguard −90, unbound −60, clock −60"]
+    SKA["keepalived, vrrp_instance DNS, VRID 53<br/>priority 100, no preempt_delay<br/>adguard −90, unbound −60, unbound_work −60,<br/>clock −60"]
     SAG["sb-adguardhome<br/>on ${STANDBY_LAN_IP}:53, ${DNS_VIP}:53<br/>and HTTPS on ${STANDBY_LAN_IP}:3443"]
     SUB["sb-unbound<br/>172.28.1.53 on sb_dns"]
+    SUW["sb-unbound-work<br/>172.28.1.54 on sb_dns"]
     SWT["standby-watch.timer, every 5 minutes:<br/>fails while this node holds ${DNS_VIP}"]
     SAG -->|"upstream 172.28.1.53:53"| SUB
+    SAG -->|"the Work network client's, 172.28.1.54:53"| SUW
   end
 
   PKA <-->|"ENFORCED: VRRP v2, unicast, protocol 112, TTL 255,<br/>admitted from the peer's own address only, ahead of conntrack,<br/>in table inet gateway and table inet standby"| SKA
@@ -129,7 +133,7 @@ other.
 
 ## 3. Priorities, and the order they produce
 
-keepalived runs three probes on each node, all from
+keepalived runs four probes on each node, all from
 `config/static/keepalived/dns-health.sh`. The file is byte-identical in both
 directories. It is installed root-owned as `/etc/keepalived/dns-health.sh` and
 runs as the `keepalived_script` user. A failing probe **subtracts its weight**
@@ -142,6 +146,7 @@ nowhere to move it.
 |---|---|---|---|---|
 | `adguard` | the node's own AdGuard, over TCP: `vrrp-probe.${DOMAIN}` must answer `${PI_LAN_IP}`. That is the rewrite, AdGuard's own answer | 2 s, 3 s / 3, 5 | −120 | −90 |
 | `unbound` | Unbound directly at `172.28.1.53`: `alive.gw-health` must answer `127.0.0.53`. That is a TTL-0 `local-data` record, never cached and independent of the WAN | 5 s, 3 s / 3, 3 | −60 | −60 |
+| `unbound_work` | the work network's Unbound directly at `172.28.1.54`, the same record. AdGuard's *Work network* client forwards to it alone (10-work-devices.md §7) | 5 s, 3 s / 3, 3 | −60 | −60 |
 | `clock` | `timedatectl show -p NTPSynchronized` is `yes`. It stands in for DNSSEC, which fails against a stale clock | 10 s, 3 s / 3, 3 | −60 | −60 |
 | `handover` | `track_file /etc/keepalived/handover`: 1 means handed over | read when it changes | −100 | none |
 
@@ -152,22 +157,24 @@ clamps the effective priority to the range 1 to 254.
 | State | Pi (base 150) | Standby (base 100) |
 |---|---|---|
 | healthy | **150** | **100** |
-| Unbound or the clock failing | 90 | 40 |
+| either Unbound or the clock failing | 90 | 40 |
 | handed over (`make handover`) | 50 | unchanged |
 | AdGuard failing | 30 | 10 |
-| Unbound and the clock both failing | 30 | 1 |
+| two of the Unbounds and the clock failing | 30 | 1 |
 | anything worse | 1 | 1 |
 
 The order that follows:
 
 - **A healthy Pi beats any standby**, 150 against at most 100.
-- **A Pi whose Unbound or clock fails (90) yields to a healthy standby
-  (100).**
+- **A Pi whose clock or either Unbound fails (90) yields to a healthy standby
+  (100).** The work network's Unbound weighs what the household's does: a node
+  that cannot answer every network it serves gives way to one that can, and the
+  household loses only the Pi's longer lists while the standby serves.
 - **A handed-over Pi (50) yields only to a healthy standby.** A standby with
   any fault is at 40 or less, so the Pi keeps the address rather than handing
   it to a resolver that cannot serve.
-- **A Pi whose AdGuard fails (30) yields to a standby with a failing Unbound or
-  clock (40)**, because a resolver that still answers local names and cached
+- **A Pi whose AdGuard fails (30) yields to a standby with a failing clock or
+  Unbound (40)**, because a resolver that still answers local names and cached
   ones beats one that answers nothing. It does not yield to a standby whose own
   AdGuard fails (10).
 - **A fault both nodes share leaves the Pi ahead.** A clock that is stale after
@@ -624,7 +631,8 @@ through it. What surrounds it:
    looks for it at `../standby`, and `STANDBY_REPO` overrides the path. It
    compares:
    - the AdGuard and Unbound pins
-   - `config/static/unbound/unbound.conf` here with `gateway.conf` there
+   - `config/static/unbound/unbound.conf` here with `gateway.conf` there, and
+     `config/static/unbound-work/work.conf` on both
    - `dns-health.sh`, `lib.sh` and `render.sh`
    - keepalived's shared parameters (`vrrp_version`, VRID, `advert_int`, VIP and
      scripts) and the priority order §3 sets out
@@ -914,7 +922,12 @@ done
    because it is TTL 0 and never cached (§3). From the takeover on it answers
    `127.0.0.53` without a break, through the reclaim after
    `sudo systemctl start gw-unbound`. The standby's watch, if it runs in
-   between, blames the Pi's Unbound rather than a split-brain.
+   between, blames the Pi's Unbound rather than a split-brain. Repeat once more
+   with `sudo systemctl stop gw-unbound-work`. *Pass:* a single takeover within
+   about 20 s, while the household's names never stop resolving through
+   `${DNS_VIP}`, and a personal laptop on the work network resolves again from
+   the takeover on. The standby's watch blames the Pi's clock or work network
+   Unbound probe, and `make failover-status` here names `unbound_work`.
 2. **The Pi reboots while the standby is MASTER.** Run `make handover`, then
    `sudo reboot`. *Pass:* the Pi's log for the new boot shows BACKUP until it
    reclaims, at least 30 s after its probes pass. At no instant do both
