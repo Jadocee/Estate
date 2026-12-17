@@ -263,6 +263,8 @@ flowchart LR
   RTR ---|"VLAN 1 untagged,<br/>VLAN ${DMZ_VLAN_ID} tagged"| PI["the Raspberry Pi 4<br/>${PI_LAN_IP}"]
   RTR ---|"VLAN 1 untagged,<br/>VLAN ${DMZ_VLAN_ID} tagged"| PVE["the Proxmox host<br/>${PROXMOX_HOST}"]
   RTR ---|"VLAN 1 alone"| WIFI["the main Wi-Fi router,<br/>bridged as an access point"]
+  WIFI -.-|"the household's SSID"| DECK(["the Steam Deck OLED"])
+  WIFI -.-|"the household's SSID"| FRAME(["the Steam Frame"])
   RTR ---|"VLAN 1 untagged,<br/>VLAN 30 and 40 tagged once built,<br/>never VLAN ${DMZ_VLAN_ID}"| OSW
 
   subgraph OMADA["the Omada managed switch"]
@@ -283,6 +285,10 @@ flowchart LR
     end
   end
 ```
+
+Dotted lines are Wi-Fi. The Steam Deck OLED and the Steam Frame join the
+household's SSID, on VLAN 1, and move with it to the EAP723
+([06-segments.md](06-segments.md) §4).
 
 Until the switch's VLANs are set, every port on it is on VLAN 1.
 [09-iot.md](09-iot.md) §6 and [10-work-devices.md](10-work-devices.md) §6 set

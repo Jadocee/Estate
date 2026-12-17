@@ -66,7 +66,7 @@ flowchart TB
   subgraph LAN["${LAN_SUBNET}, untagged VLAN 1"]
     direction LR
     PI["the Pi: AdGuard"]
-    REST["the TV, the PCs and the consoles on the Omada switch,<br/>Proxmox and its VMs, the main Wi-Fi router and its phones"]
+    REST["the TV, the PCs and the consoles on the Omada switch,<br/>Proxmox and its VMs, the main Wi-Fi router with its phones,<br/>the Steam Deck OLED and the Steam Frame"]
   end
 
   subgraph SEG["192.168.30.0/24, VLAN 30, untagged on the access point's port alone"]

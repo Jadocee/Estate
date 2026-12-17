@@ -473,7 +473,7 @@ router routes).
 
 ```mermaid
 flowchart TB
-  W(["a phone, the vacuum, a guest's laptop"]) --> BOX{"what is the box doing?"}
+  W(["a phone, the Steam Deck OLED, the Steam Frame,<br/>the vacuum, a guest's laptop"]) --> BOX{"what is the box doing?"}
 
   BOX -->|"routing and NATting<br/>(out of the carton)"| NAT["one source address for everything behind it:<br/>the box's own"]
   BOX -->|"bridged, but the DNS relay<br/>was left on"| RLY["frames pass through untouched,<br/>but QUERIES are re-sourced by the box"]
@@ -677,7 +677,7 @@ joins the household's SSID, which bridges it onto VLAN 1, and its traffic
 leaves through the router like any LAN client's. Neither needs a network, a
 VLAN or an access point of its own. What each needs from the network is the
 broadcast domain of the computers it streams from, and that settles where it
-goes.
+goes. The household's are a Steam Deck OLED and a Steam Frame.
 
 ### 4.1 What each device asks of the network
 
@@ -695,7 +695,7 @@ computer as well, is treated alike. The household owns both.
 
 ```mermaid
 flowchart LR
-  DECK(["a Steam Deck"]) -->|"5 GHz, the household's SSID"| AP
+  DECK(["the Steam Deck OLED"]) -->|"5 GHz, the household's SSID"| AP
   FRAME(["the Steam Frame"]) -->|"5 GHz, the household's SSID"| AP
   FRAME -.->|"6 GHz, a link of its own"| ADP["its Wi-Fi 6E adapter,<br/>in the streaming computer's USB port"]
   AP["the household's access point,<br/>bridged onto VLAN 1"] --- LAN["VLAN 1, ${LAN_SUBNET}:<br/>one broadcast domain"]
