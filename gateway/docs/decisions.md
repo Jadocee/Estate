@@ -7858,3 +7858,22 @@ filtering off takes the refusal away with the lists: AdGuard then matches that
 client against no rule, its user rules included. Naming the standby's
 `WORK_SUBNET` differently from the Pi's leaves the segment without DNS whenever
 the standby holds `${DNS_VIP}`.
+
+### Games handhelds and the headset join the LAN (2026-12-17)
+
+A Steam Deck or the Steam Frame joins the household's SSID, on the LAN, with no
+network, VLAN or access point of its own (docs/06-segments.md §4).
+
+**Why.** Remote Play, Steam Link, the Frame's streaming and local network game
+transfers find the computer at the other end by broadcast, which stops at every
+routed boundary here (No mDNS or SSDP reflector at any routed boundary). Each
+device is the household's own general-purpose computer, trusted as a laptop is,
+so a segment would cost every feature it is used for and contain nothing a
+laptop is not already trusted with. The EAP723 needs no 6 GHz radio for them:
+the Frame streams over its own adapter, and a Deck needs nothing beyond 5 GHz.
+
+**What a naive change would break.** Moving the devices to the IoT network, or
+to a games network the router routes, leaves them the internet but sends every
+stream from a PC out through Steam's relays and back, and Wake-on-LAN stops at
+the boundary. Turning UPnP on for them undoes docs/05-router.md §3's
+enumeration, the console trap docs/05-router.md §10 describes.

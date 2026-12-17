@@ -445,7 +445,7 @@ directory has no `.env`.
 | [docs/03-security.md](docs/03-security.md) | CrowdSec in Traefik and in nftables, the WireGuard geoblock, security.txt, forward auth and logging |
 | [docs/04-services.md](docs/04-services.md) | the Proxmox backends, and what the gateway expects of each VM |
 | [docs/05-router.md](docs/05-router.md) | the TP-Link ER7206 edge router: forwards, DNS, VLAN 20 and static routes |
-| [docs/06-segments.md](docs/06-segments.md) | consumer devices: the TV, a downstream Wi-Fi router and what LAN membership grants |
+| [docs/06-segments.md](docs/06-segments.md) | consumer devices: the TV, a downstream Wi-Fi router, the games handhelds and what LAN membership grants |
 | [docs/07-standby.md](docs/07-standby.md) | the standby resolver, for both directories: mechanism, priorities, who owns which AdGuard setting, the sync, maintenance, failure modes and acceptance drills |
 | [docs/08-proxmox.md](docs/08-proxmox.md) | the Proxmox VE host: the address plan, the installer's network values and the web UI's setup, its firewall included |
 | [docs/09-iot.md](docs/09-iot.md) | the IoT network: a second router as an access point for appliances, the router's rules, the vacuum and the proof that it isolates |

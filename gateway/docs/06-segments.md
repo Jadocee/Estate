@@ -1,9 +1,9 @@
-# Consumer devices: the television, and the downstream Wi-Fi router
+# Consumer devices: the television, the Wi-Fi router and the games handhelds
 
-Two questions, one subject: devices you own but do not control, sitting inside
-the network's most trusted address range. A smart TV on ethernet and a Wi-Fi
-router carrying a robot vacuum and everyone's phones are the same problem seen
-from two angles.
+Three questions, one subject: devices you own but do not control, sitting
+inside the network's most trusted address range. A smart TV on ethernet, a
+Wi-Fi router carrying a robot vacuum and everyone's phones, and a games
+handheld on that Wi-Fi are the same problem seen from three angles.
 
 The short answers:
 
@@ -22,6 +22,10 @@ The short answers:
 - **Work-issued devices.** Off the LAN as well, on a network that reaches
   the internet and nothing at home, proposed in
   [10-work-devices.md](10-work-devices.md).
+- **A Steam Deck or the Steam Frame.** On the LAN, over the household's SSID,
+  like a phone. No new VLAN and no new hardware: streaming and local game
+  transfers need the PCs' broadcast domain, and the Frame streams over its own
+  6 GHz adapter rather than the access point (§4).
 
 This page is written with DNS failover on. With it off, `DNS_VIP` and
 `STANDBY_LAN_IP` empty in `.env`, the one advertised resolver is
@@ -440,7 +444,7 @@ An Omada EAP723 replaces it. Adopted by the Omada controller on the apps VM, it
 bridges the household's SSID onto VLAN 1 and the work network's onto VLAN 40,
 and it meets §3.7's list (10-work-devices.md §5). The downstream router retires once the EAP723 is shown
 to cover the house. Until then this section applies to it, and §3.6's checks and
-§4 apply to the EAP723's household SSID as well.
+§5 apply to the EAP723's household SSID as well.
 
 ### 3.1 First establish what it is
 
@@ -626,7 +630,7 @@ answer in this repository today:
   the export put beside them (05-router.md §11), and of the AP nothing at all.
 - **Firmware updates re-verify nothing automatically.** An update or a factory
   reset can restore router mode and its DHCP server, and the failure is silent:
-  everything keeps working and attribution quietly stops. Re-run §4's Wi-Fi
+  everything keeps working and attribution quietly stops. Re-run §5's Wi-Fi
   block after every one.
 - **It is one more device holding configuration this repository cannot render or
   validate.** AGENTS.md §9 lists it beside the edge router.
@@ -666,7 +670,110 @@ the segment trusted least never shares a configuration with the household's.
 
 ---
 
-## 4. Verification
+## 4. Games handhelds and the headset: the Steam Deck and the Steam Frame
+
+A Steam Deck or a Steam Frame reaches the internet the way a phone does. It
+joins the household's SSID, which bridges it onto VLAN 1, and its traffic
+leaves through the router like any LAN client's. Neither needs a network, a
+VLAN or an access point of its own. What each needs from the network is the
+broadcast domain of the computers it streams from, and that settles where it
+goes.
+
+### 4.1 What each device asks of the network
+
+| Device | Its Wi-Fi | What it does on the network |
+|---|---|---|
+| Steam Deck, LCD | Wi-Fi 5, on 2.4 and 5 GHz | plays and downloads on its own, and streams games from PC 1, PC 2 or the Steam Machine by Remote Play. Its dock adds a gigabit Ethernet port |
+| Steam Deck, OLED | Wi-Fi 6E, on 2.4, 5 and 6 GHz | the same |
+| Steam Frame | Wi-Fi 7, 2×2, on 2.4, 5 and 6 GHz, using 5 and 6 GHz at once | a standalone SteamOS computer worn as a headset. It streams PC games over a 6 GHz link to its own Wi-Fi 6E adapter, plugged into the streaming computer's USB port, while its other radio joins the home Wi-Fi for downloads, chat and the internet. Valve also supports streaming over the home Wi-Fi alone, on 5 GHz, with the streaming computer wired |
+
+The Deck's desktop mode is a full Linux desktop with a browser and a shell. To
+the network a Deck is a laptop in all but shape, and the Frame, a SteamOS
+computer as well, is treated alike. The household owns both.
+
+### 4.2 The path to the internet
+
+```mermaid
+flowchart LR
+  DECK(["a Steam Deck"]) -->|"5 GHz, the household's SSID"| AP
+  FRAME(["the Steam Frame"]) -->|"5 GHz, the household's SSID"| AP
+  FRAME -.->|"6 GHz, a link of its own"| ADP["its Wi-Fi 6E adapter,<br/>in the streaming computer's USB port"]
+  AP["the household's access point,<br/>bridged onto VLAN 1"] --- LAN["VLAN 1, ${LAN_SUBNET}:<br/>one broadcast domain"]
+  LAN --- PCS["PC 1, PC 2 and the Steam Machine,<br/>wired"]
+  ADP --- PCS
+  LAN -->|"DNS"| DNS["${DNS_VIP}: AdGuard,<br/>then Unbound"]
+  LAN -->|"everything else"| RTR["the ER7206 and its NAT"]
+  RTR --> WAN(["the internet"])
+```
+
+Nothing on that path is new. The router's DHCP gives the device an address in
+`${LAN_SUBNET}` and `${DNS_VIP}` as its one resolver. AdGuard filters its
+lookups and Unbound resolves them. Its traffic to the internet leaves through
+the router's NAT and never crosses the Pi, as no LAN client's does (§6). Until
+the EAP723 carries the household's SSID, the main Wi-Fi router does, bridged as
+§3.2 sets it, and the path is the same.
+
+### 4.3 Which network: the LAN
+
+| Network | Verdict | Why |
+|---|---|---|
+| The LAN, over the household's SSID | chosen | Remote Play and Steam Link find a streaming computer by broadcast on UDP 27036, and local network game transfers find another Steam installation the same way. A Wake-on-LAN packet sent from the device to a sleeping PC is a broadcast too. All of it needs the broadcast domain PC 1, PC 2 and the Steam Machine are in. The wired consoles are on the LAN for the same reason (09-iot.md §9) |
+| The IoT network | rejected | its rules admit DNS and the internet and refuse every LAN address, so a stream from a PC could reach the device only through Steam's relays on the internet, at a latency local streaming never pays. It holds devices that need nothing at home (09-iot.md §9) |
+| The work network | rejected | it is for employers' devices, and its rules refuse the LAN as well (10-work-devices.md) |
+| A games network of its own | rejected | the router would route it, and discovery and Wake-on-LAN stop at a routed boundary, since no reflector crosses one (docs/decisions.md, No mDNS or SSDP reflector at any routed boundary). Streaming would fall back to Steam's relays unless router rules admitted Steam's ports to the PCs, Wake-on-LAN would not cross at all, and the EAP723 would carry a third SSID, all to contain a device trusted as much as a laptop |
+
+On the LAN each device holds every grant of §1's table, exactly as a laptop
+does, and the household's passphrase is what admits it (§3.2). That is the
+price already paid for every phone and laptop in the house.
+
+### 4.4 Is more hardware needed?
+
+No. The EAP723 is dual-band, 2.4 and 5 GHz, with no 6 GHz radio, and nothing
+here needs one:
+
+- **A Deck**, of either model, streams and downloads well on 5 GHz. The OLED's
+  6 GHz goes unused, which costs nothing.
+- **The Frame's** 6 GHz link runs to its own adapter, not to the access point.
+  The adapter is a radio of its own in the streaming computer, so the headset's
+  streams never share the EAP723's airtime. Its other radio joins the
+  household's SSID on 5 GHz for everything else.
+
+Three additions are worth buying on evidence alone:
+
+| Addition | When | How it fits |
+|---|---|---|
+| A second Omada access point | the device reads a weak signal where it is used, measured on the device itself | wired to an Omada switch port, never a mesh hop, which spends airtime on relaying. Adopted by the controller and set as the EAP723 is (10-work-devices.md §5), so the household's SSID stays one name on VLAN 1 |
+| An access point with a 6 GHz radio | the Frame is to stream over the home Wi-Fi rather than its adapter, from a room the adapter does not reach | the same, tri-band. 6 GHz admits WPA3 alone, so the household's SSID needs WPA3 on that band |
+| A cable to the Deck's dock | the Deck plays docked, at the TV or a desk | a free port on the unmanaged gaming switch, which carries VLAN 1 alone, or a spare Omada port moved from `Disable` to `Default` (09-iot.md §6). Never a work dock's port, whose `Work` profile puts it on VLAN 40 |
+
+### 4.5 Settings
+
+| Setting | Value | Why |
+|---|---|---|
+| The household SSID's 5 GHz channel | fixed, outside the DFS range, 80 MHz wide | radar heard on a DFS channel moves the radio, which then listens for at least a minute before it transmits again, dropping every stream |
+| Band steering on the household's SSID | prefer 5 GHz, never force it | the devices then sit on 5 GHz, while a device with 2.4 GHz alone keeps its band |
+| Client isolation on the household's SSID | off, as now | on, a Deck could not find a wireless host, and two Decks could not share a download |
+| The streaming computers | wired, as PC 1, PC 2 and the Steam Machine are | the stream crosses the air once rather than twice. Valve asks the same of the Frame streaming without its adapter |
+| The Frame's adapter | in a USB port of the computer that runs the game, in line of sight of where the headset is worn, within about 6 m | a 6 GHz link passes walls poorly |
+| A Windows PC's firewall | the home network marked Private, and Steam allowed on that profile | Remote Play uses UDP 27031 and 27036 and TCP 27036 and 27037, with UDP 10400 and 10401 for VR. They stay inside VLAN 1, where no router rule sees them, so this firewall is the only one in the path |
+| A DHCP reservation for each device | on the router, by the address the device itself reports | its lookups then carry one stable client in AdGuard (§3.3) |
+| Port forwards and UPnP | none | the console trap of 05-router.md §10 applies to these devices unchanged. Steam relays a session over its own network when it cannot connect directly |
+| `ADGUARD_BLOCK` | never naming `steam` | that catalogue service blocks Steam's store and downloads for the whole household, these devices included |
+
+### 4.6 Downloads, and the line they share
+
+A game download fills the downlink for as long as it runs, and several Steam
+devices can download at once. Two controls already exist. Bandwidth Control
+(05-router.md §6) keeps the queue in the router, where a call or a stream keeps
+its share. Steam's local network game transfers let a Deck copy a game from a
+PC or the Steam Machine across the LAN rather than download it again. That is
+the cache the house declined to build (docs/decisions.md, Rejected: a
+transparent or LAN-wide cache), with no redirect and no Pi in the path. Both
+ends need it on in Steam's settings, and both need the LAN.
+
+---
+
+## 5. Verification
 
 ### The television, as it stands today
 
@@ -757,6 +864,27 @@ network. It is the same vacuous-test pattern 05-router.md §9 closes with. Bind 
 listener (`python3 -m http.server 8080`) on a second client and probe that port
 instead.
 
+### The handhelds and the headset
+
+```bash
+# On a Deck, in desktop mode's Konsole, on Wi-Fi with its dock unplugged
+ip -4 addr                                   # an address inside ${LAN_SUBNET}
+ip route                                     # default via ${ROUTER_IP}
+nslookup store.steampowered.com              # Server: ${DNS_VIP}, and an answer
+```
+
+- In Steam on the Deck or the Frame, a game installed on PC 1 alone offers
+  **Stream** with no address typed in. That proves the broadcast domain is
+  shared, and it is the check that fails first if the device lands on another
+  network.
+- In AdGuard, the device's reserved address appears in the query log, and none
+  of Steam's names is blocked.
+- Turn on Steam's streaming performance display for the first evening's
+  session, and note its latency and dropped frames. Compare against them after
+  any change of channel, firmware or access point.
+- On the router, the NAT / Virtual Server list is still 05-router.md §3's rows
+  with UPnP off, once the devices have joined.
+
 ### If a TV segment is ever built
 
 Test from a laptop patched into the TV's port with that PVID. A television has
@@ -783,7 +911,7 @@ no shell.
 
 ---
 
-## 5. What none of this can enforce
+## 6. What none of this can enforce
 
 - **Which resolver a LAN device uses.** The Pi is not the LAN's default
   gateway. That traffic never crosses it. The advertised resolver is compliance

@@ -437,7 +437,7 @@ curl -so /dev/null -w '%{http_code}\n' https://example.com   # 200: the internet
 sudo dhclient -v -r <iface> && sudo dhclient -v <iface>      # a lease is released and taken again: the router answers DHCP
 ```
 
-Every one of these must fail, over TCP rather than ping (06-segments.md §4):
+Every one of these must fail, over TCP rather than ping (06-segments.md §5):
 
 ```bash
 for p in 22 80 443 3128 51821; do nc -vz -w3 ${PI_LAN_IP} $p; done

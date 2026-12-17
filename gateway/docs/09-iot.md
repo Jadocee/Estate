@@ -441,7 +441,7 @@ appliance's app, write a per-client exception in **Custom filtering rules** with
 `$client` rather than turning filtering off for anyone (06-segments.md §3.5). A
 blocklist that covers a vendor's connectivity-check hostname makes an appliance
 declare the network dead, which is indistinguishable from a real fault
-(06-segments.md §5).
+(06-segments.md §6).
 
 **Failover needs the same line on the standby.** Its firewall,
 `table inet standby`, answers DNS from its `dns_clients` set, which is
@@ -591,6 +591,7 @@ them all: AdGuard asks those first.
 | Cameras and doorbells | the segment | the most attacked devices in any house, with the same control path |
 | The TV, a streaming stick, a speaker the household casts to | the LAN | discovery is multicast and stops at the boundary by decision, and Jellyfin answers the LAN alone |
 | Games consoles: the Steam Machine and the PlayStation 5 | the LAN, behind the Omada switch | their remote play and local streaming find the household's PCs and phones on the local network, which the boundary would cut. Their NAT type is the router's matter either way (05-router.md §10) |
+| Games handhelds and headsets: a Steam Deck and the Steam Frame | the LAN, over the household's SSID | as for the consoles: their streaming from the PCs and their local game transfers find the PCs by broadcast, which the boundary would cut (06-segments.md §4) |
 | A printer | the LAN | AirPrint and IPP Everywhere are found over mDNS |
 | A local controller, Home Assistant or a Zigbee bridge | the controller on the LAN, the appliances here | the controller opens the connections, which the segment admits |
 | Phones and laptops | the LAN | the onboarding tool, joining the IoT SSID only to pair (06-segments.md §3.4) |
@@ -619,7 +620,7 @@ In AdGuard's query log, those lookups carry the laptop's own `192.168.30.x`,
 never `192.168.30.2`.
 
 Every one of these must fail. Use TCP: an ICMP probe proves nothing about a
-rule written for TCP (06-segments.md §4).
+rule written for TCP (06-segments.md §5).
 
 ```bash
 for p in 22 80 443 3128 51821; do nc -vz -w3 ${PI_LAN_IP} $p; done
@@ -634,7 +635,7 @@ dig +time=3 +tries=1 example.com @1.1.1.1     # times out, with §4.3 applied
 
 The listener stands in for every LAN device without a firewall of its own,
 the TV first among them. Unlike a ping, whether it answers does not depend on
-the target's ICMP policy (06-segments.md §4).
+the target's ICMP policy (06-segments.md §5).
 
 ### 10.2 From the LAN
 
