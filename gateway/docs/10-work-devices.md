@@ -5,10 +5,10 @@ household does not manage. Someone else administers them, installs what they run
 and decides what they report. Today, on the household passphrase, they are LAN
 members with everything that grants. This page sets out where they belong
 instead, on Ethernet and on Wi-Fi. It also says how to look after them (§9).
-Five decisions are taken: a network of their own, one 802.1Q switch, a work SSID
-on the household's Omada EAP723, AdGuard as its resolver and work devices kept
-apart from one another (§11). The switch is in, with both work docks on it (§6).
-The network itself is not built yet, and five decisions are still open.
+Four decisions are taken: a network of their own, one 802.1Q switch, a work
+SSID on the household's Omada EAP723 and AdGuard as its resolver (§11). The
+switch is in, with both work docks on it (§6). The network itself is not built
+yet, and five decisions are still open.
 
 The short answers:
 
@@ -21,19 +21,12 @@ The short answers:
   directions: it reaches the internet and nothing at home, and nothing at home
   reaches it. Ethernet comes from the Omada managed switch the work docks hang
   off, through a trunk on its uplink's router port (§6). Wi-Fi comes from a work
-  SSID on the household's Omada EAP723, beside the household's own (§5). No
-  work device reaches another: SSID isolation stops them on the radio, port
-  isolation on the switch.
+  SSID on the household's Omada EAP723, beside the household's own (§5).
 - **DNS from AdGuard, unlogged, with one refusal.** AdGuard keeps no log or
   statistics of the segment and applies none of the household's lists to it.
   It refuses the names in `config/static/adguard/work.txt` alone, among them
   the occupancy agent that reports every Wi-Fi network in range of a work
-  laptop. It resolves for them through an Unbound of their own, which passes
-  the private answers and short TTLs that Citrix Secure Access and Netskope
-  depend on (§7).
-- **Several devices at once** need the router's UDP flood thresholds above
-  the tunnels' combined rate (§4.3), and an employer's VPN that leaves the
-  segment's range and AdGuard's out of its routes, or carries DNS itself (§7).
+  laptop (§7).
 - **On the Pi, one variable.** `WORK_SUBNET` names the segment, and
   `make reload` writes AdGuard's rules and client for it. The standby's `.env`
   names it too. The Pi's firewall needs no change: its own rules already stop
@@ -97,12 +90,12 @@ flowchart TB
 
   subgraph WORK["192.168.40.0/24, VLAN 40"]
     direction LR
-    AP["the EAP723's work SSID, bridged to VLAN 40:<br/>no address in the segment, clients isolated,<br/>on an isolated switch port"]
-    DESK["the two work docks on the Omada switch,<br/>untagged VLAN 40 on isolated ports,<br/>behind its uplink's trunk"]
+    AP["the EAP723's work SSID, bridged to VLAN 40:<br/>no address in the segment, clients isolated"]
+    DESK["the two work docks on the Omada switch,<br/>untagged VLAN 40, behind its uplink's trunk"]
     LAP(["work laptops and phones"])
   end
 
-  DNS(["AdGuard at ${DNS_VIP} and ${PI_LAN_IP}:<br/>no log, no household lists, work.txt refused,<br/>the work network's own Unbound"])
+  DNS(["AdGuard at ${DNS_VIP} and ${PI_LAN_IP}:<br/>no log, no household lists, work.txt refused"])
   LAN(["${LAN_SUBNET}: the Pi, Proxmox, the household"])
   IOT(["the IoT network, VLAN 30"])
   DMZ(["${DMZ_SUBNET}, behind the Pi"])
@@ -122,7 +115,7 @@ flowchart TB
 | What | Value | Why |
 |---|---|---|
 | VLAN ID | 40 | not the LAN's 1, the IoT network's 30 or `${DMZ_VLAN_ID}`, which the router only switches |
-| Subnet | `192.168.40.0/24` | outside every range in `.env` and the IoT network's, and outside every route an employer's VPN takes (§7) |
+| Subnet | `192.168.40.0/24` | outside every range in `.env` and the IoT network's. Check that no employer's VPN routes it: a tunnel that claims the device's own network leaves it unable to reach its gateway |
 | The router's address in it | `192.168.40.1` | the segment's gateway and DHCP server |
 | DHCP pool | `192.168.40.100` to `192.168.40.199` | room below it for fixed addresses |
 | The access point's address in it | none. The EAP723 is administered on its address in `${LAN_SUBNET}`, reserved on the router | an access point holds no address in a client VLAN (06-segments.md §3.7), so the segment reaches its UI only through the router, which rule 2 refuses |
@@ -145,8 +138,7 @@ What the segment can reach, and how many layers stand in the way:
 | the IoT network | denied | not in the path | **one** |
 | the router's own UI | not covered by the rules in standalone mode (09-iot.md §4.1) | not in the path | one where the firmware limits it, otherwise none |
 | the EAP723's UI, on its LAN address | denied, rule 2 | not in the path. Behind the rule, its login is the site's Device Account (§5) | one, and a login |
-| another work device on the work SSID | never sees it: SSID isolation (§5) | not in the path | the access point's |
-| another work device on a dock, or a dock's and the work SSID's | never sees it: port isolation on the switch (§6) | not in the path | the switch's |
+| another work device on the access point | never sees it: client isolation | not in the path | the access point's |
 
 Into the segment, rule 3 denies the LAN and rule 4 the IoT network. The Pi lets
 the DMZ out to the internet alone and forwards wg0's peers to no private address
@@ -182,8 +174,8 @@ unit. §10 proves what they must achieve.
    LAN port in standalone mode (FAQ 4279), so prune it to one member: the Omada
    switch's uplink port (§6), egress **TAG**. That port stays in VLAN 1,
    untagged, with PVID 1. Take VLAN 40 off the Pi's, the Proxmox host's and the
-   main Wi-Fi router's ports. No router port but the uplink ever carries it:
-   the EAP723 takes a port on the switch (§5).
+   main Wi-Fi router's ports. The last takes it back when the EAP723 takes that
+   port (§5).
 3. **Preferences > IP Group**: entries and groups for `WORK`
    (`192.168.40.0/24`), `LAN` (`${LAN_SUBNET}`), `IOT` (the IoT network,
    once it exists), `RESOLVERS` (`${DNS_VIP}` and `${PI_LAN_IP}`) and
@@ -248,25 +240,6 @@ router (05-router.md §4, step 1).
    Leave *Bi-Directional* unticked on each: every rule here is one-way on
    purpose, and States Type *Auto* already admits the replies.
 
-### 4.3 Several devices at once
-
-Every port out is open to the segment, so each employer's client reaches its
-service as it was built to. Citrix Secure Access uses TLS on TCP 443, with DTLS
-or EDT on UDP 443 for its data. Netskope's client uses TLS or DTLS on 443, and
-ICMP and UDP traceroute for its network path mapping. Neither needs a port
-forward, an ALG or the IPsec passthrough the router leaves off (05-router.md
-§11). Each falls back to TCP when UDP fails, so a fault in UDP shows as a slow
-tunnel, not a dead one.
-
-Several devices at once add volume of one kind. A tunnel on DTLS or EDT
-carries a laptop's whole traffic as UDP from one address, its gateway's, and
-three laptops in calls while a fourth downloads put more UDP through the router
-than anything else in the house. The router's flood defences count those
-packets, and a threshold below them drops every tunnel's at once: 05-router.md
-§6 sets the thresholds above the line's own rate. The path's MTU is the
-router's PPPoE 1492, which each client finds from the ICMP errors the router
-lets through (05-router.md §11).
-
 ## 5. Wi-Fi: the EAP723
 
 The household's TP-Link Omada EAP723 is adopted by the Omada controller on the
@@ -276,12 +249,10 @@ It carries two SSIDs: the household's untagged on VLAN 1 and the work network's
 on VLAN 40 (§11, decision 3). The household's SSID moves here from the main
 Wi-Fi router, which retires once the EAP723 is shown to cover the house. The IoT
 network keeps a radio of its own, an old TP-Link router (09-iot.md), so no IoT
-SSID goes on the EAP723. It takes a port on §6's switch, a trunk with VLAN 1
-untagged and VLAN 40 tagged, isolated as the docks' ports are (§6). Not the
-router's own port, the main Wi-Fi router's: the router switches a VLAN's frames
-between its LAN ports, which §4.1's rules never see, so a docked laptop would
-reach a wireless one. A mis-set SSID puts its devices on the wrong network
-silently, so §10 is run once per SSID.
+SSID goes on the EAP723. It takes either the main Wi-Fi router's port on the
+router (05-router.md §4) or a port on §6's switch. Either port is a trunk, VLAN
+1 untagged and VLAN 40 tagged. A mis-set SSID puts its devices on the wrong
+network silently, so §10 is run once per SSID.
 
 It runs on 802.3at PoE+ from the switch or an injector. A 12 V 1.5 A adapter
 also powers it. Neither the injector nor the adapter comes in the box, and an
@@ -295,7 +266,7 @@ also powers it. Neither the injector nor the adapter comes in the box, and an
 | Work SSID | its own name, such as `home-work`, broadcast, on VLAN 40 | not the household's, and not the IoT network's |
 | Work SSID's bands | 5 GHz, with 2.4 GHz under the same name for range | conferencing wants the 5 GHz band's capacity, and work devices handle band steering |
 | Work SSID's security | WPA3-Personal, or WPA2/WPA3 where a device needs WPA2. A long random passphrase, the work network's alone | a device that learns it gains the internet and nothing else |
-| SSID isolation | on for the work SSID | two work devices, perhaps two employers', have no reason to reach each other. It covers the radio alone: a docked laptop reaches a wireless one unless the switch isolates both ports (§6) |
+| SSID isolation | on for the work SSID | two work devices, perhaps two employers', have no reason to reach each other |
 | Household SSID | VLAN off, so untagged on VLAN 1. A new passphrase | moving the household onto it is the rotation §9 and 09-iot.md §11 ask for |
 | Guest Network | off on every SSID | Omada's guest mode blocks every private address. The boundary here is the router's rules, not a checkbox |
 | Firmware | current, pushed by the controller once checked against TP-Link's advisories | the controller holds both networks' settings, behind the gateway's `chain-admin` |
@@ -309,26 +280,13 @@ with every grant of §1.
 
 **The switch's ports** are set as 09-iot.md §6's table gives them, one switch
 for both networks. The docks' ports are untagged members of VLAN 40 alone, with
-PVID 40. Every other port but the uplink and the EAP723's stays out of VLAN 40.
-
-**Port isolation keeps work devices apart.** The docks' and the EAP723's port
-profiles turn it on (09-iot.md §6). Under the controller, an isolated port
-exchanges frames with every port that is not isolated, the uplink among them,
-and with no port that is (Omada's document 116685, for controller 6.0 and
-later). So two docked laptops never reach each other, and neither reaches one on
-the work SSID, where SSID isolation stops the wireless pair (§5). Without it
-they share VLAN 40 on one switch, nothing of §4.1 sees what passes between
-them, and one employer's compromised or misconfigured laptop can scan another's
-or reach its shares. Never isolate the uplink: every work device would lose its
-gateway. The cost is a call between two work laptops at home, which goes
-through the employer's relays rather than directly, as it would between two
-houses.
+PVID 40. Every other port but the uplink stays out of VLAN 40.
 
 The uplink's router port becomes a trunk to match (§4.1, step 2). It carries
 VLAN 1 untagged with PVID 1, and VLAN 40 and the IoT network's VLAN 30 tagged.
 It never carries VLAN `${DMZ_VLAN_ID}`. The main Wi-Fi router's port stays
-VLAN 1 alone (§5). No work port may reach the switch's own address, which §10
-checks.
+VLAN 1 alone until the EAP723 takes it (§5). No work port may reach the switch's
+own address, which §10 checks.
 
 **Never send VLAN 40 tagged into an unmanaged switch.** It hands the tagged
 frames to every port, so each device behind it can join the work network with
@@ -349,10 +307,10 @@ the passphrase once all have (§9). On the work SSID, both links are VLAN 40.
 
 ## 7. DNS
 
-**AdGuard, as on the LAN, with four differences.** The segment's DHCP hands
+**AdGuard, as on the LAN, with three differences.** The segment's DHCP hands
 out `${DNS_VIP}` alone, as the LAN's does (05-router.md §2), and rule 1 lets the
 segment reach port 53 there and at `${PI_LAN_IP}`, nothing more. `WORK_SUBNET`
-in `.env` names the segment, and `make reload` gives AdGuard four things for
+in `.env` names the segment, and `make reload` gives AdGuard three things for
 it, which `scripts/adguard-filters.sh` writes and `make smoke` checks:
 
 - **No log.** A persistent client named *Work network*, keyed by
@@ -368,19 +326,6 @@ it, which `scripts/adguard-filters.sh` writes and `make smoke` checks:
 - **One refusal.** Each name in `config/static/adguard/work.txt`, and every
   name under it, is refused to the segment by a rule marked `important`, which
   outranks the exception. Everyone else resolves those names as before.
-- **Its own Unbound.** The client's one upstream is `gw-unbound-work` at
-  `172.28.1.54`, the household's `unbound.conf` with two settings taken back
-  off (`config/static/unbound-work/work.conf`). Private answers pass: the
-  household's Unbound strips every answer in `10.0.0.0/8`, `172.16.0.0/12` and
-  `192.168.0.0/16` against rebinding, which empties an employer's
-  split-horizon names, an intranet portal published with its inside address,
-  and the VPN client then has nothing to reach. Each record keeps its own TTL:
-  the household's floor of 300 s would hold a laptop for five minutes on a
-  Citrix Gateway or a Netskope data centre that global load balancing had
-  already moved it off. A work device cannot use a rebound
-  address anyway, since rule 2 and port isolation (§6) refuse it every private
-  one. AdGuard keeps a client's own upstream out of its shared cache, so neither
-  network's answers reach the other.
 
 `make validate` holds the range apart from every other segment in `.env`, and
 the rules to the names in `work.txt`. Emptying `WORK_SUBNET` and reloading
@@ -418,31 +363,13 @@ affair. Serraview's web application and booking sites lie elsewhere under
   refusal costs it no record it would have kept, but a policy may still
   forbid interfering with its agents. Then take the name out of `work.txt`.
 
-**The employer's routes.** A VPN's split tunnel names the networks it carries,
-and employers often claim all of `10.0.0.0/8` or `192.168.0.0/16` for their
-offices. Two ranges must stay out of it. The segment's own `192.168.40.0/24`,
-or the device cannot reach its gateway. And `${LAN_SUBNET}`, where AdGuard
-answers, unless the VPN carries the device's DNS as well: otherwise every query
-to `${DNS_VIP}` goes into the tunnel and is lost. The work laptop shows both
-with the VPN connected, without any scan: `route print -4` and
-`Get-DnsClientServerAddress` on Windows, `netstat -rn -f inet` and
-`scutil --dns` on macOS. A range in the tunnel's routes, with the laptop's DNS
-still `${DNS_VIP}`, is the conflict. The segment's range is the one to move:
-any `/24` in the private ranges outside `.env` and the employer's routes, set on
-the router (§4.1) and in `WORK_SUBNET` on both nodes. AdGuard's range is the
-household's, so a VPN that claims it but not the DNS is a question for the
-employer, whose client can exclude a local range or take over DNS.
-
-**Availability.** Work now waits on AdGuard and on its own Unbound. While the Pi
-is stopped, reinstalled or failing, the standby answers the segment at
-`${DNS_VIP}`, once its own `.env` names the same `WORK_SUBNET`. It runs the same
-`work.conf` at the same address, and adguardhome-sync carries the rules and the
-client, its upstream included, to it, so a takeover changes nothing the devices
-see. keepalived probes both nodes' work Unbound as it probes the household's
-(07-standby.md §3). The Pi's `make validate` checks that the standby's checkout
-can take the range, and the standby's holds its DNS grant to it. With failover
-off there is no fallback: the segment resolves nothing while AdGuard or its
-Unbound is down, as the LAN does while AdGuard or the household's is.
+**Availability.** Work now waits on AdGuard. While the Pi is stopped,
+reinstalled or failing, the standby answers the segment at `${DNS_VIP}`, once
+its own `.env` names the same `WORK_SUBNET`. adguardhome-sync carries the rules
+and the client to it, so a takeover changes nothing the devices see. The Pi's
+`make validate` checks that the standby's checkout can take the range, and the
+standby's holds its DNS grant to it. With failover off there is no fallback: the
+segment resolves nothing while AdGuard is down, as the LAN does.
 
 ## 8. The Pi
 
@@ -540,34 +467,12 @@ probe and prove nothing about the router. Disable rules 2 to 4 for a minute and
 run the failures again. Those that still fail stop at the Pi's own rules (§2's
 table). Then enable the rules and run everything once more.
 
-Then the work devices' separation from one another, with a second personal
-device on the work network and the listener still running on the first. Each
-of these must fail, once with the first on dock 1, once on the work SSID:
-
-```bash
-nc -vz -w3 <the first's 192.168.40.x> 8080    # from the second on dock 2: port isolation
-nc -vz -w3 <the first's 192.168.40.x> 8080    # from the second on the work SSID: both
-```
-
-And both must still reach the internet and AdGuard, which shows the uplink is
-not isolated. On each work laptop, with its VPN connected, read the routes and
-the DNS servers as §7 gives them: reading them is not scanning.
-
-Then the load. With two or more work laptops in calls over
-their VPNs and one downloading for ten minutes, the calls hold, and the router's
-Attack Defense log names no tunnel's gateway (§4.3).
-
 Last, AdGuard's side, on the Pi:
 
 ```bash
 ./scripts/adguard-filters.sh --check          # OK for the work network's rules and client
-make smoke                                    # the same, and the work network's Unbound, among the rest
+make smoke                                    # the same, among the rest
 ```
-
-From the personal laptop, a name whose own TTL is under 300 s, such as many a
-load-balanced gateway's, answers with that TTL on the work network and with
-300 or more on the household's: the work network's Unbound keeps each record's
-TTL, the household's raises it.
 
 AdGuard's query log and statistics hold none of the personal laptop's
 lookups from the work network. Its lookups on the household SSID are there as
@@ -603,18 +508,12 @@ before.
    printer's address on 631 above rule 2.
 9. **The household passphrase**: rotated once the work devices have moved
    (proposed).
-10. **Work devices and one another**: decided, kept apart, by SSID isolation on
-    the radio and port isolation on the switch (§5 and §6). Nothing a work
-    device does needs another at home, and two employers' devices share
-    nothing but the house.
 
 ## 12. Keeping it true
 
 | What must hold | Where | Re-check after |
 |---|---|---|
-| On the router, VLAN 40 tagged on the switch's uplink port, which keeps VLAN 1 untagged with PVID 1, and on no other port. On the switch, the docks' ports untagged with PVID 40 and out of VLAN 1, and the EAP723's VLAN 1 untagged and VLAN 40 tagged | the router's VLAN pages, the switch | a firmware update, an Omada re-adoption, recabling and any new LAN entry |
-| The docks' and the EAP723's ports isolated, and the uplink not | the switch's port profiles | an Omada re-adoption, a restore of the controller or a new profile: §10's separation block |
-| The Work network client forwards to `172.28.1.54`, and `work.conf` is the same on both nodes | `make validate` and `make smoke` on the Pi, `make smoke` on the standby | an edit to either `work.conf`, a restore of AdGuard |
+| On the router, VLAN 40 tagged on the switch's uplink port, which keeps VLAN 1 untagged with PVID 1. The same on the EAP723's port once it takes the main Wi-Fi router's place. On the switch, the docks' ports untagged with PVID 40 and out of VLAN 1 | the router's VLAN pages, the switch | a firmware update, an Omada re-adoption, recabling and any new LAN entry |
 | The four rules enabled and in order, the DNS permit first | the router's access control | a firmware update |
 | The segment's DHCP hands out `${DNS_VIP}` alone | the Work network's DHCP | an adoption: controllers default to the gateway |
 | `WORK_SUBNET` the same in the Pi's and the standby's `.env`, and AdGuard's rules and client as `.env` and `work.txt` give them | `make validate` on both hosts, `make smoke` on the Pi | a change to the segment's range, a name added to `work.txt`, a restore of AdGuard |
@@ -643,8 +542,5 @@ Device Account is in the password manager.
   passphrase, or docked in a household port, is a LAN member again. The
   passphrase rotation and the labels are the controls, and nothing enforces
   either.
-- **Fit the employer's VPN to the house.** A tunnel that claims the segment's
-  range, or AdGuard's without carrying DNS, cuts the device off from its
-  gateway or its resolver, and only the employer can change it (§7).
 - **Protect the employer's data.** The employer's own controls do that. This
   keeps the household out of their way, and them out of the household's.

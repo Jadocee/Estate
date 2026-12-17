@@ -62,9 +62,9 @@ flowchart TB
     TFK["Traefik<br/>CrowdSec plugin in-process: sees HTTP, and only HTTP"]
     WGE["wg-easy in the host netns, so wg0 really terminates here"]
     AG["AdGuard Home<br/>on ${PI_LAN_IP}:53 and ${DNS_VIP}:53"]
-    UB["Unbound, 172.28.1.53,<br/>and the work network's, 172.28.1.54"]
+    UB["Unbound, 172.28.1.53"]
     SQ["Squid"]
-    KA["keepalived on the host<br/>holds ${DNS_VIP} while AdGuard, both Unbounds and the clock pass"]
+    KA["keepalived on the host<br/>holds ${DNS_VIP} while AdGuard, Unbound and the clock pass"]
   end
 
   SBY["standby: Pi Zero 2 W, ${STANDBY_LAN_IP}<br/>standby/: AdGuard and Unbound only"]
@@ -84,7 +84,7 @@ flowchart TB
   GW -->|"input: udp ${WG_PORT}"| WGE
   GW -->|"input: VRRP from ${STANDBY_LAN_IP} only,<br/>TTL 255, ahead of conntrack"| KA
   KA <-->|"VRRP, unicast: whichever outbids the other<br/>holds ${DNS_VIP}"| SBY
-  AG -->|"upstream 172.28.1.53:53, and 172.28.1.54:53<br/>for the Work network client"| UB --> ROOT
+  AG -->|"upstream 172.28.1.53:53"| UB --> ROOT
   AG -.->|"its rewrites, rules and clients, copied every<br/>15 minutes by gateway-standby-sync.timer"| SBY
   TFK --> BACK(["local containers via the docker provider,<br/>Proxmox VMs and DMZ hosts via the file provider"])
 ```
@@ -109,10 +109,10 @@ only on the DMZ, the one segment the Pi actually routes.
 
 The picture shows failover on. What DHCP then advertises is `${DNS_VIP}`, not
 the Pi. keepalived, a host service rather than a container, keeps that address
-on this Pi while AdGuard, both Unbounds and the clock pass their probes. When
-they do not, a Pi Zero 2 W running standby/ takes it over. The standby covers
-DNS and ad-blocking and nothing else. Traefik, WireGuard, the DMZ, Authentik and
-Squid all stop with the Pi. DMZ hosts, VPN peers and Squid keep resolving at
+on this Pi while AdGuard, Unbound and the clock pass their probes. When they do
+not, a Pi Zero 2 W running standby/ takes it over. The standby covers DNS and
+ad-blocking and nothing else. Traefik, WireGuard, the DMZ, Authentik and Squid
+all stop with the Pi. DMZ hosts, VPN peers and Squid keep resolving at
 `${PI_LAN_IP}` by decision (docs/07-standby.md §1).
 
 Failover is optional, and off while `DNS_VIP` and `STANDBY_LAN_IP` are empty,
@@ -128,7 +128,7 @@ rules for one. Nothing covers DNS while the Pi's AdGuard is down.
 | Network | Purpose | Internal |
 |---|---|---|
 | `gw_edge` | Traefik to any routed service | no |
-| `gw_dns` | AdGuard to Unbound (at `172.28.1.53`) and to the work network's (at `172.28.1.54`), and the standby sync's run container | no |
+| `gw_dns` | AdGuard to Unbound (at `172.28.1.53`), and the standby sync's run container | no |
 | `gw_identity` | Authentik to Postgres | yes |
 | `gw_socket` | Traefik and Vector to docker-socket-proxy | yes |
 | `gw_security` | Traefik to CrowdSec's LAPI and AppSec | no |
@@ -196,12 +196,12 @@ matches the resolved address.
    WireGuard, whose peers resolve through AdGuard. The router advertises one
    resolver: `${PI_LAN_IP}`, or with failover on `${DNS_VIP}`, a floating
    address that keepalived moves to a Pi Zero 2 W running [standby/](../standby)
-   whenever this Pi's AdGuard, either Unbound or its clock fails. The standby
-   answers the same rewrite and carries the Pi's rules, allowlists and clients,
-   pushed every 15 minutes and read back. It has lean blocklists of its own,
-   because its 512 MB cannot hold the Pi's. One advertised address rather than
-   two keeps every device on the same filtering, and moves the failover decision
-   onto hardware this repository configures.
+   whenever this Pi's AdGuard, Unbound or clock fail. The standby answers the
+   same rewrite and carries the Pi's rules, allowlists and clients, pushed every
+   15 minutes and read back. It has lean blocklists of its own, because its
+   512 MB cannot hold the Pi's. One advertised address rather than two keeps
+   every device on the same filtering, and moves the failover decision onto
+   hardware this repository configures.
 
 4. **Fourteen middleware chains, one per router, none open to the internet.**
    - `chain-internal`: the LAN and VPN.
@@ -315,7 +315,6 @@ matches the resolved address.
 │   │   └── bouncer/          host firewall bouncer configuration
 │   ├── static/               bind-mounted or installed verbatim, no substitution
 │   │   ├── unbound/          byte-identical on the standby, as its gateway.conf
-│   │   ├── unbound-work/     work.conf, the work network's Unbound, byte-identical on the standby
 │   │   ├── adguard/          the default DNS blocklists, one per line, the topics ADGUARD_BLOCK may name, the appliances' and work network's names, and theme/, AdGuard's liquid glass
 │   │   ├── keepalived/       dns-health.sh, the probes, byte-identical on the standby
 │   │   ├── authentik/        blueprints for every route's access, the OpenID clients, invitations, the second factor and sign-in by Apple, Google and GitHub, with PurpleCoral's look in look.yaml, look.css and brand/, which Authentik serves itself
@@ -428,9 +427,9 @@ while a VM's address is empty in `.env`, as `.env.example` ships it, nothing
 here routes to it, watches it or compares its directory. Setting it, then
 `make reload`, brings all of that in.
 
-The fifth neighbour is the standby, [standby/](../standby), deployed to the Pi
-Zero 2 W. Its AdGuard and Unbound pins and its VRRP parameters must match these,
-as must its copies of `unbound.conf`, `work.conf`, `dns-health.sh`, `lib.sh` and
+The fifth neighbour is the standby, [standby/](../standby), deployed to the
+Pi Zero 2 W. Its AdGuard and Unbound pins and its VRRP parameters must match
+these, as must its copies of `unbound.conf`, `dns-health.sh`, `lib.sh` and
 `render.sh`. `make validate` compares them against `standby/` beside this
 directory, or `STANDBY_REPO`. Each comparison says "not checked" when its
 directory is absent, and a VM's names what it could not compare when that

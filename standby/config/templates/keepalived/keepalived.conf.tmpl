@@ -19,8 +19,8 @@ global_defs {
 # Weights, never FAULT: a lone node always keeps DNS_VIP, so a probe that
 # misfires cannot take the LAN's DNS away when there is nowhere to move it.
 # With both nodes up, a healthy Pi (150) beats any standby (at most 100). A Pi
-# whose clock or either Unbound is failing (90) loses to a healthy standby. A
-# shared clock or Unbound fault keeps the Pi ahead (90 against 40).
+# whose Unbound or clock is failing (90) loses to a healthy standby. A shared
+# clock or Unbound fault keeps the Pi ahead (90 against 40).
 #
 # AdGuard costs 90 here where it costs the Pi 120: 100 less 120 is below
 # keepalived's floor of 1 and would only be clamped there. At 10, a standby
@@ -38,19 +38,6 @@ vrrp_script adguard {
 
 vrrp_script unbound {
     script "/etc/keepalived/dns-health.sh unbound 172.28.1.53"
-    interval 5
-    timeout 3
-    fall 3
-    rise 3
-    weight -60
-    init_fail
-}
-
-# The work network's Unbound, which AdGuard's Work network client alone
-# forwards to. It costs what the household's costs: a node that cannot answer
-# every network it serves gives way to one that can.
-vrrp_script unbound_work {
-    script "/etc/keepalived/dns-health.sh unbound 172.28.1.54"
     interval 5
     timeout 3
     fall 3
@@ -101,7 +88,6 @@ vrrp_instance DNS {
     track_script {
         adguard
         unbound
-        unbound_work
         clock
     }
 }

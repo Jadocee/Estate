@@ -62,7 +62,7 @@ flowchart TB
   subgraph PI["Raspberry Pi 4, ${PI_LAN_IP}: gateway/"]
     direction TB
     KAPI["keepalived<br/>priority 150, preempt_delay 30"]
-    PIDNS["gw-adguardhome, gw-unbound, gw-unbound-work"]
+    PIDNS["gw-adguardhome, gw-unbound"]
     SYNC["gw-adguardhome-sync<br/>gateway-standby-sync.timer, every 15 minutes"]
   end
 
@@ -73,7 +73,6 @@ flowchart TB
     FWD["table inet standby, chain forward<br/>policy drop"]
     AGH["sb-adguardhome<br/>rewrite: every name under ${DOMAIN} answers ${PI_LAN_IP}"]
     UB["sb-unbound<br/>172.28.1.53 on sb_dns"]
-    UW["sb-unbound-work<br/>172.28.1.54 on sb_dns"]
     WATCH["standby-watch.timer<br/>every 5 minutes"]
   end
 
@@ -86,9 +85,7 @@ flowchart TB
   SYNC -->|"HTTPS to port 3443, pinning this host's certificate,<br/>admitted from ${PI_LAN_IP} alone"| FWD
   FWD --> AGH
   AGH -->|"upstream 172.28.1.53:53"| UB
-  AGH -->|"the Work network client's, 172.28.1.54:53"| UW
   UB --> ROOT(["root servers"])
-  UW --> ROOT
   WATCH -->|"fails while ${DNS_VIP} is held here,<br/>reported on the second run in a row"| ALERT(["standby-alert@.service to ${ALERT_URL}"])
 ```
 
@@ -99,9 +96,7 @@ device with a hard-coded resolver is not covered by any of this.
 A query that reaches this node is DNATed by netavark to `sb-adguardhome` and
 admitted in `forward` by `ct status dnat`: a published port never reaches
 `input`. AdGuard answers every name under `${DOMAIN}` with `PI_LAN_IP` itself,
-and sends the rest to `sb-unbound`, which recurses from the root servers, or the
-work network's to `sb-unbound-work`, which does the same with private answers
-and short TTLs left alone (the gateway's docs/10-work-devices.md §7). It
+and sends the rest to `sb-unbound`, which recurses from the root servers. It
 never forwards to the Pi's AdGuard, so each client keeps its own address in the
 query log and its own rate limit.
 
@@ -209,7 +204,7 @@ Leave the advertised DNS server alone until the end.
 | `firewall` | yes | `scripts/firewall-setup.sh`: static `STANDBY_LAN_IP` under systemd-networkd and `table inet standby`. It refuses an address another host answers at, and a login the switch would cut off outside tmux or screen. It asks first, and reverts after 120 seconds unless you type `keep` |
 | `stack` | yes | `../tools/stack.sh . up`: the images pulled, the units rendered and `standby.target` started, once `nft` confirms `table inet standby` is loaded. It refuses otherwise |
 | `adguard` | no | `scripts/adguard-setup.sh`: completes AdGuard's setup wizard from this host and seeds the gateway's values until the first sync. It applies the lean blocklists, query log and statistics, then makes the certificate for AdGuard's HTTPS port, `tls/adguard.crt` |
-| `failover` | yes | `scripts/failover-setup.sh`: keepalived at priority 100 with its four probes. It fails unless the config test and the journal show every probe kept. With nothing changed it reloads keepalived, so the journal shows them afresh |
+| `failover` | yes | `scripts/failover-setup.sh`: keepalived at priority 100 with its three probes. It fails unless the config test and the journal show every probe kept. With nothing changed it reloads keepalived, so the journal shows them afresh |
 | `heartbeat` | no | with `HEALTHCHECKS_API_KEY` set and `HEARTBEAT_URL` empty, `../tools/healthchecks.py` makes this host's check on healthchecks.io, or finds the one already named `standby heartbeat`, stores its ping URL as `HEARTBEAT_URL` and empties the key. A refused key fails the step. healthchecks.io out of reach leaves `.env` as it was, for `./scripts/setup.sh --from heartbeat` |
 | `schedule` | yes | `scripts/schedule.sh`: `standby-watch.timer` every five minutes, `standby-smoke.timer` daily, `standby-health.timer` every five minutes for the disks, memory, temperature and each container's tasks against its PID limit (`../tools/host-health.sh`), `standby-alert@.service` when `ALERT_URL` is set and `standby-heartbeat.timer` every five minutes when `HEARTBEAT_URL` is. Each time is `TZ`'s, named in its timer whatever zone the Zero keeps ([the estate's decisions](../docs/decisions.md), Every timer keeps `TZ`'s time) |
 
@@ -270,10 +265,10 @@ warning.
 ```bash
 make setup      # every step, in order, idempotent (./scripts/setup.sh --list)
 make validate   # variables, addresses, rendering, the stacks, nftables, keepalived
-make up         # validate, check the firewall is loaded, then start the three containers
+make up         # validate, check the firewall is loaded, then start both containers
 make smoke      # could this standby take over right now? (sudo make smoke checks more)
 make status     # keepalived's state, whether DNS_VIP is held here, the containers
-make logs       # follow the three containers
+make logs       # follow both containers
 make ps         # container status and health
 make firewall   # static address and table inet standby, auto-reverting after 120 s
 make failover   # install or update keepalived
@@ -281,7 +276,7 @@ make schedule   # the takeover watch, the daily smoke test, alerts and the heart
 make adguard    # re-run adguard-setup.sh (idempotent)
 make pull       # fetch the pinned images without applying them
 make update     # pull and apply the pinned images, then prune
-make restart    # recreate the three containers
+make restart    # recreate both containers
 make down       # stop them, leaving the volumes
 ```
 
@@ -307,7 +302,7 @@ compares the two with the gateway's test values.
 
 ```
 .
-├── compose.yaml              project "standby": sb-unbound, sb-unbound-work and sb-adguardhome at the gateway's pins
+├── compose.yaml              project "standby": sb-unbound and sb-adguardhome at the gateway's pins
 ├── .env.example              this host's addresses, its own AdGuard account, ALERT_URL and HEARTBEAT_URL
 ├── Makefile                  common operations, of which up, restart and update need the firewall
 │                             loaded, and down, restart and update guard DNS_VIP
@@ -316,8 +311,6 @@ compares the two with the gateway's test values.
 │   │   ├── unbound/
 │   │   │   ├── gateway.conf  the gateway's unbound.conf, byte for byte
 │   │   │   └── unbound.conf  includes gateway.conf, then this host's sizing
-│   │   ├── unbound-work/
-│   │   │   └── work.conf     the gateway's work.conf, byte for byte
 │   │   ├── adguard/
 │   │   │   └── filters.tsv   the lean blocklists this host owns
 │   │   └── keepalived/
@@ -351,10 +344,9 @@ compares the two with the gateway's test values.
 ```
 
 `config/templates/` is rendered and `config/static/` is not, as on the gateway.
-Five files are the gateway's, copied and never edited here. Four are copied
+Four files are the gateway's, copied and never edited here. Three are copied
 whole: `config/static/unbound/gateway.conf`,
-`config/static/unbound-work/work.conf`,
-`config/static/keepalived/dns-health.sh` and `scripts/lib.sh`. The fifth,
+`config/static/keepalived/dns-health.sh` and `scripts/lib.sh`. The fourth,
 `scripts/render.sh`, differs only in its variable list and `is_secret()`. Its
 header still names the gateway's callers, on purpose.
 

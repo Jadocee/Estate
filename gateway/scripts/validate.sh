@@ -2596,11 +2596,8 @@ fi
 # value would widen DNS silently rather than fail. Unbound is AdGuard's
 # upstream by address, the same address on both hosts, because AdGuard
 # resolves an upstream NAME through its public bootstrap servers, never
-# through its container's resolvers. keepalived probes it there too. The work
-# network's Unbound is the Work network client's upstream the same way, over
-# the household's unbound.conf included whole, and adguard-filters.sh must name
-# its address. AdGuard's own address on gw_edge is fixed for Squid, which
-# resolves there.
+# through its container's resolvers. keepalived probes it there too. AdGuard's
+# own address on gw_edge is fixed for Squid, which resolves there.
 # AdGuard's work volume is mounted nocopy, or the 0700 it asks for is lost. And
 # its setup wizard suggests the admin port Traefik routes to, since the wizard's
 # own default, 80, leaves dns.DOMAIN answering 502 and the container unhealthy.
@@ -2609,11 +2606,11 @@ if command -v python3 >/dev/null; then
   dnsnet="$(python3 - "${RENDERED}/.compose.json" 2>&1 <<'DNSNETPY'
 import ipaddress, json, os, re, sys
 
-UNBOUND, WORK = "172.28.1.53", "172.28.1.54"
+UNBOUND = "172.28.1.53"
 ADGUARD_EDGE = "172.28.0.12"
 try:
     services = json.load(open(sys.argv[1]))["services"]
-    agh, unbound, work_unbound = services["adguardhome"], services["unbound"], services["unbound-work"]
+    agh, unbound = services["adguardhome"], services["unbound"]
 except (OSError, ValueError, KeyError):
     print("UNREADABLE")
     sys.exit(0)
@@ -2657,38 +2654,10 @@ try:
     subnet = ipaddress.ip_network(m.group(1)) if m else None
 except ValueError:
     subnet = None
-got = ((work_unbound.get("networks") or {}).get("dns") or {}).get("ipv4_address")
-if got != WORK:
-    problems.append("unbound-work's address on gw_dns is %r, not %s: the Work network client's upstream, "
-                    "the standby's and keepalived's unbound_work probe all name that address" % (got, WORK))
-for name, svc in (("unbound", unbound), ("unbound-work", work_unbound)):
-    if svc.get("ports"):
-        problems.append("%s publishes ports: it answers AdGuard alone, never the LAN" % name)
-mounts = {v.get("target"): v for v in work_unbound.get("volumes") or []}
-for target, source in (("/etc/unbound/unbound.conf", "work.conf"), ("/etc/unbound/gateway.conf", "unbound.conf")):
-    v = mounts.get(target) or {}
-    if os.path.basename(v.get("source") or "") != source or not v.get("read_only"):
-        problems.append("unbound-work does not mount config/static/unbound/%s read-only at %s" % (source, target))
-try:
-    work_conf = open("config/static/unbound-work/work.conf").read()
-except OSError:
-    work_conf = ""
-if re.findall(r'(?m)^\s*include:\s*"?([^"\s]+)"?', work_conf) != ["/etc/unbound/gateway.conf"]:
-    problems.append("config/static/unbound-work/work.conf does not include /etc/unbound/gateway.conf alone, "
-                    "where unbound-work mounts the household's unbound.conf")
-try:
-    clients = open("scripts/adguard-filters.sh").read()
-except OSError:
-    clients = ""
-if not re.search(r'"upstreams":\s*\["%s:53"\]' % re.escape(WORK), clients):
-    problems.append("scripts/adguard-filters.sh does not give the Work network client the upstream "
-                    "%s:53, so work devices get the household's Unbound" % WORK)
 if subnet is None:
     problems.append("could not read gw_dns's subnet from host-prep.sh's NETWORKS")
-else:
-    for addr in (UNBOUND, WORK):
-        if ipaddress.ip_address(addr) not in subnet:
-            problems.append("%s is outside gw_dns (%s in host-prep.sh), so Podman cannot assign it" % (addr, subnet))
+elif ipaddress.ip_address(UNBOUND) not in subnet:
+    problems.append("%s is outside gw_dns (%s in host-prep.sh), so Podman cannot assign it" % (UNBOUND, subnet))
 got = ((agh.get("networks") or {}).get("edge") or {}).get("ipv4_address")
 if got != ADGUARD_EDGE:
     problems.append("adguardhome's address on gw_edge is %r, not %s: Squid's dns_nameservers, Traefik's "
@@ -2705,9 +2674,9 @@ print("\n".join(problems) if problems else "CLEAN")
 DNSNETPY
 )"
   if [[ "${dnsnet}" == CLEAN ]]; then
-    pass "AdGuard publishes 53 on PI_LAN_IP$( ((FAILOVER)) && printf ' and DNS_VIP') alone, its work volume keeps 0700, its wizard suggests the port Traefik routes to, Squid resolves at its 172.28.0.12 on gw_edge, Unbound sits at 172.28.1.53 on gw_dns and the work network's at 172.28.1.54"
+    pass "AdGuard publishes 53 on PI_LAN_IP$( ((FAILOVER)) && printf ' and DNS_VIP') alone, its work volume keeps 0700, its wizard suggests the port Traefik routes to, Squid resolves at its 172.28.0.12 on gw_edge and Unbound sits at 172.28.1.53 on gw_dns"
   elif [[ "${dnsnet}" == UNREADABLE ]]; then
-    bad "could not read adguardhome, unbound and unbound-work from the stacks' model: their addresses are unverified"
+    bad "could not read adguardhome and unbound from the stacks' model: their addresses are unverified"
   else
     bad "AdGuard's, Unbound's or Squid's resolver settings are wrong, or the check failed:"
     printf '%s\n' "${dnsnet}" | sed 's/^/      /'
@@ -9748,9 +9717,6 @@ else:
 same_bytes("config/static/unbound/unbound.conf", "config/static/unbound/gateway.conf",
            "the standby's Unbound includes this unbound.conf byte for byte",
            "copy it across unchanged: the standby's sizing belongs in its own unbound.conf")
-same_bytes("config/static/unbound-work/work.conf", "config/static/unbound-work/work.conf",
-           "the work network's Unbound runs the same work.conf on both nodes",
-           "a work device would get different answers from each node: copy it across unchanged")
 same_bytes("config/static/keepalived/dns-health.sh", "config/static/keepalived/dns-health.sh",
            "dns-health.sh is byte-identical, so a given fault costs both nodes the same weight",
            "a probe that differs breaks the priority order the weights were chosen for")
@@ -9816,7 +9782,7 @@ elif ka_gw is None:
 else:
     diff = []
     for key in ("vrrp_version", "virtual_router_id", "advert_int", "virtual_ipaddress",
-                "script unbound", "script unbound_work", "script clock"):
+                "script unbound", "script clock"):
         if len(ka_gw.get(key) or []) == 0:
             diff.append("%s not found here" % key)
         elif ka_gw.get(key) != ka_sb.get(key):
@@ -9872,9 +9838,9 @@ def order(conf, node, peer, priority, delay, weights, handover):
                                                            delay or "unset"))
     if value("nopreempt"):
         wrong.append("%s sets nopreempt" % node)
-    if sorted(sub.get("track_script") or []) != ["adguard", "clock", "unbound", "unbound_work"]:
-        wrong.append("%s tracks %s, not adguard, unbound, unbound_work and clock"
-                     % (node, ", ".join(sub.get("track_script") or []) or "no script"))
+    if sorted(sub.get("track_script") or []) != ["adguard", "clock", "unbound"]:
+        wrong.append("%s tracks %s, not adguard, unbound and clock" % (node, ", ".join(sub.get("track_script") or [])
+                                                                        or "no script"))
     if sub.get("unicast_peer") != ["<%s> min_ttl 255 max_ttl 255" % peer]:
         wrong.append("%s's unicast_peer is %s, not <%s> min_ttl 255 max_ttl 255"
                      % (node, " / ".join(sub.get("unicast_peer") or []) or "absent", peer))
@@ -9893,15 +9859,15 @@ def order(conf, node, peer, priority, delay, weights, handover):
 
 if ka_gw is not None and ka_sb is not None:
     wrong = (order(ka_gw, "this Pi", "STANDBY_LAN_IP", "150", "30",
-                   (("adguard", "-120"), ("unbound", "-60"), ("unbound_work", "-60"), ("clock", "-60")), "-100")
+                   (("adguard", "-120"), ("unbound", "-60"), ("clock", "-60")), "-100")
              + order(ka_sb, "the standby", "PI_LAN_IP", "100", None,
-                     (("adguard", "-90"), ("unbound", "-60"), ("unbound_work", "-60"), ("clock", "-60")), None))
+                     (("adguard", "-90"), ("unbound", "-60"), ("clock", "-60")), None))
     if wrong:
         print("FAIL the keepalived instances do not keep the priority order docs/07-standby.md §3 sets "
               "out: %s" % "; ".join(wrong))
     else:
         print("OK   the Pi at 150 with preempt_delay 30 and its handover at -100, the standby at 100, "
-              "neither nopreempt, each weighting the same four probes as docs/07-standby.md §3 has "
+              "neither nopreempt, each weighting the same three probes as docs/07-standby.md §3 has "
               "them, and each taking adverts from the other alone at TTL 255")
 
 # Where the sync pushes: REPLICA1_URL here, and on the standby the port it

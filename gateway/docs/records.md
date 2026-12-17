@@ -885,35 +885,6 @@ the first and `IOT_VACUUM_HOST` set beside it.
   after which the run removed the block and the client.
 - Not run: against SVLive on a Windows laptop.
 
-### The work network's Unbound (2026-12-16)
-
-Podman, on an internal bridge at `172.28.1.0/24` standing in for `gw_dns`:
-Unbound 1.26.3 and AdGuard Home v1.0.2 at their pinned digests, with this
-checkout's `unbound.conf` and `work.conf` mounted as the stack mounts them. A
-stub authority answered `test.example` with `10.1.2.3`, `192.168.0.2` and two
-public addresses, one at a TTL of 5 s, reached from each Unbound through a stub
-zone without DNSSEC.
-
-- Asked directly, the household's Unbound at `172.28.1.53` returned nothing for
-  the two private names and raised the 5 s TTL to 300. The work network's at
-  `172.28.1.54` returned both private addresses and the 5 s TTL. Both answered
-  `alive.gw-health` with `127.0.0.53`, and `dns-health.sh unbound` passed for
-  each. `unbound-checkconf` in the work one read `private-domain` `.`,
-  `cache-min-ttl` 0 and one thread, as `make smoke` reads them.
-- The *Work network* client was made from `adguard-filters.sh`'s own payload,
-  keyed by `172.28.1.96/28`, and its held line read OK. Set back to no upstream,
-  as an earlier release made it, it read FAIL, and the plan's update put it
-  right.
-- Through AdGuard, a client at `172.28.1.100` got both private addresses and
-  the 5 s TTL, and one at `172.28.1.120` got neither and 300. A household client
-  asking after the work one still got no private address.
-- With the work network's Unbound stopped, its probe failed and the work client
-  got no answer in 15 s, while the household client's answers went on. Started
-  again, the probe passed.
-- The work one held 12 MiB resident, the household's 17 MiB, at start.
-- Not run: on the Pi or the Zero, against a Citrix Gateway or Netskope, and the
-  takeover drill of docs/07-standby.md §11.
-
 ### The household's blocked topics (2026-12-09)
 
 AdGuard Home v1.0.2 at its pinned digest, with a stand-in serving the topics'

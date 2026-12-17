@@ -42,17 +42,16 @@ DNS_VIP 192.168.0.53 ── on exactly one node, moved by keepalived
    └─ Zero 2 W   192.168.0.3   priority 100                     standby/
         │
         ├── nftables ─ table inet standby    default-drop input and forward
-        ├── keepalived + /etc/keepalived/dns-health.sh (adguard, unbound, unbound_work, clock)
+        ├── keepalived + /etc/keepalived/dns-health.sh (adguard, unbound, clock)
         ├── sb-adguardhome  :53 on STANDBY_LAN_IP and DNS_VIP, :3000 and :3443 on STANDBY_LAN_IP
-        │     ├──► sb-unbound 172.28.1.53 (sb_dns) ──► root servers
-        │     └──► sb-unbound-work 172.28.1.54 (sb_dns), the work network's ──► root servers
+        │     └──► sb-unbound 172.28.1.53 (sb_dns) ──► root servers
         ├── standby-watch.timer, standby-smoke.timer, standby-health.timer ──► standby-alert@.service ──► ALERT_URL
         └── standby-heartbeat.timer ──► HEARTBEAT_URL, a healthchecks check off-site
 ```
 
 | Network | Purpose | Internal |
 |---|---|---|
-| `sb_dns` | AdGuard ↔ both Unbounds. 172.28.1.0/24, bridge `sb-dns`: the gateway's `gw_dns` subnet, so `172.28.1.53` and `172.28.1.54` mean the same Unbound on both hosts | no: Unbound recurses and AdGuard downloads its lists |
+| `sb_dns` | AdGuard ↔ Unbound. 172.28.1.0/24, bridge `sb-dns`: the gateway's `gw_dns` subnet, so `172.28.1.53` means Unbound on both hosts | no: Unbound recurses and AdGuard downloads its lists |
 
 Priorities are weights, never FAULT: a lone node always keeps `DNS_VIP`, so a
 probe that misfires cannot take the LAN's DNS away when there is nowhere to
@@ -63,12 +62,11 @@ move it.
 | Base priority | 150 | 100 |
 | `adguard` probe failing | −120 | −90 |
 | `unbound` probe failing | −60 | −60 |
-| `unbound_work` probe failing | −60 | −60 |
 | `clock` probe failing | −60 | −60 |
 | `make handover` (track file) | −100 | none |
 
-A healthy Pi beats any standby. A Pi whose clock or either Unbound fails (90)
-loses to a healthy standby (100). A Pi whose AdGuard fails (30) loses even to a
+A healthy Pi beats any standby. A Pi whose Unbound or clock fails (90) loses
+to a healthy standby (100). A Pi whose AdGuard fails (30) loses even to a
 standby whose Unbound fails (40). A fault both share, such as the clock, keeps
 the Pi ahead (90 against 40). Every probe answers without the WAN, so a WAN
 outage never moves `DNS_VIP`.
@@ -236,8 +234,8 @@ here unchanged, as do the estate's writing rules (the estate's AGENTS.md
 - **Naming**: containers `sb-*`, networks and volumes `sb_*`, units
   `standby-*`, the table `inet standby`, the project `standby`. The word is
   *standby*, never *backup*, in code and prose.
-- **Five files are the gateway's**, copied from it and never edited here:
-  `config/static/unbound/gateway.conf`, `config/static/unbound-work/work.conf`,
+- **Four files are the gateway's**, copied from it and never edited here:
+  `config/static/unbound/gateway.conf`,
   `config/static/keepalived/dns-health.sh`, `scripts/lib.sh` and
   `scripts/render.sh` outside `VARS` and `is_secret()`. That includes
   `render.sh`'s header, which names the gateway's callers and its default trees

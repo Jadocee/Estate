@@ -34,44 +34,12 @@ services:
     cap_drop:
       - NET_RAW
 
-  # The work network's resolver: this Unbound's configuration with private
-  # answers allowed and no TTL floor (config/static/unbound-work/work.conf),
-  # which AdGuard's "Work network" client alone forwards to. A second
-  # instance, because neither setting can differ by client in one Unbound:
-  # views carry local zones, not private-address or cache-min-ttl.
-  unbound-work:
-    image: docker.io/klutchell/unbound:1.26.3@sha256:708f2bb58bf9e3939f01b2a56007fbf07a306b966188a651b783d9816135d1cc
-    container_name: gw-unbound-work
-    restart: unless-stopped
-    volumes:
-      - ../config/static/unbound-work/work.conf:/etc/unbound/unbound.conf:ro
-      - ../config/static/unbound/unbound.conf:/etc/unbound/gateway.conf:ro
-    networks:
-      # Fixed, for the same reason as Unbound's: the client's upstream is an
-      # address. The standby pins it too, since the sync mirrors the client.
-      dns:
-        ipv4_address: 172.28.1.54
-    healthcheck:
-      test: ["CMD", "drill", "-Q", "cloudflare.com", "@127.0.0.1"]
-      interval: 120s
-      start_interval: 5s
-      timeout: 10s
-      retries: 3
-      start_period: 30s
-    security_opt:
-      - no-new-privileges:true
-    pids_limit: 2048
-    cap_drop:
-      - NET_RAW
-
   adguardhome:
     image: docker.io/adguard/adguardhome:v1.0.2@sha256:bf07bd1fcdc47c4b5878897442d77ff8ed103de9cbe65c6b1d868829bf86d152
     container_name: gw-adguardhome
     restart: unless-stopped
     depends_on:
       unbound:
-        condition: service_started
-      unbound-work:
         condition: service_started
     environment:
       TZ: ${TZ}

@@ -60,7 +60,7 @@ case "${UNIT}" in
     threshold=2
     repeat_secs=3600
     priority=high
-    meaning="this standby holds DNS_VIP (the Pi 4 is down, unhealthy or handed over), holds it while the Pi still answers (a split-brain, one of the Pi's Unbounds or its clock failing, or a handover: the watch's journal says which), or its keepalived is not running cleanly"
+    meaning="this standby holds DNS_VIP (the Pi 4 is down, unhealthy or handed over), holds it while the Pi still answers (a split-brain, the Pi's Unbound or clock failing, or a handover: the watch's journal says which), or its keepalived is not running cleanly"
     ;;
   # The heartbeat fails only when HEARTBEAT_URL could not be told, every five
   # minutes. One miss is a blip on the way out. Two in a row is a ping that is
