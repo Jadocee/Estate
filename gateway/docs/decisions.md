@@ -2119,9 +2119,9 @@ resolve through itself, or through the Pi it exists to outlive.
 **What a naive change would break.** On a VM, Proxmox's downtime breaks sign-in,
 the route used to fix Proxmox included.
 
-### Authentik's pin (2026-12-04)
+### Authentik's pin (2026-12-18)
 
-Authentik runs at 2026.11.0, pinned in `stacks/identity.yaml` for the server and
+Authentik runs at 2026.11.1, pinned in `stacks/identity.yaml` for the server and
 the worker alike.
 
 **Why.** It is the newest release, no advisory names it, and it keeps the fixes
@@ -2133,7 +2133,10 @@ could smuggle a request (GHSA-hp5v-fgcf-jhrh). A SAML message was decompressed
 without a bound (GHSA-pcqx-8jx6-68x4). The proxy outpost refuses a URL with a
 dot segment before its unauthenticated paths are matched (GHSA-j3px-vjgh-6p6f),
 which reaches nothing here, since every provider's `skip_path_regex` is empty,
-as `validate.sh` requires.
+as `validate.sh` requires. 2026.11.1 brings fixes alone and no migration. A
+user's attributes merged from the brand and their groups no longer change the
+brand's or a group's own, and a unique attribute left blank no longer clashes
+with another left blank.
 
 What 2026.11.0 changed beneath the estate is met where the estate meets it, and
 cited there. A password is a device of its own, which no check counts as a
@@ -2170,7 +2173,7 @@ database last migrated by its own minor or the one before it.
 to it, and set empty trusts no proxy (Authentik trusts `X-Forwarded-For` from
 loopback and Traefik alone). Without `AUTHENTIK_WEB__BASE_URL` nothing sets the
 base URL, and Authentik, once set up, does not start without one
-(core/setup/signals.py at 2026.11.0). Putting the tag back in `.env` lets a host
+(core/setup/signals.py at 2026.11.1). Putting the tag back in `.env` lets a host
 run another Authentik than the one pinned, unseen. Without the IPv4 listeners, a
 Pi booted without IPv6 has no Authentik.
 
@@ -2182,7 +2185,7 @@ runs, and `make up`, `make restart` and `make update` before they start
 anything. Every start goes through `config/static/postgres/start.sh`
 (../../docs/decisions.md, Every Postgres starts through one start script).
 
-**Why.** Authentik 2026.11.0 documents PostgreSQL 14 to 18
+**Why.** Authentik 2026.11.1 documents PostgreSQL 14 to 18
 (website/docs/install-config/configuration/configuration.mdx), but nothing in
 its code sets a ceiling: Django 5.2.20 asks for 14 or newer, and Authentik
 checks no version of its own. On 19.0 it applied every migration to an empty
@@ -2341,7 +2344,7 @@ in `.env`, in every copy of `.env` and in the worker's environment, which
 container inspect shows through the socket proxies, the class `PG_PASS` is in.
 Changed in the interface, it left that copy working until someone also edited
 `.env`, which nothing checked. The command does both at once, through
-`ak shell` in the worker. 2026.11.0 keeps each password in a `PasswordDevice`
+`ak shell` in the worker. 2026.11.1 keeps each password in a `PasswordDevice`
 and `User.set_password` raises, so it calls `PasswordDevice.set_password`. The
 password reaches the worker through `podman exec`'s environment, never an
 argument, and is printed only to a terminal, so no redirect or log keeps it.
@@ -2352,7 +2355,7 @@ the worker's environment opens nothing either, until a reload replaces it.
 A lock Authentik put on the password after failed sign-ins is lifted in the
 same transaction, and the same event is recorded as the API's unlock records.
 Setting a password keeps a lock on purpose, but the password the sign-ins were
-guessing is gone, and 2026.11.0's admin interface offers no unlock. A
+guessing is gone, and 2026.11.1's admin interface offers no unlock. A
 deactivated `akadmin` stays deactivated. With no account named `akadmin`, the
 command changes nothing, since a new password would have no account to open.
 
@@ -3696,12 +3699,12 @@ board's fetches into redirects until a reload, both accepted with it.
 **What a naive change would break.** Sending Homarr's sign-out to Authentik's
 own ends the member's every session at every Homarr sign-out.
 
-### Ghostfolio's token sign-in and every route that makes a token are refused (2026-12-04)
+### Ghostfolio's token sign-in and every route that makes a token are refused (2026-12-18)
 
 At `wealth.${DOMAIN}`, `ghostfolio-refused`, on Traefik's `noop@internal` and
 `chain-internal` at priority 500, refuses `/api/v1/auth/anonymous` by any
 method, and `POST` to `/api/v1/user`, `/api/v1/user/access-token` and
-`/api/v1/user/<id>/access-token`, each in any case, with or without a trailing
+`/api/v1/users/<id>/access-token`, each in any case, with or without a trailing
 slash.
 
 **Why.** Ghostfolio signs in whoever posts an account's security token to
@@ -3711,7 +3714,10 @@ partner could sign in as the other, around the account's own sign-in through
 Authentik, wherever a token was made. The other three routes make one. The
 anonymous sign-up, `POST /api/v1/user`, makes an account and hands back its
 token, and the two `access-token` routes issue an account a new one, its own
-and, for an administrator, any account's (`user.controller.ts` at 3.105.0).
+and, for an administrator, any account's (`user.controller.ts` and
+`users.controller.ts` at 3.106.0). The administrator's route has been under
+`/api/v1/users/` since 3.96.0, and 3.106.0 removed the one under
+`/api/v1/user/` that the refusal named until 2026-12-18.
 Sign-up stays on in Ghostfolio, since its OpenID sign-in makes a partner's
 account only while it is (personal/docs/decisions.md), so with the anonymous
 sign-up refused here, a first sign-in through Authentik is the one way an
@@ -3723,12 +3729,14 @@ The rule is `PathRegexp` with `(?i)` because Express, under NestJS, matches a
 route in any case and with a trailing slash, and none of the four has another
 address. The user routes are refused for `POST` alone, so that reading the
 account and changing its settings, `GET /api/v1/user` and
-`PUT /api/v1/user/setting`, still reach Ghostfolio. Through Traefik on the
+`PUT /api/v1/user/setting`, and an administrator's list and removal of
+accounts under `/api/v1/users/`, still reach Ghostfolio. Through Traefik on the
 rendered router, beside a `ghostfolio` router, every refused spelling answered
 418, through `//`, `/./`, `%61` and a query too, which Traefik cleans or decodes
-before it matches. `GET /api/v1/user`, `POST /api/v1/user/<id>`, a path longer
-than a route, the health route and the OpenID callback reached `ghostfolio`
-(docs/records.md, under The routes the apps keep to themselves). The refusal is
+before it matches. `GET /api/v1/user`, `POST /api/v1/user/<id>`, the reads and
+removal under `/api/v1/users/`, a path longer than a route, the health route
+and the OpenID callback reached `ghostfolio` (docs/records.md, under The routes
+the apps keep to themselves). The refusal is
 logged with no token in the line, since a token travels in the body.
 `make smoke` asks for six spellings from the Pi and fails any answer but 418,
 and `make validate` fails a spelling of the four that reaches anything but
@@ -4415,7 +4423,7 @@ route.
 ### The CrowdSec plugin is `maxlerebourg`'s (2026-10-03)
 
 Traefik's CrowdSec plugin is
-`github.com/maxlerebourg/crowdsec-bouncer-traefik-plugin`, pinned at v1.8.4.
+`github.com/maxlerebourg/crowdsec-bouncer-traefik-plugin`, pinned at v1.8.5.
 
 **Why.** It is upstream's own module. A similar path once pinned here,
 `maxlanternier/...`, does not exist: it is 404 on the Go module proxy and absent
@@ -4432,8 +4440,12 @@ client's own
 `allow` decision refused its address. v1.8.4 sends AppSec the request target in
 origin form. v1.8.3 sent an absolute-form request's whole URL, which CrowdSec
 v1.8.3 refuses as `malformed_uri` and files as a WAF alert against the caller.
-v1.8.4 also marks its ban and captcha pages `no-store, private`. The latest run
-is in docs/records.md, under The CrowdSec plugin v1.8.4.
+v1.8.4 also marks its ban and captcha pages `no-store, private`. v1.8.5 hands on
+the whole body AppSec read. Before it, a backend that answered while it read the
+body could be given one cut short, under the 64 KiB AppSec reads or just past it
+(#466). It also matches a decision to an address however the address is
+written, and passes over one for a range of addresses (#454). The latest run is
+in docs/records.md, under The CrowdSec plugin v1.8.5.
 
 **What a naive change would break.** "Correcting" the spelling back fails the
 build of Traefik's image, and in `traefik.yaml` alone stops Traefik at start
@@ -7596,8 +7608,8 @@ Its router is on `chain-admin-sameorigin`, `chain-admin`'s middlewares with
 `chain-household`'s (IT-Tools is framed by its own origin).
 
 **Why.** The controller exports a report by loading its own page at
-`#/reportPdf` in a hidden frame and printing it from there (`index-C2d7CARP.js`
-at 6.3.0.112). It sends `X-Frame-Options: SAMEORIGIN` itself, with a policy of
+`#/reportPdf` in a hidden frame and printing it from there (`report-BGWzuZEh.js`
+at 6.4.0.53). It sends `X-Frame-Options: SAMEORIGIN` itself, with a policy of
 its own whose `frame-src` is `'self'` and which names no `frame-ancestors`
 (apps/docs/records.md). `security-headers` replaces that header with `DENY`,
 under which the browser refuses the frame. `SAMEORIGIN` lets `omada.${DOMAIN}`

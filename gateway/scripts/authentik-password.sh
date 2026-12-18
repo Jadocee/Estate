@@ -42,7 +42,7 @@ fi
 
 # PasswordDevice holds each password from 2026.11.0, and User.set_password
 # raises (authentik/stages/password/models.py and authentik/core/models.py at
-# 2026.11.0). Setting one keeps a lock already on the device, and the admin
+# 2026.11.1). Setting one keeps a lock already on the device, and the admin
 # interface has no unlock, so it is lifted here as the API's unlock lifts it,
 # with the same event (authentik/stages/password/api.py): the password the
 # failed sign-ins were guessing is gone.

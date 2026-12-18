@@ -131,7 +131,7 @@ fi
 
 # rpi-swap's zram is what the rest of the host leans on while AdGuard, held to
 # its limit, rebuilds. The memory budget assumed it.
-if swapon --show=NAME --noheadings 2>/dev/null | grep -qx /dev/zram0; then
+if grep -qx /dev/zram0 < <(swapon --show=NAME --noheadings 2>/dev/null); then
   echo "zram swap: /dev/zram0 active."
 else
   echo "WARNING: /dev/zram0 is not an active swap device. Raspberry Pi OS trixie" >&2

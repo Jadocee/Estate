@@ -2538,7 +2538,7 @@ Jellystat keeps the hash its page sends, CryptoJS's SHA3 of the password,
 which is Keccak-512 and not hashlib's SHA3. So the step has Jellystat's own
 crypto-js make it, inside its container, and the page then takes the password
 as typed. Tdarr's libraries carry every setting its page gives a new library
-at 3.13.00 (`static/js/main.*.js`), which neither scan nor watch the folder,
+at 3.14.00 (`static/js/main.*.js`), which neither scan nor watch the folder,
 so nothing is transcoded until the household chooses each library's plugins or
 flow and scans it. Dispatcharr takes three sign-ins a minute from one address,
 every attempt counted (its `login` rate in `settings.py` at v0.34.1), so a
@@ -2718,7 +2718,7 @@ the key as its password, so the `firstrun` step signs in with it and moves
 it to `TDARR_ADMIN_PASSWORD` through Tdarr's own `auth/reset-password`, and
 leaves one changed in Tdarr as it is. `smoke.sh` fails the key signing in.
 
-At 3.13.00, from empty, anonymous calls to the data API got 401 and the key
+At 3.14.00, from empty, anonymous calls to the data API got 401 and the key
 was accepted. `admin` signed in with `TDARR_ADMIN_PASSWORD` and not with the
 key, and every registration was refused 403. At 3.12.00 a server made without
 the password moved off the key through the same call, which answered 201, and
@@ -2730,36 +2730,35 @@ login" leaves Tdarr open to every WireGuard peer until the gateway's rule is
 loaded, and to anything on the Pi after. Dropping `seededAdminPassword` makes
 every holder of the API key Tdarr's administrator on a new server.
 
-### Tdarr 3.13.00, pinned by tag and digest (2026-12-15)
+### Tdarr 3.14.00, pinned by tag and digest (2026-12-18)
 
 **Why.** Tdarr is closed source. Its server ships compiled, in Rust since
 3.00.00, and no changelog was within reach, so each release is read from its
 image against the one before: its base layers, packages, init scripts,
-services and the server's functions by name. At 3.13.00 the server still
+services and the server's functions by name. At 3.14.00 the server still
 holds `create_seeded_api_key`, which makes the seeded `admin` of Tdarr's
 `auth` section with `seededAdminPassword`, and both pages still ask jsDelivr
 for monaco-editor 0.36.1 alone, which the image built here removes (the next
-section). Its init scripts are 3.12.00's, and it carries jellyfin-ffmpeg8
-8.1.2 and HandBrake 1.10.2 on Ubuntu 24.04.5. It leaves out 284 of 3.12.00's
-715 packages, the compilers, headers, GTK and Ubuntu's own FFmpeg libraries
-among them, none of which the stack or the FFmpeg it uses needs. The build
-installs its packages from an Ubuntu snapshot taken two weeks before the
-build day and upgrades them. Each service applies `UMASK` itself, and the
+section). Its base layers, its 431 packages and its init scripts are
+3.13.00's, with jellyfin-ffmpeg8 8.1.2 and HandBrake 1.10.2 on Ubuntu
+24.04.5, and only Tdarr's own layers are new. The build installs its
+packages from an Ubuntu snapshot taken two weeks before the build day and
+upgrades them. Each service applies `UMASK` itself, and the
 init scripts' branch for a start as a user other than root is not used here.
 
 **What a naive change would break.** Moving the pin unread: no changelog
 says what a release changes, and one can change how Tdarr signs people in,
 as 2.94.03 did.
 
-### Tdarr 3.13.00, rebuilt here without jsDelivr (2026-12-15)
+### Tdarr 3.14.00, rebuilt here without jsDelivr (2026-12-18)
 
-`media-tdarr:3.13.00`, from `images/tdarr` over
-`ghcr.io/haveagitgat/tdarr:3.13.00`, with Monaco served by Tdarr at
+`media-tdarr:3.14.00`, from `images/tdarr` over
+`ghcr.io/haveagitgat/tdarr:3.14.00`, with Monaco served by Tdarr at
 `/monaco/vs`.
 
 **Why.** Tdarr's plugin and flow pages open Monaco, its code editor, through
 `@monaco-editor/loader`, whose default asks `cdn.jsdelivr.net` for
-monaco-editor 0.36.1 (`static/js/main.*.js` at 3.13.00, the server's page
+monaco-editor 0.36.1 (`static/js/main.*.js` at 3.14.00, the server's page
 and the node's copy alike), and the image holds no copy of it. No browser
 here reaches jsDelivr, so the editor would not open. The image is upstream's
 with that one address made `/monaco/vs`, and `min/vs` of monaco-editor
@@ -2781,7 +2780,7 @@ npm registry's monaco-editor with a sha256.
 **Why.** With `6`, the image's init apt-installs a jellyfin-ffmpeg6 package
 downloaded from GitHub at every start, as root
 (`/etc/cont-init.d/03-setup-ffmpeg`). Unset, Tdarr uses the FFmpeg its image
-carries, jellyfin-ffmpeg8 8.1.2 at 3.13.00.
+carries, jellyfin-ffmpeg8 8.1.2 at 3.14.00.
 
 **What a naive change would break.** Setting it adds an unpinned download to
 every start.
@@ -3661,7 +3660,7 @@ replaced, and one made by hand that is replaced is noted, since it still
 works.
 
 **Why.** autobrr's onboarding makes its one account for whoever opens it
-first while it has none (`internal/http/auth.go` at v1.92.0), as Homarr's
+first while it has none (`internal/http/auth.go` at v1.93.0), as Homarr's
 and qui's would, so the account is made before autobrr first serves. autobrr
 holds one account at most (`internal/user/service.go`), so one that exists
 is left alone, its password with it. `create-user` reads the password from
@@ -3715,7 +3714,7 @@ qBittorrent.
 `qbittorrent-seeding.sh` reads them through `AUTOBRR_API_KEY`, the key the
 `stack` step makes (the section on autobrr's account above).
 
-**Why.** autobrr v1.92.0 sends a torrent's ratio and seeding time only when
+**Why.** autobrr v1.93.0 sends a torrent's ratio and seeding time only when
 its action's are above 0, the ratio to two decimal places
 (`internal/action/run_qbittorrent.go`, go-qbittorrent's `domain.go`), and
 never an inactive limit. A limit sent none comes from the torrent's
@@ -3915,7 +3914,7 @@ Standard: every album it fetches is refused at import.
 ### qui (2026-12-01)
 
 qui, autobrr's web interface for qBittorrent, is qBittorrent's frontend at
-`qbit.${DOMAIN}` on `chain-admin`, at v1.38.0, pinned by tag and digest. It
+`qbit.${DOMAIN}` on `chain-admin`, pinned by tag and digest. It
 runs as the stack's account with no capability, a read-only root and `/tmp`
 a `noexec` tmpfs, on `media_ingress` and `media_apps` alone. It sees
 `torrents/` alone of `DATA_ROOT`, at qBittorrent's own path,
@@ -4108,7 +4107,7 @@ pinned to the Pi, and the firewall lets qui's fixed `172.30.2.76` on
 password of its own, as Jellyfin and Homarr do. The client admits
 `gateway-admins` alone, those who pass `qbit.${DOMAIN}`'s forward auth, and
 qui keeps one account, so nothing else decides who signs in. The password
-form only hides (`internal/api/handlers/oidc.go`, `auth.go` at v1.38.0), so
+form only hides (`internal/api/handlers/oidc.go`, `auth.go` at v1.39.0), so
 `make downloads` still signs in with the password, and hiding it costs
 nothing: every way to qui passes forward auth first, which needs Authentik
 anyway.
@@ -4348,7 +4347,7 @@ in each. Removing the folder from the library by hand: the next
 
 ### Ollama on the card through Vulkan (2026-12-15)
 
-Ollama 0.40.22 serves the model Inbox Zero reads mail with on the 1070 Ti
+Ollama serves the model Inbox Zero reads mail with on the 1070 Ti
 through its Vulkan backend, on Debian's 550 driver and that driver's Vulkan
 ICD, `nvidia-vulkan-icd`, which the `gpu` step installs. The model is Qwen3
 4B Instruct 2507 at Q4_K_M, pinned in `scripts/ollama.sh` by its manifest's
@@ -4356,7 +4355,7 @@ digest, with 16384 tokens of context.
 
 **Why.** Ollama's CUDA build for Linux is CUDA 12.8, and it sets aside a
 card below compute capability 7.0 while the driver is older than 570
-(`discover/cuda_compat.go` at v0.40.22), with no setting to keep it. Its own
+(`discover/cuda_compat.go` at v0.40.24), with no setting to keep it. Its own
 docs say cards of compute capability 5.0 to 6.2 need driver 570 or newer.
 The 1070 Ti is 6.1, and trixie, its backports and sid carry 550.163.01
 alone. NVIDIA's own repository for Debian 13 starts at 590, which drives no
@@ -4374,7 +4373,7 @@ with tools, and this build calls them without the thinking the hybrid Qwen3
 builds spend before each answer. Qwen3.5 4B adds vision and thinking Inbox
 Zero does not use, in 3.3 GB, and Gemma 4's small models take 4.6 to 6.6 GB
 before any context. The context is four times Ollama's own on a card under
-23 GiB (`server/routes.go` at v0.40.22), which a long mail with Inbox Zero's
+23 GiB (`server/routes.go` at v0.40.24), which a long mail with Inbox Zero's
 rules and tools outgrows.
 
 **What a naive change would break.** CUDA asked for by a setting or a newer
@@ -4397,7 +4396,7 @@ forward authentication.
 **Why.** Every mail Inbox Zero reads passes through the model. On
 `media_ingress` the server that holds it has no route out of the VM, and
 with `OLLAMA_NO_CLOUD` it sends nothing to ollama.com's hosted models, its
-search or its recommendations (`envconfig/config.go` at v0.40.22). Only a
+search or its recommendations (`envconfig/config.go` at v0.40.24). Only a
 pull needs the internet, and the second server is up for that pull alone.
 Inbox Zero's client sends no session, so forward authentication would refuse
 it, and Ollama has no login of its own: the personal VM's address is the

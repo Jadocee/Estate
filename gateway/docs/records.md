@@ -1224,15 +1224,34 @@ Not run: any of it on a Proxmox host.
 
 ## Authentik
 
-### From empty, and upgraded in place (2026-12-04)
+### From empty, and upgraded in place (2026-12-18)
 
-In a box at Authentik 2026.11.0, from an empty database, the `authentik` step
-converged in 3 minutes 52 seconds, waiting out 622 migrations and the worker's
-own first pass over 37 blueprints. That pass left the brand and nine flows as
-upstream draws them, the five alert rules telling no one and Authentik's
-bootstrap blueprint enabled. The converge named each, applied `look.yaml` and
-`alerts.yaml` again and set the settings. The check then named only
-`akadmin`'s missing second factor, as on any first install, and a second
+On 2026-12-18, under Podman 4.9.3, taken before the three days the estate waits
+for a release. Authentik 2026.11.0's server and worker and Postgres 19 at its
+pin started from empty, as the stack runs them, with the fixture's `.env` and
+the estate's blueprints. Every migration applied and 36 of the 37 blueprints.
+`look.yaml` failed on a deadlock in Postgres against the worker's other
+applies, as the converge expects, and its apply, run again as the converge runs
+it, succeeded.
+
+- Stopped, then started at 2026.11.1 over the same database, the server was
+  ready in 10 seconds and the worker healthy 3 seconds later. Neither applied a
+  migration, and the database's list of applied migrations held the same 809
+  rows. Every blueprint stood successful once the worker's pass ended, with no
+  error logged.
+- At each release, `akadmin` took `AUTHENTIK_BOOTSTRAP_PASSWORD` through the
+  default authentication flow and was asked for a second factor. The brand read
+  PurpleCoral with `look.css` as its styles, and served its icon.
+- Not run: `make authentik`'s converge and check, the outpost, a member's
+  sign-in or the Pi.
+
+On 2026-12-04, in a box at Authentik 2026.11.0, from an empty database, the
+`authentik` step converged in 3 minutes 52 seconds, waiting out 622 migrations
+and the worker's own first pass over 37 blueprints. That pass left the brand and
+nine flows as upstream draws them, the five alert rules telling no one and
+Authentik's bootstrap blueprint enabled. The converge named each, applied
+`look.yaml` and `alerts.yaml` again and set the settings. The check then named
+only `akadmin`'s missing second factor, as on any first install, and a second
 converge found Authentik matching.
 
 - Upgraded in place from 2026.8.7, where `pat` had joined, Authentik migrated
@@ -1517,34 +1536,27 @@ with the fixture's `.env` and Authentik's own blueprints alone:
 
 ## Traefik and the routes
 
-### Traefik v3.8.2 (2026-12-12)
+### Traefik v3.8.3 (2026-12-18)
 
-On 2026-12-12 the tag's rebuild, `sha256:2726607832a1`, taken before the three
-days the estate waits: Go 1.27.5's build of 2026-12-10, the same release.
-`images/traefik/Dockerfile` built on it with the plugin's archive copied in
-and checked against its sum, and the image named v3.8.2 and held the plugin at
-`/plugins-local`. Nothing below was run again on it.
+On 2026-12-18, under Podman 4.9.3, taken before the three days the estate waits
+for a release. `images/traefik/Dockerfile` built on it with the plugin's v1.8.5
+archive copied in, as Podman 4.9.3 refuses `ADD --checksum`, and the archive
+hashed to the sum the `ADD` pins. Its own checks in the build passed.
 
-On 2026-12-11, beside v3.8.1, on the rendered configuration with the test's own
-routes, it built the same 59 routers, 48 services and 27 middlewares, each
-enabled, and the API's raw data matched in full. Under Yaegi v2.0.2 it loaded
-the CrowdSec plugin. Both agreed X25519MLKEM768 over TLS 1.3 with OpenSSL 3.5.10
-and still took a TLS 1.2 client. Its rewritten servers transports and their new
-TLS options touch no setting here. The runs below it were made on v3.8.1.
-
-- Its new warnings named the `default` TLS options and the `default@internal`
-  and `insecure@file` servers transports as able to agree a key exchange that
-  is not post-quantum. They are expected (docs/decisions.md, TLS agrees the
-  post-quantum hybrid with any client that offers it).
-- `images/traefik/Dockerfile` built on it with the archive copied in, as
-  Podman 4.9.3 refuses `ADD --checksum`. Upstream's base moved to Alpine
-  3.25.0, and the plugin's steps ran unchanged under it. Run with no network,
-  the image loaded the plugin, built the same routers and made no
-  `/plugins-storage`.
-- Every file the estate cites at v3.8.1 is unchanged at v3.8.2, and paerser
-  stays at v0.2.2, so each citation moved with its lines as they were.
-- Its tag was taken before the three days the estate waits for a release.
-- Not run: HTTP/3, an arm64 build, or the Pi.
+- Run read-only with every capability dropped, on a test `traefik.yaml` with
+  `localPlugins` and `abortOnPluginFailure`, it logged `Plugins loaded.` and
+  served within 2 seconds, built with Go 1.27.5.
+- The rendered `crowdsec` middleware, pointed at stand-ins for the LAPI,
+  AppSec and a backend, gave the results under The CrowdSec plugin v1.8.5, and
+  the rendered Ghostfolio refusal those under The routes the apps keep to
+  themselves.
+- Every file the estate cites at v3.8.2 is unchanged at v3.8.3, so each
+  citation moved with its lines as they were. Its changes are fixes and
+  dependency bumps, the handshake of a TCP router bounded by its entry point's
+  `readTimeout` among them, and a `TLSCurve` field in each access log line,
+  which the log keeps, as it keeps every field but the headers.
+- Not run: the 59 routers' comparison with the release before, HTTP/3, an arm64
+  build, the sandbox or the Pi.
 
 ### The CrowdSec plugin built into Traefik's image (2026-12-09)
 
@@ -1574,26 +1586,27 @@ rendered `traefik.yaml`. Podman 4.9.3 on the test host refuses
 - Not run: an arm64 build, CI publishing the image, the Pi, or a ban through
   the plugin from an untrusted address.
 
-### The CrowdSec plugin v1.8.4 (2026-12-09)
+### The CrowdSec plugin v1.8.5 (2026-12-18)
 
-Beside v1.8.3, each fetched from Traefik's catalogue by Traefik v3.8.1 with the
-rendered `crowdsec` middleware, against CrowdSec v1.8.3 at its pin with the
-estate's collections, `acquis.yaml` and whitelist. A tap logged what reached
-AppSec, and a stand-in backend what passed.
+On 2026-12-18, taken before the three days the estate waits for a release,
+built into Traefik v3.8.3's image with the rendered `crowdsec` middleware.
+Python stand-ins played the LAPI, AppSec and the backend, each logging what
+reached it, over HTTP/1.1 and h2c from a trusted proxy's address.
 
-- Both refused a ban from the LAPI, and `/.env` through AppSec
-  (`crowdsecurity/vpatch-env-access`), with 403, and let a trusted address
-  through uninspected. A `DELETE` over h2 with no `Content-Length` reached
-  AppSec with its headers alone, and a gRPC `POST` with none was refused.
-- An absolute-form request over HTTP/1.1, `GET https://localhost:18443/ok?x=1`,
-  reached AppSec as that whole URL under v1.8.3. CrowdSec logged
-  `protocol error malformed_uri (unexpected scheme "https")`, answered 403 and
-  filed a WAF alert against the caller for a harmless request. Under v1.8.4
-  AppSec was sent `/ok?x=1`, and the request reached the backend. An
-  absolute-form `/.env` was still refused, by `vpatch-env-access`.
-- Every 403 from v1.8.4 carried `Cache-Control: no-store, private`, and none
-  from v1.8.3 did.
-- Not run: HTTP/3, the captcha page or the Pi.
+- Bodies of 0, 998, 65274, 65280, 65288, 298839 and 1992397 bytes, then of
+  exactly 65535, 65536 and 65537, each reached the backend whole, its sha256 the
+  same as sent, and each answered 200. AppSec was sent the whole body under
+  65536 bytes and the first 65536 at or over it.
+- A body AppSec refused answered 403, as did `/.env`.
+- Once the stream had given its decisions, `X-Forwarded-For: 192.0.2.66`, a
+  banned address, answered 403, and so did `::ffff:192.0.2.66`, the same
+  address written another way. An address inside a banned range answered 200,
+  as did a clean one. The plugin logged that it skipped one decision whose
+  value is not an address, the range's.
+- On 2026-12-09, v1.8.4 beside v1.8.3 against CrowdSec v1.8.3: an
+  absolute-form request reached AppSec in origin form, and every 403 carried
+  `Cache-Control: no-store, private`.
+- Not run: CrowdSec itself, HTTP/3, the captcha page or the Pi.
 
 ### The CrowdSec plugin v1.8.3 (2026-12-07)
 
@@ -1660,13 +1673,17 @@ query:
 
 - Homarr's MCP registration, a discovery document and an `ApiKey` request to
   `mediahub.` answered 418 from the LAN (2026-11-30).
-- `ghostfolio-refused`, as rendered beside a `ghostfolio` router on a dead
-  backend, answered 418 to eleven spellings of its four routes,
-  `GET /api/v1/auth/anonymous`, `POST /api/v1/user?x=1` and
-  `POST /api/v1/user/%61ccess-token` among them. `GET /api/v1/user`,
-  `POST /api/v1/user/c0ffee`, `POST /api/v1/user/a/b/access-token`,
-  `POST /api/v1/auth/anonymous/x`, the health route and the OpenID callback
-  reached `ghostfolio`, as 502. No `PUT` was sent (2026-12-04).
+- `ghostfolio-refused`, as rendered beside a `ghostfolio` router on a stand-in
+  under Traefik v3.8.3, answered 418 to fifteen spellings of its five routes,
+  `GET /api/v1/auth/anonymous`, `POST /api/v1/user?x=1`,
+  `POST /api/v1/user/%61ccess-token` and
+  `POST /API/V1/Users/c0ffee/Access-Token/` among them. Thirteen others reached
+  the stand-in: `GET` and `PUT` on `/api/v1/user` and its setting,
+  `POST /api/v1/user/c0ffee` and `/api/v1/user/c0ffee/access-token`, the
+  administrator's list, read and removal of an account under `/api/v1/users`,
+  `POST /api/v1/users`, `POST /api/v1/users/a/b/access-token`,
+  `GET /api/v1/users/c0ffee/access-token`, `POST /api/v1/auth/anonymous/x`, the
+  health route and the OpenID callback (2026-12-18).
 - Inbox Zero's 28 paths for the features turned off and for its relay answered
   418, and the rest reached the app.
 - Nametag's 21 refused spellings answered 418, and its 16 admitted paths reached
@@ -2177,6 +2194,23 @@ Later that day the tag's index was pushed again with riscv64 added, and both
 pins moved to it. Its amd64 and arm64 images are unchanged.
 
 Not run: on the Pi's arm64.
+
+### ShellCheck 0.12.0 (2026-12-18)
+
+shellcheck-py 0.12.0.1, taken before the three days the estate waits for a
+release, over every script `tests/shellcheck.sh` checks, as CI runs it. Its new
+SC2337 named 64 places in 29 scripts, in five of the six directories, the tests
+and the tools, where `pipefail` met a producer piped into `grep -q`, `-m` or
+`-L`. Such a `grep` ends at its first match, the producer can then die of
+SIGPIPE, and the pipeline fails though the line was found. Each now reads its
+producer through a process substitution, `grep -q PATTERN < <(producer)`, which
+leaves the producer's status out of the test. Every changed script passed
+`bash -n`, and the whole set then passed with no finding. systemd's
+`PrivateDevices` keeps `/dev/fd`, so the substitution works in the sandboxed
+units too.
+
+Not run: the changed scripts on their hosts, or the sandbox's image built
+again with the new pin.
 
 ### The copy off the Pi, against S3 (2026-12-02)
 

@@ -140,7 +140,7 @@ if [[ "${mode}" == check ]]; then
     else
       bad "nvidia-smi cannot reach the card: make gpu says why"
     fi
-    if [[ -s "${CDI_SPEC}" ]] && nvidia-ctk cdi list 2>/dev/null | grep -qx 'nvidia.com/gpu=all'; then
+    if [[ -s "${CDI_SPEC}" ]] && grep -qx 'nvidia.com/gpu=all' < <(nvidia-ctk cdi list 2>/dev/null); then
       ok "${CDI_SPEC} gives Podman the card, nvidia.com/gpu=all"
     else
       bad "${CDI_SPEC} gives Podman no nvidia.com/gpu=all, so Jellyfin's unit cannot start: make gpu"
@@ -291,7 +291,7 @@ else
   if sb_on; then
     install_missing mokutil
     [[ -s "${DKMS_KEY}" ]] || die "Secure Boot is on, and DKMS made no key to sign the module with: ${DKMS_KEY} is missing."
-    if ! mokutil --test-key "${DKMS_KEY}" 2>&1 | grep -q 'is already enrolled'; then
+    if ! grep -q 'is already enrolled' < <(mokutil --test-key "${DKMS_KEY}" 2>&1); then
       mokutil --revoke-import >/dev/null 2>&1 || true
       # Every reader takes all its input, so no pipe is cut short under pipefail.
       pw="$(head -c 512 /dev/urandom | tr -dc 'abcdefghjkmnpqrstuvwxyz23456789' | cut -c1-12)"
@@ -339,7 +339,7 @@ MOK
   systemctl enable --quiet nvidia-cdi-refresh.service nvidia-cdi-refresh.path
   systemctl restart nvidia-cdi-refresh.service ||
     die "nvidia-cdi-refresh could not write the card's spec: journalctl -u nvidia-cdi-refresh says why."
-  nvidia-ctk cdi list 2>/dev/null | grep -qx 'nvidia.com/gpu=all' ||
+  grep -qx 'nvidia.com/gpu=all' < <(nvidia-ctk cdi list 2>/dev/null) ||
     die "${CDI_SPEC} gives Podman no nvidia.com/gpu=all: journalctl -u nvidia-cdi-refresh says why."
   echo "${CDI_SPEC} gives Podman the card, and nvidia-cdi-refresh writes it again at each boot and driver upgrade."
 fi

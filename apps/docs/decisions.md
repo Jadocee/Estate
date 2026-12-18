@@ -1105,7 +1105,7 @@ account's relay, so devices find it by address, which keeps discovery out of
 the firewall. Its interface configures every SSID and VLAN in the house, so
 it is the administrators' alone, like the gateway's other admin tools.
 Rootless, its entrypoint execs Java as the starting account with no `gosu`
-(entrypoint.sh at 6.3.0.112), so no capability is needed. Netty falls back
+(entrypoint.sh at 6.4.0.53), so no capability is needed. Netty falls back
 from its native transport on a `noexec` `/tmp`. With `SHOW_SERVER_LOGS`
 false no `tail` runs beside Java to hold a stop. MongoDB closed within 10
 seconds of every stop in the tests, and the controller's own scheduler then

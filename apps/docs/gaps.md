@@ -75,7 +75,10 @@ It ran alone in a test, from empty to its wizard and through its stops
   pushed to it
 - the Backup Schedule writing `autobackup`, `backup.sh` archiving it and a
   restore from it
-- a firmware fetch from TP-Link and an upgrade pushed to a device
+- a firmware fetch from TP-Link and an upgrade pushed to a device, which
+  from 6.4 fetches it on 8044. The devices are still admitted to 8043,
+  where they fetched it before 6.4, until one has been adopted, managed
+  and upgraded without it
 - the input chain and Proxmox's firewall with a device behind them
 - a stop through its unit, where the kill at the grace period may leave the
   unit failed
@@ -85,10 +88,11 @@ It ran alone in a test, from empty to its wizard and through its stops
 ### 33. The Omada controller's Java libraries are behind
 
 Its pin is the newest build of the newest release, and it carries the
-libraries TP-Link ships with it: Tomcat 10.1.55, Spring 6.2.18, Netty
-4.1.133, Jackson 2.16.1 and Bouncy Castle 1.84, with Thymeleaf and
-FreeMarker. On 2026-12-09 Trivy 0.77.0 found 11 CRITICAL and 50 HIGH flaws
-in them with a fix (docs/records.md). Its interface is reached through the
+libraries TP-Link ships with it: Tomcat 11.0.22, Spring 7.0.8, Netty
+4.1.133, Jackson 2.21.4 and 3.1.4 and Bouncy Castle 1.84, with Thymeleaf
+and FreeMarker. On 2026-12-18 Trivy 0.77.0 found 10 CRITICAL and 42 HIGH
+flaws in them with a fix, where the release before carried 11 and 51 that
+day (docs/records.md). Its interface is reached through the
 gateway's `chain-admin-sameorigin` alone, so by a member of
 `gateway-admins` signed in to Authentik. Its device ports admit the
 addresses in `OMADA_DEVICES` alone (section 3, item 2), so a LAN host would

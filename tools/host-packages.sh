@@ -628,7 +628,7 @@ for src in "${vendors[@]}"; do
       echo "and apt refuses the two together: remove that line, then run this again." >&2
       exit 1
     fi
-    if sed 's/#.*//' "${f}" | grep -oE 'https?://[^][:space:]]+' | grep -qvE "${HOSTRE}"; then
+    if grep -qvE "${HOSTRE}" < <(sed 's/#.*//' "${f}" | grep -oE 'https?://[^][:space:]]+'); then
       echo "${f} names ${LABEL} and other repositories, and apt refuses ${LABEL} there beside" >&2
       echo "${SRCFILE} under another key: take its lines out of ${f}, then run this again." >&2
       exit 1

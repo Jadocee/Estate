@@ -305,7 +305,7 @@ kernel_differs() {
   done < <(kernel_wanted)
 }
 
-pq_host_key() { ssh -Q HostKeyAlgorithms 2>/dev/null | grep -qx "${PQ_ALG}"; }
+pq_host_key() { grep -qx "${PQ_ALG}" < <(ssh -Q HostKeyAlgorithms 2>/dev/null); }
 
 # The host's RSA key's bits, or 0 without one.
 rsa_bits() {
@@ -615,7 +615,7 @@ fw_check() {
     fi
     (( wrong )) || ok "the firewall is on, local_network this host alone and the management set ${set}"
   fi
-  if command -v pve-firewall >/dev/null && ! pve-firewall status 2>/dev/null | grep -q 'enabled/running'; then
+  if command -v pve-firewall >/dev/null && ! grep -q 'enabled/running' < <(pve-firewall status 2>/dev/null); then
     bad "pve-firewall status does not say enabled/running, so ${CLUSTER_FW} is not in force"
   fi
   return 0
@@ -1426,7 +1426,7 @@ if [[ "${mode}" == check ]]; then
   else
     bad "openssh-server ${have:-is not installed}, below ${SSH_FLOOR}: this script without --check installs it from the backports"
   fi
-  if dpkg-query -W -f='${Status}' unattended-upgrades 2>/dev/null | grep -q 'ok installed' && same "${UUCONF}" "$(uu_text)"; then
+  if grep -q 'ok installed' < <(dpkg-query -W -f='${Status}' unattended-upgrades 2>/dev/null) && same "${UUCONF}" "$(uu_text)"; then
     ok "unattended-upgrades installed, with ${UUCONF}"
   else
     bad "unattended-upgrades is not installed, or ${UUCONF} is not as this script writes it"
@@ -1570,7 +1570,7 @@ fi
 
 apt-get update -qq || { echo "apt-get update failed: the sources above are as written, and nothing was installed." >&2; exit 1; }
 have="$(openssh_version)"
-if ! dpkg-query -W -f='${Status}' unattended-upgrades 2>/dev/null | grep -q 'ok installed' ||
+if ! grep -q 'ok installed' < <(dpkg-query -W -f='${Status}' unattended-upgrades 2>/dev/null) ||
    [[ -z "${have}" ]] || ! dpkg --compare-versions "${have}" ge "${SSH_FLOOR}"; then
   apt-get install -y -qq --no-install-recommends -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold \
     unattended-upgrades "${SSH_PACKAGES[@]}" >/dev/null
@@ -1580,7 +1580,7 @@ if ! dpkg-query -W -f='${Status}' unattended-upgrades 2>/dev/null | grep -q 'ok 
   echo "OpenSSH ${have} and unattended-upgrades installed."
 fi
 
-if pq_host_key && ! ssh-keygen -l -f "${PQ_KEY}" 2>/dev/null | grep -q '(MLDSA44-ED25519)$'; then
+if pq_host_key && ! grep -q '(MLDSA44-ED25519)$' < <(ssh-keygen -l -f "${PQ_KEY}" 2>/dev/null); then
   rm -f "${PQ_KEY:?}" "${PQ_KEY:?}.pub"
   ssh-keygen -q -t mldsa44-ed25519 -N '' -C "root@$(hostname)" -f "${PQ_KEY}"
   echo "Made the post-quantum host key, ${PQ_KEY}."

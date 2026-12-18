@@ -6,7 +6,7 @@
 # most once in 10 seconds, so a client retrying a guest that is down starts
 # scripts/wake.sh no more often, and the page's own retries, 20 seconds apart,
 # each still send a packet. Traefik keeps the original status and passes these
-# headers on (customerrors at v3.8.2).
+# headers on (customerrors at v3.8.3).
 now="$(date +%s)"
 was=""
 read -r was 2>/dev/null </run/wake/request

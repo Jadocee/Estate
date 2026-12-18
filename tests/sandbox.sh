@@ -690,7 +690,7 @@ answers() {
 report_fails() {
   local line re="setup's ([a-z_]+) step"
   while IFS= read -r line; do
-    if [[ "${line}" =~ ${re} ]] && ! printf '%s\n' "${steps[@]}" | grep -qx "${BASH_REMATCH[1]}"; then
+    if [[ "${line}" =~ ${re} ]] && ! grep -qx "${BASH_REMATCH[1]}" < <(printf '%s\n' "${steps[@]}"); then
       continue
     fi
     printf '%s\n' "${line}"
@@ -824,10 +824,10 @@ cmd_fresh() {
       fi
       fresh_step "${host}" "${s}" fresh_run "${host}" "${s}" ./scripts/setup.sh --only "${s}"
     done
-    if ((noipv6)) && printf '%s\n' "${steps[@]}" | grep -qx host; then
+    if ((noipv6)) && grep -qx host < <(printf '%s\n' "${steps[@]}"); then
       echo "SKIP  apps: login, baseline, packages-check and the steps again, which judge what the host step makes"
       fresh_step "${host}" purge-again fresh_run "${host}" - make purge YES=1
-    elif printf '%s\n' "${steps[@]}" | grep -qx host; then
+    elif grep -qx host < <(printf '%s\n' "${steps[@]}"); then
       fresh_step "${host}" login fresh_login "${host}"
       fresh_step --report "${host}" baseline fresh_run "${host}" - --root ../tools/host-baseline.sh . --check
       fresh_step --report "${host}" packages-check fresh_run "${host}" - --root ../tools/host-packages.sh . --check

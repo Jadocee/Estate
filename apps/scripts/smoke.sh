@@ -47,7 +47,7 @@ note() { printf 'note  %s\n' "$1"; }
 # probe joins the stack's own bridges, so it holds no more than the stack's
 # containers do: no capability, NET_RAW included. It is pulled into the
 # account's images at its first run.
-PROBE=docker.io/library/alpine:3.25.0@sha256:69447917796609cfd4bc55d0e4989e311549510ca3c5ee4eb768e25dce5f78bc
+PROBE=docker.io/library/alpine:3.25.1@sha256:deacde40308b959536d03736c06b3d40e090189155a25fe244ec5c606cf9dc2e
 # Cloudflare's trace echoes the caller's address as "ip=...". Reached by
 # address, so no resolver is involved in the answer. 1.1.1.1 is also a
 # resolver, answering DNS over UDP and TCP to anyone, which makes it the
@@ -500,7 +500,7 @@ if [[ -n "${published[searxng]:-}" ]]; then
     bad "SearXNG answered a search with ${code}"
   fi
   # /config reports the limiter as installed (limiter.is_installed() in
-  # webapp.py at 2026.12.12-24d2ed53d), whatever settings.yml or
+  # webapp.py at 2026.12.16-8394d4f5b), whatever settings.yml or
   # SEARXNG_LIMITER asked for: without a Valkey it installs nothing. The
   # limiter refuses /config itself to curl, which says the same. /healthz,
   # which the gateway asks, it never refuses. What it does refuse is anything
@@ -520,7 +520,7 @@ if [[ -n "${published[searxng]:-}" ]]; then
   esac
   # The key SearXNG signs its image proxy's links with. It refuses upstream's
   # published default, ultrasecretkey, at start, but only outside debug mode
-  # (init() in webapp.py at 2026.12.12-24d2ed53d), and a container not
+  # (init() in webapp.py at 2026.12.16-8394d4f5b), and a container not
   # recreated since .env changed keeps the key it started with. Its settings
   # loader, run beside granian in the same virtual environment (entrypoint.sh
   # at the same tag), and python here each sign a fresh nonce: equal
@@ -604,7 +604,7 @@ if [[ -n "${published[it-tools]:-}" ]]; then
   if [[ "$(curl -s -m 10 "${it}/tools-settings.json")" != "$(cat config/static/it-tools/tools-settings.json)" ||
         "$(curl -s -m 10 "${it}/tools-filter.json")" != "$(cat config/static/it-tools/tools-filter.json)" ]]; then
     bad "IT-Tools does not serve config/static/it-tools' settings, so its currency rates and OCR languages would send each browser to jsDelivr, and its Short URL expander each URL to a public proxy: make up"
-  elif [[ "${it_data}" != 200 ]] || curl -s -m 10 "${it}/iplookup.js" | grep -q 'cdn\.jsdelivr\.net'; then
+  elif [[ "${it_data}" != 200 ]] || grep -q 'cdn\.jsdelivr\.net' < <(curl -s -m 10 "${it}/iplookup.js"); then
     bad "IT-Tools' My IP asks jsDelivr for its country data (the data here answered ${it_data}): it runs an image not built from images/it-tools: make build, then make up"
   else
     pass "IT-Tools serves config/static/it-tools' settings and My IP's country data, so none of its tools sends a browser to jsDelivr or a URL to a public proxy"
@@ -684,7 +684,7 @@ fi
 
 # changedetection.io's API takes its key while the access-token check in its
 # Settings is ticked, as it is on a new datastore. Unticked, it takes any
-# request at all (api/auth.py at 0.71.3).
+# request at all (api/auth.py at 0.71.4).
 if [[ -n "${published[changedetection]:-}" ]]; then
   code="$(curl -s -o /dev/null -w '%{http_code}' -m 10 "http://${VM_APPS_HOST}:${published[changedetection]}/api/v1/watch")"
   case "${code}" in
@@ -694,7 +694,7 @@ if [[ -n "${published[changedetection]:-}" ]]; then
   esac
   # Its pages send a visitor without a session to /login once it has a
   # password, which SALTED_PASS gives it from the first start
-  # (check_authentication in flask_app.py at 0.71.3). Without one, any
+  # (check_authentication in flask_app.py at 0.71.4). Without one, any
   # household member the gateway lets in could change or delete every watch.
   read -r code where < <(curl -s -o /dev/null -m 10 -w '%{http_code} %{redirect_url}\n' "http://${VM_APPS_HOST}:${published[changedetection]}/")
   case "${code} ${where:-}" in

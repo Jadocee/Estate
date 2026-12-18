@@ -507,7 +507,7 @@ print(" ".join(sorted(seen)))
 
   if ! ip -o link show wlan0 >/dev/null 2>&1; then
     pass "wlan0 is absent (the radio is disabled)"
-  elif ip -o link show wlan0 2>/dev/null | grep -qE '<([^>]*,)?UP(,[^>]*)?>'; then
+  elif grep -qE '<([^>]*,)?UP(,[^>]*)?>' < <(ip -o link show wlan0 2>/dev/null); then
     bad "wlan0 is up: host-prep.sh disables the radio (dtoverlay=disable-wifi). Reboot if it has run"
   else
     pass "wlan0 exists but is down"
@@ -667,7 +667,7 @@ else
     # left, the address says which side of VRRP this host is on.
     ka_state="$(grep -oE 'Entering (MASTER|BACKUP|FAULT) STATE' <<<"${ka_log}" | tail -n1 | awk '{print $2}')"
     if [[ -z "${ka_state}" && ${rotated} -eq 1 ]]; then
-      if ip -4 -o addr show dev "${LAN_IF}" 2>/dev/null | grep -qF " ${DNS_VIP}/"; then
+      if grep -qF " ${DNS_VIP}/" < <(ip -4 -o addr show dev "${LAN_IF}" 2>/dev/null); then
         note "keepalived's state inferred, not read: MASTER, as ${LAN_IF} holds DNS_VIP"
       else
         note "keepalived's state inferred, not read: BACKUP, as ${LAN_IF} does not hold DNS_VIP"
@@ -696,7 +696,7 @@ else
     pass "keepalived's three probes pass on this standby (adguard, unbound, clock)"
   fi
 
-  if ip -4 -o addr show dev "${LAN_IF}" 2>/dev/null | grep -qF " ${DNS_VIP}/"; then
+  if grep -qF " ${DNS_VIP}/" < <(ip -4 -o addr show dev "${LAN_IF}" 2>/dev/null); then
     note "this standby holds DNS_VIP ${DNS_VIP}: the Pi 4 is down, unhealthy or handed over"
     printf '      (standby-watch.timer alerts on this, the gateway'"'"'s make failover-status says why)\n'
   else
