@@ -374,7 +374,7 @@ else
     skip "Wi-Fi: LAN_IF is ${LAN_IF}, so the radio stays on"
   elif ! ip -o link show wlan0 >/dev/null 2>&1; then
     pass "wlan0 is absent (the radio is disabled)"
-  elif ip -o link show wlan0 2>/dev/null | grep -qE '<([^>]*,)?UP(,[^>]*)?>'; then
+  elif grep -qE '<([^>]*,)?UP(,[^>]*)?>' < <(ip -o link show wlan0 2>/dev/null); then
     bad "wlan0 is up: host-prep.sh disables the radio (dtoverlay=disable-wifi). Reboot if it has run"
   else
     pass "wlan0 exists but is down"
@@ -521,7 +521,7 @@ else
     fi
     ka_state="$(grep -oE 'Entering (MASTER|BACKUP|FAULT) STATE' <<<"${ka_log}" | tail -n1 | awk '{print $2}')"
     if [[ -z "${ka_state}" && -z "${covered}" ]] && need ip; then
-      if ip -4 -o addr show dev "${LAN_IF}" 2>/dev/null | awk '{print $4}' | cut -d/ -f1 | grep -Fqx "${DNS_VIP}"; then
+      if grep -Fqx "${DNS_VIP}" < <(ip -4 -o addr show dev "${LAN_IF}" 2>/dev/null | awk '{print $4}' | cut -d/ -f1); then
         note "keepalived's state, inferred from DNS_VIP on ${LAN_IF} since its transition has rotated out of the journal: MASTER"
       else
         note "keepalived's state, inferred from DNS_VIP's absence from ${LAN_IF} since its transition has rotated out of the journal: BACKUP, or a FAULT that looks the same"
@@ -577,7 +577,7 @@ else
     if [[ ${holds} -eq 1 ]]; then
       if ! need arping; then
         skip "a second holder of DNS_VIP: arping is not installed (apt install iputils-arping)"
-      elif ! arping -V 2>&1 | grep -qi iputils; then
+      elif ! grep -qi iputils < <(arping -V 2>&1); then
         skip "a second holder of DNS_VIP: this arping is not iputils', and its -D means something else"
       else
         dad="$(arping -D -c 2 -I "${LAN_IF}" "${DNS_VIP}" 2>&1)"
@@ -830,7 +830,7 @@ if need curl; then
       # The post-quantum key exchange, offered alone, as a client with only
       # it would: agreed, or the handshake fails. OpenSSL has ML-KEM from
       # 3.5, Debian 13's (config/templates/traefik/dynamic/tls.yaml.tmpl).
-      if ! openssl list -kem-algorithms 2>/dev/null | grep -qi 'ML-KEM-768'; then
+      if ! grep -qi 'ML-KEM-768' < <(openssl list -kem-algorithms 2>/dev/null); then
         skip "the post-quantum key exchange: this openssl, $(openssl version 2>/dev/null | cut -d' ' -f2), has no ML-KEM, which 3.5 added"
       elif echo | openssl s_client -connect "${PI_LAN_IP}:443" -servername "traefik.${DOMAIN}" \
                  -tls1_3 -groups X25519MLKEM768 >/dev/null 2>&1; then
@@ -909,10 +909,11 @@ fi
 
 # Ghostfolio's token sign-in, POST /api/v1/auth/anonymous, signs in as any
 # account whose security token is given, around the account's own Authentik
-# sign-in, and the anonymous sign-up and the routes that issue a new token
-# make one. Traefik answers each itself, 418 from ghostfolio-refused on
-# chain-internal, in any case and with or without a trailing slash, as
-# Express matches it (config/templates/traefik/dynamic/personal.yaml.tmpl).
+# sign-in, and the anonymous sign-up and the routes that issue a new token,
+# an account's own and an administrator's for any account, make one.
+# Traefik answers each itself, 418 from ghostfolio-refused on chain-internal,
+# in any case and with or without a trailing slash, as Express matches it
+# (config/templates/traefik/dynamic/personal.yaml.tmpl).
 # The probes carry no session, so were the refusal gone, forward auth would
 # stop them before Ghostfolio.
 if [[ -z "${VM_PERSONAL_HOST:-}" ]]; then
@@ -921,7 +922,7 @@ elif need curl; then
   refused_probes "wealth.${DOMAIN}" ghostfolio-refused Ghostfolio "Ghostfolio's token sign-in and sign-up" \
     "a signed-in household member can make a token, or sign in as any account whose token they hold" \
     "POST /api/v1/auth/anonymous" "POST /API/V1/Auth/Anonymous/" "GET /api/v1/auth/anonymous" \
-    "POST /api/v1/user" "POST /api/v1/user/access-token" "POST /API/V1/User/c0ffee/Access-Token/"
+    "POST /api/v1/user" "POST /api/v1/user/access-token" "POST /API/V1/Users/c0ffee/Access-Token/"
 fi
 
 # Inbox Zero's webhooks and scheduled calls are the personal VM's relay's,
@@ -1003,7 +1004,7 @@ for body in d.values():
     count="$(printf '%s' "${certs}" | grep -c . || true)"
     if [[ "${count}" -eq 0 ]]; then
       note "acme.json holds no certificate yet: ACME has not completed a first issuance"
-    elif ! printf '%s' "${certs}" | grep -q "\*\.${DOMAIN}"; then
+    elif ! grep -q "\*\.${DOMAIN}" < <(printf '%s' "${certs}"); then
       bad "no wildcard in acme.json: every router ordered its own hostname:"
       printf '%s\n' "${certs}" | sed 's/^/        /'
     elif [[ "${count}" -eq 1 ]]; then
@@ -1792,7 +1793,7 @@ print("NOHOST" if not host else "OK " + host if host in got else "BAD %s %s" % (
   esac
 
   # The README switches AppSec off with crowdsecAppsecEnabled "false", the
-  # plugin's default when unset (configuration.go:159 at v1.8.4). The plugin
+  # plugin's default when unset (configuration.go:159 at v1.8.5). The plugin
   # then asks nothing on 7422, and silence there is no fault. Traefik matches
   # the key in any case and reads the value with strconv.ParseBool, so the key
   # spelt any way with a value ParseBool takes for true means it asks.
@@ -1871,7 +1872,7 @@ fi
 # works. The plugin polls every 15 s and the host bouncer every 10 s. The LAPI
 # files pulls from a new address under name@address, so the newest counts.
 # The plugin starts its decision stream once per process, with the key it read
-# then (bouncer.go at v1.8.4). A route rebuild hands AppSec a new key, never the
+# then (bouncer.go at v1.8.5). A route rebuild hands AppSec a new key, never the
 # stream. So when the LAPI accepts the key in .env and Traefik still is not
 # pulling, it is pulling with an older one, and only recreating it helps.
 stale_stream_hint() {
@@ -2336,7 +2337,7 @@ esac
 # Authentik holds. This asks whether it refuses. The authentik middleware sends
 # each request on a forward-auth route to authentik-server:9000 on gw_edge, and
 # the embedded outpost rebuilds it from X-Forwarded-Proto, -Host and -Uri
-# (2026.11.0 src/outpost/proxy/application/handlers/forward.rs L25-30). From the
+# (2026.11.1 src/outpost/proxy/application/handlers/forward.rs L25-30). From the
 # Pi a request through Traefik meets lan-only or admin-only first, as the chain
 # split above does, so the outpost is asked directly, for every forward-auth
 # host the blueprints declare: with no session, then with the session cookie it
@@ -2350,7 +2351,7 @@ esac
 # src/secure/signed.rs L37-45, axum-extra 0.12.6 src/extract/cookie/mod.rs
 # L220-225). Only the HMAC's first character is altered, an escape counting as
 # one, so an outpost that skipped the check would find the same id. A 2xx is the
-# request let through, and Traefik passes it on (v3.8.2
+# request let through, and Traefik passes it on (v3.8.3
 # pkg/middlewares/auth/forward.go L305). A 404 is a host the outpost has no
 # provider for, answered by the core instead (src/server/mod.rs L259-290). The
 # outpost keeps nothing for a session that never signed in, so this writes
@@ -2372,7 +2373,7 @@ except (ValueError, KeyError, TypeError, AttributeError):
 # answer for host $1, sending cookie $2 when given. The host goes in Host too:
 # Authentik takes X-Forwarded-Host only from TRUSTED_PROXY_CIDRS, Traefik's
 # address, and this host's bridge address is not among them, so the outpost
-# reads Host instead (packages/ak-axum/src/extract/host.rs at 2026.11.0).
+# reads Host instead (packages/ak-axum/src/extract/host.rs at 2026.11.1).
 outpost_ask() {
   local cookie=() head signed
   [[ -n "${2:-}" ]] && cookie=(-H "Cookie: $2")

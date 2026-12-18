@@ -69,7 +69,7 @@ if [[ "${BOX_NETWORK}" == isolated ]] && ! ip link show dev "${nic}" >/dev/null 
   ip link set "${nic}" up
   ip route replace default via "${BOX_ROUTER}" dev "${nic}" onlink
   awk '$1 == "nameserver" && $2 !~ /:/ { print $2 }' /etc/resolv.conf | while read -r ns; do
-    ip route get "${ns}" 2>/dev/null | grep -q " via " && ip route replace unreachable "${ns}/32"
+    grep -q " via " < <(ip route get "${ns}" 2>/dev/null) && ip route replace unreachable "${ns}/32"
   done
 fi
 

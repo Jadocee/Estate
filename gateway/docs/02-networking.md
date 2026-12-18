@@ -497,7 +497,7 @@ curl -sI https://pve.${DOMAIN}                                   # 403:        c
 ```
 
 The first is a GET because `api@internal` registers its routes for GET alone
-(Traefik v3.8.2 `pkg/api/dashboard/dashboard.go`), so `-I`'s HEAD is answered
+(Traefik v3.8.3 `pkg/api/dashboard/dashboard.go`), so `-I`'s HEAD is answered
 405 even for an admitted client. The 403 comes from `admin-only`, before any
 service, whatever the method.
 
@@ -670,12 +670,12 @@ refuses a taken `PI_LAN_IP` and a terminal the switch would freeze):
 Another survives it that no check on the Pi can see: a `trusted_admin` that
 shuts out the next login, because the session applying it is established and
 outlives the reload. When the candidate's set differs from the loaded one (a
-first run, or a change to `TRUSTED_ADMIN_NARROW` or a range the set holds),
-the script says so before `Proceed?`. Within the same 120 seconds it prints
-the `ssh` command for a fresh login and asks whether that succeeded: from
-`${LAN_SUBNET}`, or with the switch on from `${ADMIN_SUBNET}`. No WireGuard peer reaches sshd. Anything but
-`y` reverts ([06-segments.md](06-segments.md) §2.1). A set it cannot compare, it
-says so and treats as changed.
+first run, or a change to `TRUSTED_ADMIN_NARROW` or a range the set holds), the
+script says so before `Proceed?`. Within the same 120 seconds it prints the
+`ssh` command for a fresh login and asks whether that succeeded: from
+`${LAN_SUBNET}`, or with the switch on from `${ADMIN_SUBNET}`. No WireGuard peer
+reaches sshd. Anything but `y` reverts ([06-segments.md](06-segments.md) §2.1).
+A set it cannot compare, it says so and treats as changed.
 
 Both `input` and `forward` are default-drop, and in both the first rules drop
 anything from the DMZ or `wg0` sent from outside that segment's own range. The

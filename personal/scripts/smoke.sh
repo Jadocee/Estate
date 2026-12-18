@@ -29,7 +29,7 @@ pass() { printf 'OK    %s\n' "$1"; }
 bad()  { printf 'FAIL  %s\n' "$1"; fail=1; }
 note() { printf 'note  %s\n' "$1"; }
 
-PROBE=docker.io/library/alpine:3.25.0@sha256:69447917796609cfd4bc55d0e4989e311549510ca3c5ee4eb768e25dce5f78bc
+PROBE=docker.io/library/alpine:3.25.1@sha256:deacde40308b959536d03736c06b3d40e090189155a25fe244ec5c606cf9dc2e
 # Cloudflare's trace echoes the caller's address as "ip=...". Reached by
 # address, so no resolver is involved in the answer. Overridable only to test
 # this script against a stand-in internet.
@@ -609,7 +609,7 @@ print("; ".join(wrong) or "ok")' 2>/dev/null)"
   # ENABLE_FEATURE_AUTH_TOKEN hides the security-token sign-in, but POST
   # /api/v1/auth/anonymous still takes one from any account that holds one
   # (validateAnonymousLogin, apps/api/src/app/endpoints/auth/auth.service.ts
-  # at 3.105.0). An account made through Authentik holds none until one is
+  # at 3.106.0). An account made through Authentik holds none until one is
   # made in its settings, which docs/02-install.md says never to do.
   tokens="$(pm exec personal-ghostfolio-db psql -U ghostfolio -d ghostfolio -At -c \
     'SELECT count(*) FILTER (WHERE "accessToken" IS NOT NULL) || $$ of $$ || count(*) FROM "User"' 2>/dev/null)"
@@ -631,7 +631,7 @@ fi
 # no password field and a link to the gateway's authorize endpoint. A
 # password posted without the form proves nothing on its own here, since it
 # is refused for want of an account's password either way. From 5.8.2, and
-# at 6.1.1, the setting that drops the field is the one that refuses a posted
+# at 6.2.0, the setting that drops the field is the one that refuses a posted
 # password (login.php, password_login_disabled), so the field's absence is
 # the proof. From 6.0.0 the API signs in by password too, and answers that
 # setting with a code of its own before it reads a name, so its refusal is
@@ -658,6 +658,16 @@ if url="$(app_url personal-wallos 80)"; then
     *'"password_login_disabled"'*) pass "Wallos's API refuses a password, as its sign-in page does (api/users/login.php)" ;;
     *'"code":'*) bad "Wallos's API sign-in answered '${answer:0:160}' rather than refusing a password: OIDC_DISABLE_PASSWORD_LOGIN did not take" ;;
     *) bad "Wallos has no API sign-in to ask (api/users/login.php answered '${answer:0:80}'): it runs an image older than 6.0.0, not built from tools/wallos: make build, then make up" ;;
+  esac
+  # From 6.2.0 the API registers an account too, with no key, on the same
+  # setting: refused while password sign-in is off, the first account
+  # included (api/users/register.php). Its answer is asked for before any
+  # field is read, so nothing is made.
+  answer="$(curl -s -m 15 -H 'Content-Type: application/json' -d '{}' "${url}/api/users/register.php")"
+  case "${answer}" in
+    *'"password_login_disabled"'*) pass "Wallos's API refuses a registration, as its sign-in page refuses a password (api/users/register.php)" ;;
+    *'"code":'*) bad "Wallos's API registration answered '${answer:0:160}' rather than refusing: OIDC_DISABLE_PASSWORD_LOGIN did not take" ;;
+    *) bad "Wallos has no API registration to ask (api/users/register.php answered '${answer:0:80}'): it runs an image older than 6.2.0, not built from tools/wallos: make build, then make up" ;;
   esac
   # Each partner's sign-in finds the one account by the claim alone
   # (scripts/wallos.sh), so a second account, or none keyed, is a partner

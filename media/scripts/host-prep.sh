@@ -37,7 +37,7 @@ if ! getent passwd "${PUID}" >/dev/null; then
 fi
 account="$(getent passwd "${PUID}" | cut -d: -f1)"
 group="$(getent group "${PGID}" | cut -d: -f1)"
-if [[ -n "${SUDO_USER:-}" ]] && ! id -nG "${SUDO_USER}" | tr ' ' '\n' | grep -qx "${group}"; then
+if [[ -n "${SUDO_USER:-}" ]] && ! grep -qx "${group}" < <(id -nG "${SUDO_USER}" | tr ' ' '\n'); then
   echo "note: ${SUDO_USER} is not in ${group}, so editing the library needs sudo."
   echo "      usermod -aG ${group} ${SUDO_USER} gives it group write, from its next login."
 fi
@@ -141,7 +141,7 @@ systemctl enable --now --quiet podman.socket
 # from the spec the toolkit's nvidia-cdi-refresh writes at each boot and driver
 # upgrade, which compose.gpu-nvidia.yaml's device request names
 # (nvidia.com/gpu=all). The gpu step installs and starts it.
-if [[ "${COMPOSE_FILE:-}" == *gpu-nvidia* ]] && ! nvidia-ctk cdi list 2>/dev/null | grep -qx 'nvidia.com/gpu=all'; then
+if [[ "${COMPOSE_FILE:-}" == *gpu-nvidia* ]] && ! grep -qx 'nvidia.com/gpu=all' < <(nvidia-ctk cdi list 2>/dev/null); then
   echo "COMPOSE_FILE names compose.gpu-nvidia.yaml, and no CDI spec gives Podman nvidia.com/gpu=all: make gpu writes it." >&2
   exit 1
 fi

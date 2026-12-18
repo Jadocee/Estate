@@ -100,7 +100,7 @@ KEY_RE='(ssh-ed25519|ssh-mldsa44-ed25519|ssh-rsa|ecdsa-sha2-nistp(256|384|521)|s
 # from Debian's backports (tools/host-packages.txt). An older one refuses
 # the algorithm's name, so the policy leaves it out until the packages step
 # has run.
-pq_host_key() { ssh -Q HostKeyAlgorithms 2>/dev/null | grep -qx "${SSH_PQ_ALG}"; }
+pq_host_key() { grep -qx "${SSH_PQ_ALG}" < <(ssh -Q HostKeyAlgorithms 2>/dev/null); }
 hostkey_algs() {
   if pq_host_key; then
     echo "${SSH_PQ_ALG},ssh-ed25519,rsa-sha2-512,rsa-sha2-256"
@@ -206,7 +206,7 @@ su_held() {
 }
 
 # Whether the policy's AllowGroups admits an account.
-admitted() { id -nG "$1" 2>/dev/null | tr ' ' '\n' | grep -qxE "sudo|${SSH_GROUP}"; }
+admitted() { grep -qxE "sudo|${SSH_GROUP}" < <(id -nG "$1" 2>/dev/null | tr ' ' '\n'); }
 
 # The RSA host key's size, and whether the policy offers it, from RSA_MIN
 # bits. A smaller one is left on disk and not offered, rather than replaced,
@@ -475,7 +475,7 @@ if [[ "${mode}" == --check ]]; then
     fi
   fi
 
-  if ! dpkg-query -W -f '${Status}' unattended-upgrades 2>/dev/null | grep -q 'ok installed'; then
+  if ! grep -q 'ok installed' < <(dpkg-query -W -f '${Status}' unattended-upgrades 2>/dev/null); then
     bad "unattended-upgrades is not installed: security updates wait for a person. Make setup's host step installs it"
   else
     eval "$(apt-config shell lists APT::Periodic::Update-Package-Lists runs APT::Periodic::Unattended-Upgrade)"
@@ -552,7 +552,7 @@ if [[ "${mode}" == --check ]]; then
 fi
 
 # --- apply ---------------------------------------------------------------------
-if ! dpkg-query -W -f '${Status}' unattended-upgrades 2>/dev/null | grep -q 'ok installed'; then
+if ! grep -q 'ok installed' < <(dpkg-query -W -f '${Status}' unattended-upgrades 2>/dev/null); then
   echo "Installing unattended-upgrades"
   export DEBIAN_FRONTEND=noninteractive
   apt-get install -y -q --no-install-recommends unattended-upgrades >/dev/null 2>&1 ||
@@ -666,7 +666,7 @@ if [[ ! -s "${ED_KEY}" ]]; then
 fi
 # OpenSSH 10.6's package makes the post-quantum one at its upgrade. One that
 # is missing, or that an earlier, experimental build left, is made here.
-if pq_host_key && ! ssh-keygen -l -f "${PQ_KEY}.pub" 2>/dev/null | grep -q '(MLDSA44-ED25519)$'; then
+if pq_host_key && ! grep -q '(MLDSA44-ED25519)$' < <(ssh-keygen -l -f "${PQ_KEY}.pub" 2>/dev/null); then
   rm -f "${PQ_KEY}" "${PQ_KEY}.pub"
   ssh-keygen -q -t mldsa44-ed25519 -N '' -f "${PQ_KEY}" </dev/null
   echo "Made the post-quantum host key, ${PQ_KEY}."

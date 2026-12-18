@@ -36,14 +36,15 @@ is not running answers 502. `DOMAIN` is the gateway's private zone: none of
 these names resolve off the LAN or the tunnel, and none is published. From
 outside the house, connect WireGuard first.
 
-Check that the shared values agree. `VM_MEDIA_HOST`, `PI_LAN_IP`, `ADMIN_SUBNET`
-and `DOMAIN` carry the same names in both directories' `.env` and must hold the
-same values. `COMPOSE_PROFILES` here must equal `MEDIA_PROFILES` there. With
-this directory beside the gateway's, the gateway's `make validate` compares all
-of them and fails on a difference. It also compares the ports and each monitor's
-service, profile and health path. It holds Jellyfin's, Homarr's, qui's and
-Aurral's client IDs and secrets to the ones the gateway declares, and Jellyfin's
-groups to those its application admits.
+Check that the shared values agree. `VM_MEDIA_HOST`, `PI_LAN_IP`,
+`ADMIN_SUBNET` and `DOMAIN` carry the same names in both directories' `.env`
+and must hold the same values. `COMPOSE_PROFILES` here must equal
+`MEDIA_PROFILES` there. With this directory beside the gateway's, the
+gateway's `make validate` compares all of them and fails on a difference. It
+also compares the ports and each monitor's service, profile and health path.
+It holds Jellyfin's, Homarr's, qui's and Aurral's client IDs and secrets to
+the ones the gateway declares, and Jellyfin's groups to those its
+application admits.
 
 Authentik already holds Jellyfin's side. The gateway's blueprints declare its
 OpenID client, `jellyfin`, and the groups `jellyfin-users` and
@@ -74,11 +75,12 @@ qBittorrent's route, `qbit.${DOMAIN}` on `chain-admin`, answers with qui
 while qui answers its health check, and with qBittorrent's own page
 otherwise.
 
-Authentik holds Aurral's side too, for the `aurral` profile. Its OpenID client,
-`aurral`, admits `jellyfin-users`, `jellyfin-admins` and `gateway-admins`, and
-its secret, `AURRAL_OIDC_CLIENT_SECRET`, comes from the same seed. Aurral's
-route, `music.${DOMAIN}` on `chain-internal`, has no forward auth, as Jellyfin's
-has none, and refuses Aurral's onboarding to everyone.
+Authentik holds Aurral's side too, for the `aurral` profile. Its OpenID
+client, `aurral`, admits `jellyfin-users`, `jellyfin-admins` and
+`gateway-admins`, and its secret, `AURRAL_OIDC_CLIENT_SECRET`, comes from
+the same seed. Aurral's route, `music.${DOMAIN}` on `chain-internal`, has no
+forward auth, as Jellyfin's has none, and refuses Aurral's onboarding to
+everyone.
 
 **The seed is the one value the four share.** The gateway's setup made
 `MEDIA_SSO_SEED` and derived each client's secret from it. `make env-import`
@@ -369,17 +371,17 @@ Authentik session first and then for the app's own login.
     `AURRAL_API_KEY`, `AURRAL_ADMIN_PASSWORD` and, for slskd,
     `AURRAL_SLSKD_API_KEY`, with `AURRAL_ADMIN_USER` `admin` and
     `AURRAL_SSO_CLIENT_ID` `aurral` where empty. The `stack` step completes
-    Aurral's onboarding on a one-off that publishes nothing, before Aurral first
-    serves anyone, as `AURRAL_ADMIN_USER`, since it would make an administrator
-    of whoever completed it first. The `jellyfin` step adds Aurral's library,
-    `/data/media/aurral`, to Jellyfin's Music library, and the `aurral` step
-    gives Aurral its sources (docs/03-services.md). With `SSO_SEED` in `.env`,
-    the `env` step derives `AURRAL_SSO_CLIENT_SECRET`, and the household signs
-    in through Authentik: `gateway-admins` as Aurral's administrators, the media
-    groups as listeners. Without it, sign in as `AURRAL_ADMIN_USER` with
-    `AURRAL_ADMIN_PASSWORD`, which also works while Authentik is down. A
-    password changed in Aurral stays. On the Pi, `aurral` in the gateway's
-    `MEDIA_PROFILES` has Uptime Kuma watch it.
+    Aurral's onboarding on a one-off that publishes nothing, before Aurral
+    first serves anyone, as `AURRAL_ADMIN_USER`, since it would make an
+    administrator of whoever completed it first. The `jellyfin` step adds
+    Aurral's library, `/data/media/aurral`, to Jellyfin's Music library, and
+    the `aurral` step gives Aurral its sources (docs/03-services.md). With
+    `SSO_SEED` in `.env`, the `env` step derives `AURRAL_SSO_CLIENT_SECRET`,
+    and the household signs in through Authentik: `gateway-admins` as
+    Aurral's administrators, the media groups as listeners. Without it, sign
+    in as `AURRAL_ADMIN_USER` with `AURRAL_ADMIN_PASSWORD`, which also works
+    while Authentik is down. A password changed in Aurral stays. On the Pi,
+    `aurral` in the gateway's `MEDIA_PROFILES` has Uptime Kuma watch it.
 
 Then run `make smoke`. From a LAN machine that is not the Pi, make the one
 check the VM cannot make of itself (docs/04-security.md):

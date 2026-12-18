@@ -270,7 +270,7 @@ if [[ "${CROWDSEC_FIREWALL_BOUNCER_KEY:-}" == *'$'* ]]; then
   bad "CROWDSEC_FIREWALL_BOUNCER_KEY contains '\$': the stacks interpolate it into the key CrowdSec registers, and the host bouncer expands it from its own environment"
 fi
 # Traefik's plugin checks its key against a header-token pattern when it builds
-# the middleware (validateParamsAPIKey, configuration.go:401-407 at v1.8.4):
+# the middleware (validateParamsAPIKey, configuration.go:401-407 at v1.8.5):
 # letters, digits, space and ! # $ % & ' * + , - . / = ^ _ ` | ~, so ( ) : ; < >
 # ? @ [ \ ] { } and '"' are refused. CrowdSec registers any string, so such a
 # key is accepted by the LAPI while every router on chain-identity and
@@ -403,8 +403,8 @@ elif [[ ${given} -eq 4 ]]; then
     bad "APPLE_PRIVATE_KEY is not the .p8 file's lines between its BEGIN and END lines, joined into one"
     apple_bad=1
   elif command -v openssl >/dev/null &&
-       ! printf -- '-----BEGIN PRIVATE KEY-----\n%s\n-----END PRIVATE KEY-----\n' "${APPLE_PRIVATE_KEY}" |
-         openssl pkey -pubout 2>/dev/null | openssl pkey -pubin -noout -text 2>/dev/null | grep -q prime256v1; then
+       ! grep -q prime256v1 < <(printf -- '-----BEGIN PRIVATE KEY-----\n%s\n-----END PRIVATE KEY-----\n' "${APPLE_PRIVATE_KEY}" |
+         openssl pkey -pubout 2>/dev/null | openssl pkey -pubin -noout -text 2>/dev/null); then
     bad "APPLE_PRIVATE_KEY is not a P-256 private key, as a key for Sign in with Apple is: copy the .p8 file's lines between its BEGIN and END lines again"
     apple_bad=1
   fi
@@ -629,7 +629,7 @@ else
     bad "STANDBY_ADGUARD_CERT holds ${sb_certs} certificates, not one: the sync would trust each of them"
   elif ! openssl x509 -in "${sb_cert}" -noout 2>/dev/null; then
     bad "STANDBY_ADGUARD_CERT ${sb_cert} is not a certificate openssl can read"
-  elif openssl x509 -in "${sb_cert}" -noout -ext basicConstraints 2>/dev/null | grep -q 'CA:TRUE'; then
+  elif grep -q 'CA:TRUE' < <(openssl x509 -in "${sb_cert}" -noout -ext basicConstraints 2>/dev/null); then
     bad "STANDBY_ADGUARD_CERT is a CA certificate: the sync would trust anything it signs for ${STANDBY_LAN_IP}"
   elif [[ "${sb_names}" != "IP Address:${STANDBY_LAN_IP}" ]]; then
     bad "STANDBY_ADGUARD_CERT names ${sb_names:-nothing}, not IP Address:${STANDBY_LAN_IP} alone. It is"
@@ -3115,7 +3115,7 @@ else
 fi
 
 # One dynamic file Traefik cannot decode fails collectFileConfigs for the whole
-# directory (v3.8.2): a running Traefik logs it and keeps its old routes, and
+# directory (v3.8.3): a running Traefik logs it and keeps its old routes, and
 # at its next start (a power cut, an image bump) every file router is gone
 # and every label router on a chain-*@file with it. yaml.v3, which it decodes
 # with, also refuses a key given twice in one mapping, where PyYAML keeps the
@@ -3207,7 +3207,7 @@ fi
 # every caller, so the CrowdSec plugin judges the TCP peer as lan-only does.
 # Trusted, the header reaches the plugin, which takes the client from it
 # whatever the sender, since with forwardedHeadersTrustedIPs unset it trusts
-# every peer's (pkg/ip/ip.go at v1.8.4): a caller naming a WG_SUBNET
+# every peer's (pkg/ip/ip.go at v1.8.5): a caller naming a WG_SUBNET
 # address would skip the bouncer and the WAF, and AppSec would file its alerts,
 # and the bans they raise, against an address of the caller's choosing. The
 # plugin's forwardedHeadersCustomName reaches the same end through a header
@@ -5123,7 +5123,7 @@ fi
 # container with none, and globbing *.yaml at the top of the dynamic directory
 # missed the .yml, .toml and subdirectory files Traefik loads as well. So:
 # labels from the stacks' own merged model, every profile on. Files walked as
-# collectFileConfigs walks them at v3.8.2, the first definition of a name
+# collectFileConfigs walks them at v3.8.3, the first definition of a name
 # winning as ResourceStrategySkipDuplicates has it. Field names folded as
 # paerser folds them. TCP and UDP routers included.
 # ---------------------------------------------------------------------------
@@ -5199,7 +5199,7 @@ def section(doc, *path):
 
 def files(directory):
     # os.ReadDir order, a directory read where it sorts: what
-    # collectFileConfigs walks at v3.8.2. Extensions as isFileSupported.
+    # collectFileConfigs walks at v3.8.3. Extensions as isFileSupported.
     try:
         entries = sorted(os.scandir(directory), key=lambda e: e.name)
     except OSError as exc:
@@ -5474,7 +5474,7 @@ fi
 
 # A failover service that falls back on a response's status holds each
 # request's body in memory to send it again, and by default with no limit
-# (pkg/server/service/loadbalancer/failover/failover.go at v3.8.2, which says
+# (pkg/server/service/loadbalancer/failover/failover.go at v3.8.3, which says
 # so in its log). Each such service names the most it holds.
 if [[ -s "${TRAEFIK_MODEL}" ]]; then
   failover_body="$(python3 - "${TRAEFIK_MODEL}" 2>&1 <<'FAILOVERPY'
@@ -5730,10 +5730,10 @@ fi
 # there must be one look.yaml names, and an SVG of shapes alone, since a script
 # in one opened at its own address would run as Authentik, or a PNG. A flow's
 # page names a reef's light file in its head and its dark one for the dark
-# theme (flows/templates/if/flow.html at 2026.11.0), but the user interface
+# theme (flows/templates/if/flow.html at 2026.11.1), but the user interface
 # applies its settings' addresses as they stand, so each of those is one file
 # for both themes. The icon is the one the status page wears. The settings are
-# those the user interface reads (web/src/common/ui/config.ts at 2026.11.0),
+# those the user interface reads (web/src/common/ui/config.ts at 2026.11.1),
 # where a typo is ignored without a word, and each application access.yaml lets
 # the library show wears a Font Awesome icon in place of its initial.
 # ---------------------------------------------------------------------------
@@ -6025,7 +6025,7 @@ def scoped(sel):
 
 # The second factor's stage draws the form for the device chosen as an
 # element of its own, which does not carry the stage's part
-# (web/src/flow/stages/authenticator_validate at 2026.11.0). Every factor a
+# (web/src/flow/stages/authenticator_validate at 2026.11.1). Every factor a
 # blueprint offers needs its form styled as the stage is, but for what only
 # the stage itself draws.
 CHALLENGE = ':host([part~="challenge"])'
@@ -6267,7 +6267,7 @@ def decided(node, path):
 
 
 # Whether a Host argument names a host, as host() in pkg/muxer/http/matcher.go
-# reads it at v3.8.2: without regard to case, `*` as every host, a leading *
+# reads it at v3.8.3: without regard to case, `*` as every host, a leading *
 # as the first label, empty or not, and a trailing dot on the argument ignored.
 # It refuses any other argument but word characters, dots, hyphens and colons
 # after an optional `*.`, and that router is not built.
@@ -6447,7 +6447,7 @@ for name in sorted(to_personal):
 
 # The outpost signs in an Authorization header, Bearer or Basic with an app
 # password, with no second factor and whatever intercept_header_auth says
-# (2026.11.0: src/outpost/proxy/auth.rs:226-269). Forward auth must send it
+# (2026.11.1: src/outpost/proxy/auth.rs:226-269). Forward auth must send it
 # none, and no router may hand a client the endpoints that read one.
 for name, m in sorted(middlewares.items()):
     fa = m.get("forwardauth")
@@ -6492,7 +6492,7 @@ if outpost.get("authentik_host") != "https://auth.%s" % domain:
                     % (outpost.get("authentik_host"), domain))
 
 # sign_out and the outpost's other paths are served by its own handlers
-# (src/outpost/proxy/application/mod.rs at 2026.11.0), which only router
+# (src/outpost/proxy/application/mod.rs at 2026.11.1), which only router
 # authentik-outpost reaches. Forward auth handles the sign-in callback and a
 # signed logout itself (handlers/forward.rs:98-108) and lets the rest through
 # to the protected route, so that router must answer every path under
@@ -6500,7 +6500,7 @@ if outpost.get("authentik_host") != "https://auth.%s" % domain:
 # endpoints under auth/, which the check above keeps from every router, and,
 # being on chain-identity, nothing else. This reads its rule for "must" where
 # can_match reads for "may": Host and PathPrefix alone, in the four spellings
-# Traefik's parser registers (pkg/rules/parser.go at v3.8.2) and with
+# Traefik's parser registers (pkg/rules/parser.go at v3.8.3) and with
 # arguments it accepts, each leaf True, False or None and combined as Kleene's
 # logic does.
 def spelt(name, matcher):
@@ -6614,7 +6614,7 @@ for b in sorted(b for b in homarr.get("bindings", []) if not b.startswith("group
 # them and consents on Homarr's page (apps/nextjs/src/app/api/mcp/oauth/ at
 # v2.8.2), and a key outlives the session and the groups it was made with. Each
 # request below must be taken on mediahub.${DOMAIN} by a router on
-# noop@internal, and Homarr's own pages by none, as Traefik v3.8.2 chooses:
+# noop@internal, and Homarr's own pages by none, as Traefik v3.8.3 chooses:
 # the highest priority, a rule's length unless set (pkg/server/router/router.go
 # L252-254), and of equals none for certain.
 # Matchers are read as in pkg/muxer/http/matcher.go: a header by any value,
@@ -6726,24 +6726,27 @@ for method, path, header, refused in (
                         % (what, winner[0]))
 
 # Ghostfolio's security-token sign-in, POST /api/v1/auth/anonymous, signs in
-# with any account's token around Authentik (auth.controller.ts at 3.105.0),
+# with any account's token around Authentik (auth.controller.ts at 3.106.0),
 # and the anonymous sign-up and the two routes that issue a new token make
-# one (user.controller.ts at 3.105.0). NestJS on Express takes each route in
-# any case and with a trailing slash. Each request below must be taken on
-# wealth.${DOMAIN} by a router on noop@internal, and Ghostfolio's own pages,
-# API and sign-in by none.
+# one, an account's own and an administrator's for any account
+# (user.controller.ts and users.controller.ts at 3.106.0). NestJS on Express
+# takes each route in any case and with a trailing slash. Each request below
+# must be taken on wealth.${DOMAIN} by a router on noop@internal, and
+# Ghostfolio's own pages, API, sign-in and user administration by none.
 folio_host = "wealth.%s" % domain
 for method, path, refused in (
         ("POST", "/api/v1/auth/anonymous", True), ("POST", "/API/V1/Auth/Anonymous", True),
         ("POST", "/api/v1/auth/anonymous/", True), ("GET", "/api/v1/auth/anonymous", True),
         ("POST", "/api/v1/user", True), ("POST", "/API/V1/User/", True),
-        ("POST", "/api/v1/user/access-token", True), ("POST", "/api/v1/user/c0ffee/Access-Token/", True),
+        ("POST", "/api/v1/user/access-token", True), ("POST", "/API/V1/User/Access-Token/", True),
+        ("POST", "/api/v1/users/c0ffee/access-token", True), ("POST", "/API/V1/Users/c0ffee/Access-Token/", True),
         ("GET", "/", False), ("GET", "/en/home", False), ("GET", "/api/v1/info", False),
         ("GET", "/api/v1/health", False), ("GET", "/api/auth/oidc", False),
         ("GET", "/api/auth/oidc/callback", False), ("POST", "/api/v1/auth/oauth/exchange-code", False),
         ("POST", "/api/v1/auth/anonymous/x", False),
         ("GET", "/api/v1/user", False), ("PUT", "/api/v1/user/setting", False),
-        ("POST", "/api/v1/user/c0ffee", False)):
+        ("POST", "/api/v1/user/c0ffee", False), ("GET", "/api/v1/users", False),
+        ("GET", "/api/v1/users/c0ffee", False), ("DELETE", "/api/v1/users/c0ffee", False)):
     if not os.environ.get("VM_PERSONAL_HOST") or folio_host in waiting:
         break
     what = "%s %s on %s" % (method, path, folio_host)
@@ -6805,7 +6808,7 @@ if os.environ.get("VM_MEDIA_HOST") and aurral_host not in waiting and next(
 # Authentik's API for what runs code inside it, or names a script for its
 # pages, as its security hardening guide lists it: a write to any of it must
 # be taken on auth.${DOMAIN} by a router on noop@internal, in any case and
-# however a slash is written. Traefik v3.8.2 routes a path with every escape
+# however a slash is written. Traefik v3.8.3 routes a path with every escape
 # decoded but a reserved character's written in capitals, %2F among them
 # (pkg/muxer/http/mux.go), and Authentik hands the path on for Django to
 # decode the rest. Reads of the same, the rest of the API, the sign-in and
@@ -7294,7 +7297,7 @@ for name, tile in tiles if admin_addr else []:
                             "to %s" % (name, status or "nothing", winner[0], ", ".join(map(str, urls)) or "nothing"))
 
 # A group binding admits the members of every group below the bound one
-# (User.all_groups at 2026.11.0), so where the household lands must not be
+# (User.all_groups at 2026.11.1), so where the household lands must not be
 # gateway-admins or under it, however the blueprints write the relation.
 def ancestors(group, seen=()):
     found = set()
@@ -7446,7 +7449,7 @@ for key in secrets + providers + ["AUTHENTIK_BOOTSTRAP_PASSWORD"]:
 # blueprints declare it. A device whose sign-ins keep failing is turned away
 # by a stage the reputation policy alone gates, ahead of upstream's
 # identification stage at 10 (flow-default-authentication-flow.yaml at
-# 2026.11.0), and judged as the device reaches it: Authentik keeps one plan
+# 2026.11.1), and judged as the device reaches it: Authentik keeps one plan
 # for every visitor not yet signed in (authentik/flows/planner.py), so a
 # stage judged in the plan would turn away all of them or none.
 rep = declared.get("reputation")
@@ -8803,7 +8806,7 @@ for source in csp.get("img-src", []):
 
 # authentik-csp-admin is the admin interface's page's: authentik-csp's,
 # directive for directive, without Apple's script, which no admin page loads.
-# Its help panels build no script from their text (ak-mdx at 2026.11.0), so
+# Its help panels build no script from their text (ak-mdx at 2026.11.1), so
 # script built from a string stays out here as well.
 # chain-identity-admin is chain-identity's composition with it in
 # authentik-csp's place, so the page answers whom the sign-in answers, and
@@ -9007,7 +9010,7 @@ fi
 # Any other domains do the same: a router naming its own host, or a second
 # wildcard, orders a certificate of its own. So each must ask for exactly the
 # one ${DOMAIN} with *.${DOMAIN}. Option names are matched without regard to
-# case, as paerser v0.2.2, Traefik v3.8.2's decoder, matches them
+# case, as paerser v0.2.2, Traefik v3.8.3's decoder, matches them
 # (parser/nodes_metadata.go:159, parser/labels_decode.go:72): tls.certResolver
 # on a label orders a certificate exactly as tls.certresolver does.
 # ---------------------------------------------------------------------------

@@ -48,7 +48,7 @@ setuid_root() { [[ "$(stat -c '%u %A' "$1" 2>/dev/null)" =~ ^0\ -..s ]]; }
 plain_mode() { [[ -f "$1" && ! -L "$1" && "$(stat -c '%u %a' "$1")" == "0 755" ]]; }
 present() { local p; for p in "$@"; do [[ "$(dpkg-query -W -f '${db:Status-Abbrev}' "${p}" 2>/dev/null)" == ?i* ]] || return 1; done; }
 absent() { ! dpkg-query -W "$1" >/dev/null 2>&1; }
-no_trace() { ! dpkg-divert --list | grep -qF selfhost-sudo-rs && [[ -z "$(dpkg-statoverride --list /usr/bin/sudo)" ]]; }
+no_trace() { ! grep -qF selfhost-sudo-rs < <(dpkg-divert --list) && [[ -z "$(dpkg-statoverride --list /usr/bin/sudo)" ]]; }
 original() { [[ ! -L /usr/bin/sudo ]] && setuid_root /usr/bin/sudo && has "$(sudo --version 2>&1)" "Sudo version 1.9"; }
 switched() { has "$("${S}" --check)" "OK    sudo is sudo-rs"; }
 # A command as the operator, the password in PW for sudo -S. sudo-rs prints

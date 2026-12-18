@@ -441,7 +441,7 @@ refuses it. Its administrator is `admin`, which it makes at its first start
 with `TDARR_ADMIN_PASSWORD` as the password, and it takes no registration.
 The `firstrun` step moves an `admin` made before 3.12.00, whose password was
 the key, onto `TDARR_ADMIN_PASSWORD`, and `make smoke` fails the key signing
-in. It uses the FFmpeg its image carries, jellyfin-ffmpeg8 at 3.13.00: with
+in. It uses the FFmpeg its image carries, jellyfin-ffmpeg8 at 3.14.00: with
 `ffmpegVersion` set, the container would download and install another from
 GitHub at every start, as root. Its code editor, Monaco, which the plugin
 and flow pages open, comes from Tdarr itself: the VM builds its image

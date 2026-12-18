@@ -12,7 +12,7 @@ services:
   # pulls the model .env pins and makes inbox-zero of it (scripts/ollama.sh).
   ollama:
     <<: *hardening
-    image: docker.io/ollama/ollama:0.40.22@sha256:d7edb5650ebf7affccf385e66c64dd65c73bb4d49b8d56f9d1250f5873ffcc06
+    image: docker.io/ollama/ollama:0.40.24@sha256:f9a92abdf334d4b28a0f4549ba42b155382ed8cfb154e9a88411daa61fad8c60
     container_name: media-ollama
     profiles: [ollama]
     user: ${PUID:?PUID must be set in .env}:${PGID:?PGID must be set in .env}
@@ -32,7 +32,7 @@ services:
       OLLAMA_MODELS: /ollama/models
       OLLAMA_HOST: 0.0.0.0:11434
       # No model, search or recommendation from ollama.com: what Inbox Zero
-      # sends stays on this VM (envconfig/config.go at v0.40.22).
+      # sends stays on this VM (envconfig/config.go at v0.40.24).
       OLLAMA_NO_CLOUD: "1"
       # One model and one request at a time: a second of either takes as
       # much of the card again, and Jellyfin transcodes on it too.

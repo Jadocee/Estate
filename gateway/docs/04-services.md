@@ -182,19 +182,19 @@ fails on any rule that admits one.
 
 ### Why the peer drop is here
 
-The firewall masquerades peer traffic out of `${LAN_IF}`, so a peer that connects to
-`${VM_MEDIA_HOST}` directly arrives as `${PI_LAN_IP}`: the one address the VM
-admits, because it is Traefik's. Only this Pi still sees the peer's own address,
-on `wg0`, before the masquerade, so this is the one place a peer can be told
-from a route. Without the drop, every peer would reach every media UI past
-`chain-admin`, and the apps' own logins would be all that stood in the way. SSH
-is dropped as well: the VM admits SSH from `${PI_LAN_IP}`, so a peer masqueraded
-to that address would reach it with a key on a phone and no second factor. A
-shell from away is Proxmox's console, through `chain-admin` on an
-administrator's own peer (docs/02-networking.md, Administering from away). The
-drop is not one rule per VM: `forward` drops `wg0` to every private address, so
-the apps VM at `${VM_APPS_HOST}`, the personal VM at `${VM_PERSONAL_HOST}` and
-any VM added later are held the same way, without a line of their own.
+The firewall masquerades peer traffic out of `${LAN_IF}`, so a peer that
+connects to `${VM_MEDIA_HOST}` directly arrives as `${PI_LAN_IP}`: the one
+address the VM admits, because it is Traefik's. Only this Pi still sees the
+peer's own address, on `wg0`, before the masquerade, so this is the one place a
+peer can be told from a route. Without the drop, every peer would reach every
+media UI past `chain-admin`, and the apps' own logins would be all that stood in
+the way. SSH is dropped as well: the VM admits SSH from `${PI_LAN_IP}`, so a
+peer masqueraded to that address would reach it with a key on a phone and no
+second factor. A shell from away is Proxmox's console, through `chain-admin` on
+an administrator's own peer (docs/02-networking.md, Administering from away).
+The drop is not one rule per VM: `forward` drops `wg0` to every private address,
+so the apps VM at `${VM_APPS_HOST}`, the personal VM at `${VM_PERSONAL_HOST}`
+and any VM added later are held the same way, without a line of their own.
 
 The optional services are profiles of the VM's stacks, which this repository
 cannot see, so every one has its route here. A route whose service is off
@@ -275,13 +275,11 @@ for its report export, and its application is bound to `gateway-admins`
 | The access log | the `searxng` router writes none, since every search is in its URL (docs/decisions.md, SearXNG's router writes no access log) | SearXNG searches by GET and logs no queries itself |
 | Shared values | `DOMAIN`, `VM_APPS_HOST`, `PI_LAN_IP`, `ADMIN_SUBNET` | the same names, holding the same values |
 
-Two of the utilities lose a feature, accepted rather than worked around
-(docs/decisions.md, IT-Tools is framed by its own origin). BentoPDF loses its
-Office conversions in Safari, which does not support the cross-origin isolation
-BentoPDF asks for. SearXNG loses its OpenSearch one-click add and suggestions to
-forward auth, so add the engine by hand as
-`https://search.${DOMAIN}/search?q=%s`. IT-Tools' visual subnet calculator,
-which frames a page of its own, draws, since its route is on
+One of the utilities loses a feature, accepted rather than worked around
+(docs/decisions.md, IT-Tools is framed by its own origin). SearXNG loses its
+OpenSearch one-click add and suggestions to forward auth, so add the engine by
+hand as `https://search.${DOMAIN}/search?q=%s`. IT-Tools' visual subnet
+calculator, which frames a page of its own, draws, since its route is on
 `chain-household-sameorigin`. That chain sends `X-Frame-Options: SAMEORIGIN`, as
 Jellyfin's does, where every other route sends `DENY`.
 

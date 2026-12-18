@@ -425,12 +425,12 @@ bound to them:
   sees it.
 
 **`PI_LAN_IP`** is the address your SSH session is most likely using. The switch
-removes the old one, so `dmz-setup.sh` refuses the reload outside tmux or screen.
-Run it inside `tmux` or from a console, then connect to the new address, run
-`tmux attach` and type `keep` there. The router needs
-the same change before anything else works, in the WireGuard forward, the static
-route to the DMZ and the advertised DNS. Each device picks up the advertised DNS
-only when its lease renews, so lower the lease time a lease period beforehand
+removes the old one, so `dmz-setup.sh` refuses the reload outside tmux or
+screen. Run it inside `tmux` or from a console, then connect to the new address,
+run `tmux attach` and type `keep` there. The router needs the same change before
+anything else works, in the WireGuard forward, the static route to the DMZ and
+the advertised DNS. Each device picks up the advertised DNS only when its lease
+renews, so lower the lease time a lease period beforehand
 ([05-router.md](05-router.md) §2). With failover on, DHCP advertises
 `${DNS_VIP}`, which does not move.
 
@@ -1113,7 +1113,7 @@ the pinned one by the `make up` below, as any older cluster is.
 
 ```bash
 make down
-sudo podman run --rm -v gw_authentik_db_prerestore:/from:ro -v gw_authentik_db:/to docker.io/library/alpine:3.25.0 \
+sudo podman run --rm -v gw_authentik_db_prerestore:/from:ro -v gw_authentik_db:/to docker.io/library/alpine:3.25.1 \
   sh -c 'rm -rf /to/..?* /to/.[!.]* /to/* && cp -a /from/. /to/'
 sudo rm -f /var/lib/gateway-restore/unfinished
 make up

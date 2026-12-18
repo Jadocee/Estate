@@ -66,7 +66,7 @@ that marks a lease.
 The kernel may keep IPv6 or be booted without it: no network here carries
 IPv6, and Proxmox's firewall passes none. Wallos's nginx listens on `[::]:80`
 for both families where the kernel has IPv6, and from 5.10.2 its start
-script moves it to IPv4 alone where it has none (`startup.sh` at 6.1.1).
+script moves it to IPv4 alone where it has none (`startup.sh` at 6.2.0).
 openGym's nginx adds `[::]:8080` beside its IPv4 listen where the kernel
 has IPv6, and skips it where it has none. It edits only the rendered
 `conf.d/default.conf`, a tmpfs (`web/30-listen-on-ipv6.sh` at 1.4.7).
@@ -87,8 +87,10 @@ account's home, `/var/lib/selfhost-personal/podman`, where Podman keeps the
 images and containers, and moves what either held there onto it. The
 account's services then wait for the home's mount, so a data disk missing at
 boot keeps the stack down rather than letting Podman start afresh on the OS
-disk. `make smoke` checks both mounts. A VM made without a data disk is told
-so, and keeps both on its OS disk.
+disk. `make smoke` checks both mounts. A disk grown on the host is taken up
+by the same step, `podman` grown into it while mounted (the gateway's
+docs/08-proxmox.md, section 10). A VM made without a data disk is told so,
+and keeps both on its OS disk.
 
 `CONFIG_ROOT` (`/srv/personal/config` by default) is a directory on the OS
 disk, and `BACKUP_DEST` (`/srv/backup/personal`) one on the data disk's
@@ -231,8 +233,9 @@ archive from the night before it.
 ## 5. The way back in
 
 The VM firewall admits SSH from the Pi and from `ADMIN_SUBNET` only. If that
-is wrong, `firewall.sh` reverts it after 120 seconds unless you typed `keep`.
-If you did, the Proxmox console (the VM's Console tab) needs no network at all:
+is wrong, `firewall.sh` reverts it after 120 seconds unless you typed
+`keep`. If you did, the Proxmox console (the VM's Console tab) needs no
+network at all:
 
 ```bash
 nft delete table inet personal   # the containers' own rules are untouched
@@ -292,10 +295,11 @@ option, would take reach away, never grant it.
      ssh root@<proxmox> 'cat > /etc/pve/firewall/<vmid>.fw' < <vmid>.fw
    ```
 
-   Then, in the host's Shell, `grep -x 'enable: 1' /etc/pve/firewall/<vmid>.fw`
-   must print that line, and `pve-firewall compile >/dev/null` must print
-   nothing about `<vmid>.fw`. Proxmox skips a line it cannot parse and names
-   it there alone. Its daemon logs nothing of the kind.
+   Then, in the host's Shell,
+   `grep -x 'enable: 1' /etc/pve/firewall/<vmid>.fw` must print that line,
+   and `pve-firewall compile >/dev/null` must print nothing about
+   `<vmid>.fw`. Proxmox skips a line it cannot parse and names it there
+   alone. Its daemon logs nothing of the kind.
 4. **Tick the device.** The VM's **Hardware > Network Device (net0) > Edit**:
    **Firewall** ticked and VLAN Tag `1`. Section 1 creates the VM with both.
    If Hardware shows the change pending, in orange, shut the VM down and

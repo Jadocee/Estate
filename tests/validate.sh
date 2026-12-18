@@ -110,7 +110,7 @@ failover_env() {
 # CrowdSec's start.sh against the image's entrypoint and the off-box log's
 # redaction in Vector itself, where each image is at hand, and notes it
 # otherwise, a note --strict fails. tests/sandbox.sh check pulls the same three.
-if [[ ${pull} -eq 1 ]] && printf '%s\n' "${runs[@]}" | grep -q '^gateway'; then
+if [[ ${pull} -eq 1 ]] && grep -q '^gateway' < <(printf '%s\n' "${runs[@]}"); then
   python3 -I "${work}/tools/quadlet.py" config "${work}/gateway" --profile '*' --images |
     grep -E '/(docker-socket-proxy|crowdsec|vector):' | sort -u | while IFS= read -r image; do
       podman pull -q "${image}" >/dev/null

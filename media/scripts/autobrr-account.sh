@@ -3,7 +3,7 @@
 #
 #   the account  autobrr's onboarding makes it for whoever opens autobrr
 #                first, while it holds none (internal/http/auth.go at
-#                v1.92.0), so the stack makes it before autobrr first
+#                v1.93.0), so the stack makes it before autobrr first
 #                serves anyone: AUTOBRR_USER, with AUTOBRR_PASSWORD, by
 #                autobrrctl's create-user on a one-off that joins no
 #                network, which reads the password from its standard input

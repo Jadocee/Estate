@@ -53,7 +53,7 @@ install -d -m 0755 /var/lib/selfhost-apps
 stack_account_prepare "${STACK_ACCOUNT}" "${STACK_HOME}" "${PUID}" "${PGID}"
 account="$(getent passwd "${PUID}" | cut -d: -f1)"
 group="$(getent group "${PGID}" | cut -d: -f1)"
-if [[ -n "${SUDO_USER:-}" ]] && ! id -nG "${SUDO_USER}" | tr ' ' '\n' | grep -qx "${group}"; then
+if [[ -n "${SUDO_USER:-}" ]] && ! grep -qx "${group}" < <(id -nG "${SUDO_USER}" | tr ' ' '\n'); then
   echo "note: ${SUDO_USER} is not in ${group}, so reading the apps' state needs sudo."
   echo "      usermod -aG ${group} ${SUDO_USER} gives it group read, from its next login."
 fi

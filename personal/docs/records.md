@@ -297,18 +297,31 @@ OpenID provider.
 Not run: a disabled user's key and a switched login method, which were read.
 On this VM.
 
-### Ghostfolio (2026-12-12)
+### Ghostfolio (2026-12-18)
 
-3.105.0, on 2026-12-12 and taken before the three days the estate waits,
-adds consent for MCP's OAuth clients behind its experimental switch, and
-changes none of the files the gateway and the stack cite. On Podman 4.9.3,
-in a pod with Postgres 19.0 and Valkey 9.2.2 at their pins, as 1000:1000
-on a read-only root, with the stack's database address and its OIDC
-settings naming an issuer that does not resolve: it migrated and seeded an
-empty database, and its health answered 200. With MCP off,
-`/api/v1/oauth/authorize`, `/.well-known/oauth-authorization-server` and
-`/api/v1/mcp` answered 404. Neither the sign-in nor `wealth.sh` was run
-again.
+3.106.0, on 2026-12-18 and taken before the three days the estate waits,
+removes three routes deprecated since 3.96.0: `api/v1/admin/user`,
+`api/v1/user/:id` and `api/v1/user/:id/access-token`. The administrator's
+token for any account is made at `api/v1/users/:id/access-token`, which the
+gateway did not refuse until this move. On Podman 4.9.3, in a pod with
+Postgres 19.0 and Valkey 9.2.2 at their pins, Postgres through the estate's
+`start.sh`, as 1000:1000 on a read-only root with the stack's settings: it
+applied 134 migrations to an empty database, and its health answered 200
+in 12 seconds. Its permissions offered OpenID and sign-up and no token
+sign-in.
+
+- The anonymous sign-up made the first account, an administrator, with a
+  token and a session. With that session,
+  `POST /api/v1/users/<id>/access-token` answered 201 with a new token, and
+  `POST /api/v1/user/<id>/access-token` 404. Without a session, the
+  administrator's route and the account's own answered 401.
+- `GET /api/v1/admin/user` answered 404, and `GET /api/v1/users` 200.
+- `smoke.sh`'s count found 1 of 1 accounts holding a token.
+- `auth.controller.ts`, `auth.service.ts`, `auth.module.ts`, the property
+  and configuration services are as they were. `main.ts` changes only how
+  it reads `HOST` and `PORT`, and `createUser` still gives a new account
+  USD, `DEFAULT_CURRENCY`. Neither the sign-in nor `wealth.sh` was run
+  again.
 
 3.104.0, on 2026-12-11, on this test host's Podman 4.9.3, as root rather
 than under the account's systemd: Ghostfolio, its Postgres 19.0 and its
@@ -400,23 +413,37 @@ stand-in stood. The sign-in through the gateway in a browser, which carries
 the cookie and the fragment. 3.104.0 from an empty database, whose 134
 migrations are 3.103.0's. The timer that runs the script. On this VM.
 
-### Wallos (2026-12-14)
+### Wallos (2026-12-18)
 
-On 2026-12-14, 6.1.1, read against 6.1.0 and taken before the three days
-the estate waits for a release. Through its API it now refuses in demo mode
-what its pages refuse, and changes nothing else. The files the stack,
-`wallos.sh`, `smoke.sh` and `tools/wallos` cite are unchanged. Built here
-from `tools/wallos` under Podman 4.9.3, it passed its build's checks, its
-icon search asked GitHub's raw host and not jsDelivr, and `health.php`
-answered 200 in a second.
+On 2026-12-18, 6.2.0, read against 6.1.1 and taken before the three days
+the estate waits for a release. It adds `api/users/register.php`, a
+registration through the API that the page's now shares, and says in the
+API's sign-in options whether the server has any account. `startup.sh`,
+`login.php`, `api/users/login.php`, `includes/local_password.php` and the
+icon search are the same. Built here from `tools/wallos` under Podman
+4.9.3 and run from empty with the stack's flags, its settings from the
+fixture's `.env` and `ip_unprivileged_port_start` at 0, it applied its
+migrations to 000078, and `health.php` answered 200 in 2 seconds.
 
-On 2026-12-11, 6.1.0, on this test host's Podman 4.9.3, as root rather than under the account's
-systemd: Wallos with the stack's capabilities and flags, its settings from
-the fixture's `.env`, and `ip_unprivileged_port_start` at 0 as the estate's
-Podman settings set it, with `scripts/wallos.sh` and `smoke.sh`'s Wallos
-checks from this tree, their `lib.sh` pointed at root's Podman. Both images
-were built here from `tools/wallos`, 6.0.1's from the tree before this
-move. The containers had no proxy and no IPv6.
+- With no account, `login.php` sent a stranger to `registration.php`. The
+  sign-in options offered no registration and no password, naming
+  Authentik and `no_users` true, and the new endpoint refused a
+  registration with `password_login_disabled`.
+- `wallos.sh` registered `household` and keyed it to the claim, and a
+  second run changed nothing. The account held no local password and was
+  the only one.
+- Then `login.php` answered 200 with no password field and a link to
+  Authentik, `registration.php` sent a stranger to `login.php`, and the
+  API refused a password sign-in and a registration alike, each with
+  `password_login_disabled`. `smoke.sh` now asks the new endpoint too.
+
+On 2026-12-11, 6.1.0, on this test host's Podman 4.9.3, as root rather than
+under the account's systemd: Wallos with the stack's capabilities and flags,
+its settings from the fixture's `.env`, and `ip_unprivileged_port_start` at
+0 as the estate's Podman settings set it, with `scripts/wallos.sh` and
+`smoke.sh`'s Wallos checks from this tree, their `lib.sh` pointed at root's
+Podman. Both images were built here from `tools/wallos`, 6.0.1's from the
+tree before this move. The containers had no proxy and no IPv6.
 
 - Both images passed their own build's checks.
 - 6.0.1 from empty: 77 migrations. `wallos.sh` registered `household` in

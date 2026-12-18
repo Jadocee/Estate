@@ -202,14 +202,14 @@ neither of you (Privacy, below).
    - **The job's own account in Actual**, `actual-bot`: an ordinary user,
      and a session that never expires (`ACTUAL_TOKEN_EXPIRATION=never`),
      whose token it writes to `.env` as `HOUSEHOLD_TOKEN`. It writes both
-     into Actual's account database as Actual's own OpenID sign-in would,
-     as the stack's account, which owns that database. Actual checks a
-     session's token against its sessions and users alone (`validate-user.ts`
-     at 26.12.0), so the job needs no sign-in, and reaches Actual straight over
-     `personal_apps`, with neither Traefik nor Authentik in the way. Only
-     once Actual has its owner: the first named account to sign in becomes
-     the owner, and the job's made first would take that. It then fails,
-     naming the address to sign in at.
+     into Actual's account database as Actual's own OpenID sign-in would, as
+     the stack's account, which owns that database. Actual checks a
+     session's token against its sessions and users alone
+     (`validate-user.ts` at 26.12.0), so the job needs no sign-in, and
+     reaches Actual straight over `personal_apps`, with neither Traefik nor
+     Authentik in the way. Only once Actual has its owner: the first named
+     account to sign in becomes the owner, and the job's made first would
+     take that. It then fails, naming the address to sign in at.
    - **The budgets.** A budget `.env` names that Actual does not have is
      made, as Actual's own interface makes a new file, with its default
      categories, once that partner has signed in. As the run ends it is
@@ -456,7 +456,7 @@ migrations. Three pins therefore move together: the server's image in
 1. Read Actual's release notes for the new version.
 2. In `tools/household`, `npm install --save-exact @actual-app/api@<version>`,
    which rewrites both files. On a machine without Node 26, run it in
-   `node:26.15.0-alpine` with the directory mounted. Then `npm update`,
+   `node:26.15.1-alpine` with the directory mounted. Then `npm update`,
    which moves each package beneath the API only as far as the range
    declared for it allows, and read `git diff package-lock.json`: nothing
    else should move. The lock is kept once step 4 passes.
@@ -495,7 +495,7 @@ that each keeps its owner. Each partner's API keys go with them. Run over
 26.12.0's data, as root (docs/records.md): 26.11.0 then started, the files
 kept their owner and mode, and 26.12.0 after it applied both again.
 
-The base image, `node:26.15.0-alpine`, is held at Node 26 in
+The base image, `node:26.15.1-alpine`, is held at Node 26 in
 `scripts/check-tags.sh`: the job is built and tested on it, an LTS line from
 2026-10-28, in maintenance from 2027-10-20 and supported until 2029-04-30,
 and the API at 26.12.0, and better-sqlite3 13 beneath it, need 22 or later.

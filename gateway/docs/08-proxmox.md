@@ -686,6 +686,16 @@ qm set <vmid> --scsi1 hdd:64,backup=0,iothread=1,discard=on   # on the host
 sudo make storage                                             # then in the VM
 ```
 
+A data disk that fills is grown on the host. The same step then grows its
+`podman` partition, the last on the disk, and the filesystem on it into the
+room, while mounted and with the stack up. `make reload` runs the step too, and
+`make smoke` notes the room until it has:
+
+```bash
+qm resize <vmid> scsi1 +32G   # on the host
+sudo make storage             # then in the VM
+```
+
 **The cheapest fix is memory.** 32 GB of DDR4 is the least costly change to the
 whole system: two 16 GB modules, or two more 8 GB ones where the board has free
 slots. It gives the media VM back the 8 GiB its Tdarr and IPTV profiles want,

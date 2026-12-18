@@ -21,7 +21,7 @@ make smoke
 Nothing is held on purpose today (`HELD` in `scripts/check-tags.sh` is
 empty). A hold there names the newest tag it covers, so it never hides a
 release made after it. One pin is not in a stack file: the smoke test's probe,
-`docker.io/library/alpine:3.25.0`, on the `PROBE=` line of
+`docker.io/library/alpine:3.25.1`, on the `PROBE=` line of
 `scripts/smoke.sh`, which `make check-tags` reads and reports with the
 rest. Move it there.
 
@@ -287,6 +287,7 @@ same figures, and fails while the timer is not running.
 | A device never shows as pending in the Omada controller | Its Inform URL is not `VM_APPS_HOST`, or its address is not in `OMADA_DEVICES`, so the input chain or Proxmox's firewall drops it. Its discovery broadcast never reaches the controller, whatever the firewall holds (docs/03-services.md, The Omada controller). After a change to `OMADA_DEVICES`, `make reload`, then write Proxmox's firewall afresh |
 | An adopted device goes back to pending or disconnected | The controller's **Controller Hostname/IP** is not `VM_APPS_HOST`, so it told the device to call back an address the device cannot reach, or the device's reserved address changed and `OMADA_DEVICES` still names the old one |
 | `backup.sh` or `make smoke` says the Omada controller has written no backup | **Backup Schedule** is off, or has not run since it was turned on. It writes to `CONFIG_ROOT/omada/data/autobackup` (docs/03-services.md, The Omada controller) |
+| The Omada controller stops at its start after its pin moved, its log saying the upgrade precheck failed | It was not run on the release before long enough to write `CONFIG_ROOT/omada/data/db/upgrade_precheck.json`, or that file counts devices whose firmware the new release drops. Move the pin back, start it, update those devices' firmware from it, then move the pin again. Its data is left as it was |
 | Stopping the Omada controller takes the whole minute | Its own scheduler holds the stop after its database has closed, and Podman kills it at the grace period. Its MongoDB logs its shutdown in `CONFIG_ROOT/omada/logs/mongod.log` first (docs/records.md) |
 | The disk fills | Superseded images (`../tools/stack.sh . podman image prune -a`, under Updating), a day of ConvertX's uploads and results, or `BACKUP_KEEP` archives that have grown. `df -h /`, `../tools/stack.sh . podman system df` and `sudo du -sh CONFIG_ROOT BACKUP_DEST` say which |
 | Every command that renders the stacks stops with `required variable ... is missing a value` | `.env` lacks a variable a newer stack requires: `make reload` generates the secrets. Anything else, copy from `.env.example` |

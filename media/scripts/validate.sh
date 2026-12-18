@@ -484,7 +484,7 @@ if env.get("QUI_SSO_CLIENT_SECRET") and not env.get("QUI_SSO_CLIENT_ID"):
          " otherwise")
 # qui's account is made from these before it first serves anyone. create-user
 # reads the password as one word from its standard input (cmd/qui/main.go at
-# v1.38.0), and refuses one shorter than 8 characters. Its session secret is
+# v1.39.0), and refuses one shorter than 8 characters. Its session secret is
 # host-prep.sh's to write out, and nothing reads it with the profile off.
 if "qui" in profiles:
     lacking = [k for k in ("QUI_SESSION_SECRET", "QUI_USER", "QUI_PASSWORD") if not env.get(k)]
@@ -2230,7 +2230,7 @@ for arr in ("sonarr", "radarr", "lidarr", "bookshelf"):
         fail(f"{arr} does not mount DATA_ROOT at /data: imports would copy, or not find the download")
 # qui among them: its Local file access reads qBittorrent's files at the
 # paths qBittorrent names, so it needs the same mount (its docs'
-# _partials/_local-filesystem-docker.mdx at v1.38.0).
+# _partials/_local-filesystem-docker.mdx at v1.39.0).
 for dl in ("qbittorrent", "unpackerr", "qui"):
     if dl in services and (data_root + "/torrents", "/data/torrents", False) not in binds(dl):
         fail(f"{dl} does not mount DATA_ROOT/torrents at /data/torrents")
@@ -2291,7 +2291,7 @@ if "unpackerr" in services:
              f" {os.environ['UMASK']!r}: under Podman's 0022 its extracts land 0644 and 0755, which no other"
              " member of PGID can change")
 # qui reaches qBittorrent and nothing else, and keeps its own sign-in behind the
-# gateway's (internal/config/config.go and docs/configuration at v1.38.0).
+# gateway's (internal/config/config.go and docs/configuration at v1.39.0).
 qui_file = "config/static/qui/config.toml"
 if "qui" in services:
     qenv = services["qui"].get("environment") or {}
@@ -2305,7 +2305,7 @@ if "qui" in services:
             fail(f"qui's {k} is {qenv[k] if k in qenv else 'unset'}, not {want}: {why}")
     # Its Problem reports answer 404 unless an experimental feature names
     # them, and their switch in Settings starts on (internal/experimental and
-    # internal/models/problem_report.go at v1.38.0).
+    # internal/models/problem_report.go at v1.39.0).
     if "problemreports" in str(qenv.get("QUI__EXPERIMENTAL_FEATURES", "")).lower():
         fail("qui's QUI__EXPERIMENTAL_FEATURES names problemReports: its Report a problem would send a report, logs"
              " and all, to bin.getqui.com at a click, switched on as it starts")
@@ -2361,7 +2361,7 @@ if "qui" in services:
                  " inspect hands to whoever reads the API")
 # qui starts any program while its allow list is empty, and only one under a
 # path listed otherwise (IsPathAllowed, internal/services/externalprograms at
-# v1.38.0). Its secret comes from .env.
+# v1.39.0). Its secret comes from .env.
 try:
     import tomllib
     with open(qui_file, "rb") as fh:

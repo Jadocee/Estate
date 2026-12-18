@@ -5,7 +5,7 @@
 # refusal by the chain ahead of it: a request Authentik or an allowlist turns
 # away wakes nothing. Rendered always, as those routers name it. Traefik keeps
 # the original status and sends the page's headers and body (customerrors at
-# v3.8.2), so a client still reads the failure as one.
+# v3.8.3), so a client still reads the failure as one.
 http:
   middlewares:
     wake:

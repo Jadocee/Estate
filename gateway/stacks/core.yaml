@@ -1,6 +1,6 @@
 services:
   config-render:
-    image: docker.io/library/alpine:3.25@sha256:69447917796609cfd4bc55d0e4989e311549510ca3c5ee4eb768e25dce5f78bc
+    image: docker.io/library/alpine:3.25@sha256:deacde40308b959536d03736c06b3d40e090189155a25fe244ec5c606cf9dc2e
     container_name: gw-config-render
     command: ["sh", "/render.sh"]
     restart: "no"
@@ -86,7 +86,7 @@ services:
       CONTAINERS: 1
       # Neither Traefik nor Vector asks for these: INFO was Dozzle's, which has
       # a proxy of its own now, and only Traefik's Swarm provider, not run
-      # here, lists networks (pkg/provider/docker/pswarm.go at v3.8.2).
+      # here, lists networks (pkg/provider/docker/pswarm.go at v3.8.3).
       NETWORKS: 0
       INFO: 0
       IMAGES: 0
@@ -123,7 +123,7 @@ services:
     # images/traefik/Dockerfile builds from, whose floor it explains: move the
     # two together. No registry holds it, so it is never pulled. setup.sh's
     # stack step and make update build it, in seconds when nothing changed.
-    image: gw-traefik:v3.8.2
+    image: gw-traefik:v3.8.3
     build:
       context: ../images/traefik
     pull_policy: never
@@ -211,7 +211,7 @@ services:
   # its tmpfs at each start, maps .txt to text/plain in UTF-8, as RFC 9116
   # requires.
   security-txt:
-    image: docker.io/library/busybox:1.38.0-musl@sha256:85e6d0ef3fa63059514f71dd0fb0b8f0a99f01a509f25b3bfdfa0bb43a2e97e5
+    image: docker.io/library/busybox:1.38.0-musl@sha256:d08c8fa1bd2ff48a2e28bab531d5076edf66eed42730a526557206210ebe529c
     container_name: gw-security-txt
     restart: unless-stopped
     depends_on:
@@ -260,7 +260,7 @@ services:
   # last had a request. busybox's httpd as nobody, on a read-only root with
   # no capabilities, as security.txt's. Its environment holds the hours alone.
   waker:
-    image: docker.io/library/busybox:1.38.0-musl@sha256:85e6d0ef3fa63059514f71dd0fb0b8f0a99f01a509f25b3bfdfa0bb43a2e97e5
+    image: docker.io/library/busybox:1.38.0-musl@sha256:d08c8fa1bd2ff48a2e28bab531d5076edf66eed42730a526557206210ebe529c
     container_name: gw-waker
     restart: unless-stopped
     user: "65534:65534"

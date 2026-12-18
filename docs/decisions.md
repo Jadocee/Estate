@@ -318,6 +318,10 @@ installer.
   `BACKUP_DEST`'s parent and at the stack account's home, where Podman keeps its
   images and containers, and makes the account's `user@PUID.service` require the
   home's mount.
+- A disk grown on the host by `qm resize` has `podman`, when it is the last
+  partition, grown into the room by the next run of the step, its filesystem
+  with it, both while mounted. Room past another partition is left unused, and
+  said so.
 - `CONFIG_ROOT` stays on the OS disk, on the SSD.
 - The data disks are `backup=0`, left out of the host's weekly dumps.
 
@@ -335,7 +339,9 @@ requires the home's mount, so a disk missing at boot keeps the stack down, where
 Podman would otherwise start afresh on the OS disk and pull every image onto the
 SSD. `nofail` keeps the VM booting to SSH either way. The images come back with
 a pull, and the archives are a backup with a copy of their own off the host, so
-a dump of either would double the dump for nothing.
+a dump of either would double the dump for nothing. `podman` is the table's
+last partition, so a disk that fills is grown in place, with nothing copied and
+the stack up: ext4 and XFS each grow while mounted.
 
 **Weighed and set aside:**
 
@@ -352,6 +358,8 @@ a dump of either would double the dump for nothing.
   emergency shell, reached through the console alone.
 - Drop the drop-in that makes `user@PUID.service` require the home's mount. With
   the disk missing, the stack would start on an empty home on the SSD.
+- Put a partition after `podman`. The step grows the last partition alone, so
+  room the host adds would be left unused.
 - Take `backup=0` off a data disk. Every dump would carry the images and the
   archives again.
 

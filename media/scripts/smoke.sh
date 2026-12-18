@@ -33,7 +33,7 @@ note() { printf 'note  %s\n' "$1"; }
 
 # Named in no stack file, so check-tags.sh reads its pin from this line. A
 # probe holds no capability, NET_RAW included.
-PROBE=docker.io/library/alpine:3.25.0@sha256:69447917796609cfd4bc55d0e4989e311549510ca3c5ee4eb768e25dce5f78bc
+PROBE=docker.io/library/alpine:3.25.1@sha256:deacde40308b959536d03736c06b3d40e090189155a25fe244ec5c606cf9dc2e
 # Cloudflare's trace echoes the caller's address as "ip=...". Reached by
 # address, so no resolver is involved in the answer. Overridable only to test
 # this script against a stand-in internet.
@@ -527,7 +527,7 @@ if profile_on tdarr; then
   tdarr_loader="$(curl -s -o /dev/null -w '%{http_code} %{content_type}' -m 10 "${tdarr_ui}/monaco/vs/loader.js")"
   if [[ -z "${tdarr_js}" ]]; then
     bad "Tdarr's page at / names no static/js/main script for this check to read"
-  elif curl -s -m 30 "${tdarr_ui}/${tdarr_js}" | grep -q 'cdn\.jsdelivr\.net'; then
+  elif grep -q 'cdn\.jsdelivr\.net' < <(curl -s -m 30 "${tdarr_ui}/${tdarr_js}"); then
     bad "Tdarr's page asks jsDelivr for Monaco: it runs an image not built from images/tdarr: make build, then make up"
   elif [[ "${tdarr_loader}" != "200 "*javascript* ]]; then
     bad "Tdarr answers Monaco's loader with ${tdarr_loader:-nothing}, not 200 and JavaScript"
@@ -537,7 +537,7 @@ if profile_on tdarr; then
 fi
 
 # autobrr's onboarding makes its one account for whoever opens it first
-# (internal/http/auth.go at v1.92.0). autobrr-account.sh makes it first, and
+# (internal/http/auth.go at v1.93.0). autobrr-account.sh makes it first, and
 # then the key, each scope of which a read here proves.
 if profile_on autobrr; then
   autobrr_onboard="$(curl -s -m 10 -w ' %{http_code}' "http://${VM_MEDIA_HOST}:7474/api/auth/onboard")" || autobrr_onboard=""
@@ -604,7 +604,7 @@ if profile_on aurral; then
 fi
 
 # qui's setup page makes its one account for whoever opens it first
-# (internal/api/handlers/auth.go at v1.38.0). qui-account.sh makes it first.
+# (internal/api/handlers/auth.go at v1.39.0). qui-account.sh makes it first.
 if profile_on qui; then
   qui_setup="$(curl -s -m 10 "http://${VM_MEDIA_HOST}:7476/api/auth/check-setup")" || qui_setup=""
   case "${qui_setup}" in
@@ -931,7 +931,7 @@ done
 # stack runs where it should not.
 if pgrep -x rootlessport >/dev/null; then
   bad "rootlessport is running: a published port is relayed, and inbound connections lose the Pi's address"
-elif ! nft list table inet netavark 2>/dev/null | grep -qF "${VM_MEDIA_HOST}"; then
+elif ! grep -qF "${VM_MEDIA_HOST}" < <(nft list table inet netavark 2>/dev/null); then
   bad "table inet netavark names no port at ${VM_MEDIA_HOST}: netavark publishes none of the stack's"
 else
   pass "netavark DNATs the ports published at ${VM_MEDIA_HOST}, and no proxy relays them: they keep the source address"

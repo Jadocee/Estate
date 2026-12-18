@@ -56,7 +56,7 @@ has() { grep -qF -- "$2" <<<"$1"; }
 # The function above is this test's. Expect, the program that answers the
 # prompts, is called as command expect.
 # A line of its own, as a command's output has it.
-said() { tr -d '\r' <<<"$1" | grep -qxF -- "$2"; }
+said() { grep -qxF -- "$2" < <(tr -d '\r' <<<"$1"); }
 lacks() { ! grep -qF -- "$2" <<<"$1"; }
 matches() { grep -qE -- "$2" <<<"$1"; }
 up() { local p; p="$(cat /run/sshd.pid 2>/dev/null)"; [[ -n "${p}" ]] && kill -0 "${p}" 2>/dev/null; }

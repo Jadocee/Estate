@@ -51,8 +51,8 @@
 # Debian's mirror, powers itself off for the host to see.
 set -euo pipefail
 
-IMAGE_URL="https://cloud.debian.org/images/cloud/trixie/20261209-2687/debian-13-generic-amd64-20261209-2687.qcow2"
-IMAGE_SHA512="57c43b80ddfa1d097bbc97d4cade1b13e6804bbd292e529354a5abe492e43a4f9b215f38ec6229cd517621caa2970fba7905a3df5b7869de26faa42e5ad77795"
+IMAGE_URL="https://cloud.debian.org/images/cloud/trixie/20261217-2695/debian-13-generic-amd64-20261217-2695.qcow2"
+IMAGE_SHA512="9f1a8c1fbca490070086a4c815400a9e6da6815aabe14cc855f295177feb51b4d24eb88beeafcd8979231f7b0571b03cea264aa4a1c4eb8e18fcbcf8fb953c96"
 IMAGE_DIR=/var/lib/vz/import
 SNIPPETS=local
 LAN_IF=ens18
@@ -352,7 +352,7 @@ fi
 command -v pveversion >/dev/null && command -v qm >/dev/null || die "This is no Proxmox host: pveversion or qm is missing."
 command -v curl >/dev/null || die "curl is missing here."
 
-pvesh get /cluster/resources --type vm --output-format json 2>/dev/null | grep -qF "\"name\":\"${vm}\"" &&
+grep -qF "\"name\":\"${vm}\"" < <(pvesh get /cluster/resources --type vm --output-format json 2>/dev/null) &&
   die "A VM called ${vm} exists already. A VM is installed again from nothing: back it up, then qm destroy <vmid> --purge."
 if [[ -z "${vmid}" ]]; then
   vmid="$(pvesh get /cluster/nextid)"
@@ -371,7 +371,7 @@ esac
 used_by() {
   local id
   for id in $(pvesh get /cluster/resources --type vm --output-format json 2>/dev/null | grep -oE '"vmid":[0-9]+' | cut -d: -f2); do
-    if qm config "${id}" 2>/dev/null | grep -qE "$1"; then echo "${id}"; return 0; fi
+    if grep -qE "$1" < <(qm config "${id}" 2>/dev/null); then echo "${id}"; return 0; fi
   done
   return 1
 }
@@ -391,11 +391,11 @@ if [[ -n "${data_disk}" ]]; then
   [[ -b "${data_disk}" ]] || die "${data_disk} is no disk here: ls -l /dev/disk/by-id/ | grep -v part lists them."
   real="$(readlink -f "${data_disk}")"
   [[ "$(lsblk -ndro TYPE "${real}")" == disk ]] || die "${data_disk} is ${real}, which is no whole disk."
-  in_use="$(lsblk -nro MOUNTPOINT "${real}" | grep -m 1 . || true)"
+  in_use="$(grep -m 1 . < <(lsblk -nro MOUNTPOINT "${real}") || true)"
   [[ -z "${in_use}" ]] || die "The host has ${real} mounted at ${in_use}, so it is not free to give the VM."
-  in_use="$(lsblk -nro FSTYPE "${real}" | grep -m 1 -xE 'LVM2_member|zfs_member|linux_raid_member|swap' || true)"
+  in_use="$(grep -m 1 -xE 'LVM2_member|zfs_member|linux_raid_member|swap' < <(lsblk -nro FSTYPE "${real}") || true)"
   [[ -z "${in_use}" ]] || die "${real} holds ${in_use}, which the host takes up at boot. Clear it first, if nothing on it is wanted: wipefs -a ${real}."
-  in_use="$(lsblk -nro TYPE "${real}" | grep -m 1 -vxE 'disk|part' || true)"
+  in_use="$(grep -m 1 -vxE 'disk|part' < <(lsblk -nro TYPE "${real}") || true)"
   [[ -z "${in_use}" ]] || die "The host has ${real} open as ${in_use}, so it is not free to give the VM."
   if other="$(used_by "(^|[ =:,])(${data_disk}|${real})(,|$)")"; then
     die "VM ${other} has ${data_disk} already."
@@ -492,7 +492,7 @@ deadline=$(( started + FIRST_BOOT_MINUTES * 60 ))
 note=$(( started + 300 ))
 state="" out=""
 while (( SECONDS < deadline )); do
-  if ! qm status "${vmid}" 2>/dev/null | grep -q 'status: running'; then state=off; break; fi
+  if ! grep -q 'status: running' < <(qm status "${vmid}" 2>/dev/null); then state=off; break; fi
   if qm guest cmd "${vmid}" ping >/dev/null 2>&1; then
     out="$(guest cloud-init status || true)"
     state="$(exec_out "${out}" | sed -n 's/^status: //p')"

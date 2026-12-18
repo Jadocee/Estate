@@ -29,10 +29,10 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: ShellCheck 0.11.0, the version the scripts were last checked with
+      - name: ShellCheck 0.12.0, the version the scripts were last checked with
         run: |
           python3 -m venv "${RUNNER_TEMP}/sc"
-          "${RUNNER_TEMP}/sc/bin/pip" install --quiet --disable-pip-version-check shellcheck-py==0.11.0.1
+          "${RUNNER_TEMP}/sc/bin/pip" install --quiet --disable-pip-version-check shellcheck-py==0.12.0.1
           mkdir -p "${RUNNER_TEMP}/bin"
           ln -s "${RUNNER_TEMP}/sc/bin/shellcheck" "${RUNNER_TEMP}/bin/shellcheck"
           echo "${RUNNER_TEMP}/bin" >> "${GITHUB_PATH}"
@@ -66,7 +66,7 @@ jobs:
           sudo apt-get install -y -q --no-install-recommends nftables keepalived python3-yaml age rclone podman
           podman --version
           python3 -m venv "${RUNNER_TEMP}/sc"
-          "${RUNNER_TEMP}/sc/bin/pip" install --quiet --disable-pip-version-check shellcheck-py==0.11.0.1
+          "${RUNNER_TEMP}/sc/bin/pip" install --quiet --disable-pip-version-check shellcheck-py==0.12.0.1
           mkdir -p "${RUNNER_TEMP}/bin"
           ln -s "${RUNNER_TEMP}/sc/bin/shellcheck" "${RUNNER_TEMP}/bin/shellcheck"
           echo "${RUNNER_TEMP}/bin" >> "${GITHUB_PATH}"

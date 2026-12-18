@@ -240,9 +240,7 @@ the model each answer came from.
 ### 52. The data disk has not run on the host's HDD
 
 `../tools/data-disk.sh` ran on loop disks and on a VM booted from the pinned
-image, its data disk a file (apps/docs/records.md, The data disk, by script).
-Not run: on a thin volume of storage `hdd` on the host's HDD. A disk grown by
-`qm resize` keeps its partitions as they were: the step neither grows
-`podman` into the room nor says it is there. It closes with a run on the
-host, and with the step growing `podman`, the last partition, into a disk
-that grew.
+image, its data disk a file, and grew `podman` into a loop disk that grew
+(apps/docs/records.md, The data disk, by script). Not run: on a thin volume
+of storage `hdd` on the host's HDD, or on one grown there by `qm resize`. It
+closes with a run on the host.

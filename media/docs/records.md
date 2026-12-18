@@ -679,10 +679,16 @@ with no card and no library.
 Not run: trickplay's task on a card, so neither the time saved nor the
 pictures themselves were seen (docs/gaps.md, item 5).
 
-### Ollama's step, on the CPU (2026-12-15)
+### Ollama's step, on the CPU (2026-12-18)
 
-Ollama 0.40.22's pinned image under rootful Podman on a test host with no
-card, run as `PUID` on a read-only root with no capability and
+On 2026-12-18, 0.40.24, taken before the three days the estate waits, from
+empty on Podman 4.9.3 as the stack runs it: `PUID`, read-only, no
+capability, 2 GB and `OLLAMA_NO_CLOUD` set. `/api/version` answered 0.40.24
+within 4 seconds, it listened on `0.0.0.0:11434` and found the CPU alone,
+and `ollama list`, the health check, answered. The step was not run again.
+
+On 2026-12-15, Ollama 0.40.22's image under rootful Podman on a test host
+with no card, run as `PUID` on a read-only root with no capability and
 `OLLAMA_NO_CLOUD` set, against `scripts/ollama.sh` and the API it calls.
 
 - The pinned model pulled from ollama.com, and `/api/tags` gave it the
@@ -861,42 +867,38 @@ controller, so `--pids-limit` was left out.
 Not run: on this VM, gluetun's own namespace, the stack's units starting the
 four in order, or a stream or a recording through Celery's DVR queue.
 
-### Tdarr 3.13.00 (2026-12-15)
+### Tdarr 3.14.00 (2026-12-18)
 
-Read against 3.12.00 from both images and taken before the three days the
-estate waits for a release. Its init scripts, jellyfin-ffmpeg8 8.1.2 and
-HandBrake 1.10.2 are 3.12.00's, on Ubuntu 24.04.5. It leaves out 284 of
-3.12.00's 715 packages, the compilers, clang, cmake, headers, GTK and
-Ubuntu's own FFmpeg 6 libraries among them, and moves the rest to Ubuntu's
-updates, glibc 2.39-0ubuntu8.12 and Intel's media driver 26.4.1 among them.
-The page's new-library settings are the ones `firstrun.sh` gives, setting
-for setting. The server's string tables still hold `create_seeded_api_key`,
-`seededAdminPassword` and `auth/reset-password`, and add an MCP endpoint,
-`/api/v2/mcp`, with `seededMcpApiKey` empty by default.
+Read against 3.13.00 from both images and taken before the three days the
+estate waits for a release. The first nine of their sixteen layers are the
+same, and so are their 431 packages and their init scripts, on Ubuntu
+24.04.5 with jellyfin-ffmpeg8 8.1.2-5 and HandBrake 1.10.2. Only Tdarr's own
+layers differ. Its page still takes monaco-editor 0.36.1, and the settings
+it gives a new library are 3.13.00's, setting for setting. The server's
+string tables still hold `create_seeded_api_key`, `seededAdminPassword` and
+`auth/reset-password`.
 
 As built here under Podman 4.9.3, whose builder refuses `ADD --checksum`, so
 for this run alone the same tarball, checked against the same sha256, was
-copied in its place: the build's own checks passed. Its page asks
-`/monaco/vs` and no jsDelivr, and Tdarr answered Monaco's `loader.js` as
-JavaScript.
+copied in its place: the build's own checks passed. Its page,
+`main.5f821762.js`, asks `/monaco/vs` and no jsDelivr, and Tdarr answered
+Monaco's `loader.js` as JavaScript.
 
-- From empty with the stack's environment, it refused anonymous calls to the
-  data API with 401 and took the key. `admin` signed in with
-  `TDARR_ADMIN_PASSWORD` and was refused with the key, and a registration was
-  refused 403. The MCP endpoint refused a call without the key with 401 and
-  answered one with it 503, as it is off until turned on.
-- On 2026-12-09, at 3.12.00 built in the media box under Podman 5.4.2, the
-  internal node registered within 15 seconds. A server made without
-  `seededAdminPassword`, as one before 3.12.00 was, let `admin` sign in with
-  the key. `firstrun.sh`'s Tdarr step, run from the
-  file, moved it to `TDARR_ADMIN_PASSWORD`, then added the two libraries.
-  The key no longer signed in and kept the API. A second run said both were
-  done, one with neither password left `admin` as it was, and one with the
-  password empty failed and changed nothing.
-- Neither server logged the password.
+- From empty with the stack's environment and a key of the form `setup.sh`
+  makes, it refused anonymous calls to the data API with 401 and took the
+  key. `admin` signed in with `TDARR_ADMIN_PASSWORD` and was refused with
+  the key, and a registration was refused 403. The MCP endpoint refused a
+  call without the key with 401 and answered one with it 503, as it is off
+  until turned on. Neither the password nor the key reached the log.
+- A key without the `tapi_` prefix was refused, and the data API refused
+  it 401, as 3.13.00 did. `validate.sh` already holds the key to that form.
+- The internal node registered within 12 seconds.
+- `firstrun.sh`'s Tdarr step signed `admin` in with the password and added
+  Movies and Shows, with the transcode cache at `/temp`, unscanned. A second
+  run found both libraries and changed nothing.
 
-Not run: on this VM, the internal node at 3.13.00, `smoke.sh` whole or a
-transcode.
+Not run: on this VM, a server made before 3.12.00 moved to the password,
+`smoke.sh` whole or a transcode.
 
 ### Unpackerr (2026-12-14)
 
@@ -906,8 +908,8 @@ help, adds an Arabic translation and moves its base to Alpine 3.25. The
 files the stack and `validate.sh` cite are unchanged. Under Podman 4.9.3
 it started as v1.1.1 and logged no error.
 
-On 2026-12-02, 1.1.0 on the rendered file, against stand-ins for Sonarr and Radarr each holding
-one finished download, on a test host's Docker.
+On 2026-12-02, 1.1.0 on the rendered file, against stand-ins for Sonarr and
+Radarr each holding one finished download, on a test host's Docker.
 
 - Both were extracted within 15 seconds, at 664 and 775 under `UMASK` 002
   and at 644 and 755 under 022, every file `PUID`'s.
@@ -1051,8 +1053,13 @@ the fixture's renders.
 Not run: Decluttarr acting on a download, Janitorr deleting anything, or
 Postgres under a memory limit.
 
-### qui (2026-12-12)
+### qui (2026-12-18)
 
+- The published v1.39.0, on 2026-12-18, taken before the three days the
+  estate waits, as below: it applied 153 migrations to an empty `/config`
+  and `/health` answered 200. Over v1.38.0's `/config`, made by it with
+  150, it saved a copy of the database, applied the 3 new ones and
+  answered `/health` with 200, logging no error.
 - The published v1.38.0, on 2026-12-12, taken before the three days the
   estate waits: on Podman 4.9.3 with the stack's command, the repository's
   `config.toml` read-only and its environment, as 1000:1000, read-only and
@@ -1083,14 +1090,22 @@ Postgres under a memory limit.
 Not run: qui reaching Authentik through this VM's firewall, or its sign-in
 through the gateway's TLS in a real browser (docs/gaps.md, item 44).
 
-### autobrr v1.92.0 (2026-12-04)
+### autobrr v1.93.0 (2026-12-18)
 
-Over v1.91.1's `/config`, its schema found up to date, a key made on v1.91.1
-with the three scopes read the filters, the indexers and the feeds, 200
-each. It was refused a filter written and `/api/keys`, 403. Without a key
-autobrr answered 403, and with a wrong one 401. On 2026-11-19, a key made
-before v1.91.0 read the filters and was refused the indexers and the feeds,
-403, which is why such a key wants replacing.
+On 2026-12-18, the published v1.93.0, built on 2026-12-16 and taken before
+the three days the estate waits, on Podman 4.9.3 as 1000:1000 with no
+capability and the stack's environment. From empty, it applied its base
+schema and answered `/api/healthz/liveness` with 200 within 4 seconds. Over
+v1.92.0's `/config`, made by it, it applied the migrations it found and
+answered 200 the same, logging no error.
+
+On 2026-12-04, v1.92.0 over v1.91.1's `/config`, its schema found up to
+date, a key made on v1.91.1 with the three scopes read the filters, the
+indexers and the feeds, 200 each. It was refused a filter written and
+`/api/keys`, 403. Without a key autobrr answered 403, and with a wrong one
+401. On 2026-11-19, a key made before v1.91.0 read the filters and was
+refused the indexers and the feeds, 403, which is why such a key wants
+replacing.
 
 Not run: against its trackers.
 
