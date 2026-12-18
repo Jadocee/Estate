@@ -140,12 +140,11 @@ at mode 600 passed, and at 644, 640 and 604 each failed, naming the mode.
 
 Not run: on this VM.
 
-### The data disk, by script (2026-12-15)
+### The data disk, by script (2026-12-18)
 
 `tests/data-disk.sh` ran `../tools/data-disk.sh`, the `storage` step, in a
 privileged container of the pinned `debian:trixie` image on loop disks,
-kernel 6.18, with the fixtures' `.env`: 43 passed, 0 failed. Its first run,
-before the refusal of another VM's disk, passed 41 of 41.
+kernel 6.18, with the fixtures' `.env`: 58 passed, 0 failed, 1 skipped.
 
 - With no disk it changed nothing and said so. A `BACKUP_DEST` whose parent
   is `/srv` was refused, with nothing written to the disk.
@@ -159,6 +158,17 @@ before the refusal of another VM's disk, passed 41 of 41.
   changed nothing.
 - A drop-in removed, a line without `nofail` and an unmounted `backup` each
   failed `--check`, and the next run put each back.
+- The 64 GiB disk grown to 96 GiB beneath its mounts, `--check` noted 32
+  GiB past `podman`. The step grew `podman` into them, moved the table's
+  copy to the disk's end, which `sfdisk --verify` passed, and left `backup`,
+  the home's files and the archive as they were. A second run grew nothing.
+  An XFS `podman` on a 16 GiB disk grown to 24 GiB was grown, filesystem
+  and all, while mounted. Room past a `backup` after `podman` was left
+  unused, and said so.
+- Skipped: ext4 grown while mounted. The container lacked
+  `CAP_SYS_RESOURCE`, which the kernel asks of `resize2fs` online, so the
+  step named the refusal and exited 1, `podman` already grown. A VM's root
+  holds it.
 - The disk kept and the VM rebuilt, it was taken as it was, its files at a
   home that did not exist. The same disk given to the personal VM was
   refused, naming the `apps` archives on it, and nothing was mounted.

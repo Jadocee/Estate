@@ -14,7 +14,9 @@
 # archives, and podman, the rest. A disk already holding a filesystem
 # labelled podman, ext4 or XFS, keeps it as it is, with one labelled backup
 # beside it if it has one, unless its backup filesystem holds another VM's
-# archives. Any other disk is refused untouched. Each is
+# archives. Any other disk is refused untouched. A disk grown on the host has
+# podman, when it is the last partition, grown into the room, its filesystem
+# with it, while mounted. Each is
 # mounted by its label from /etc/fstab with nofail, podman at STACK_HOME and
 # backup at BACKUP_DEST's parent. What either directory held on the VM's own
 # disk is copied onto its filesystem first and then removed from beneath it,
@@ -77,6 +79,27 @@ dropin_text() {
   printf '%s\n' "# Written by tools/data-disk.sh: the account's home is on the data disk." \
     "[Unit]" "RequiresMountsFor=${HOME_DIR}"
 }
+# A disk grown on the host keeps its partitions as they were. The last of
+# them, and the bytes past its end, by the kernel's own account in sysfs,
+# whose sectors are 512 bytes whatever the disk's. A MiB is kept back for
+# the GPT's copy at the end and the table's alignment.
+last_part() {
+  local name="${1##*/}" p e end=0 last=""
+  for p in "/sys/class/block/${name}/${name}"*; do
+    [[ -f "${p}/partition" ]] || continue
+    e=$(( $(<"${p}/start") + $(<"${p}/size") ))
+    (( e > end )) && { end=${e}; last="/dev/${p##*/}"; }
+  done
+  echo "${last} ${end}"
+}
+room_after() {
+  local end
+  end="$(last_part "$1")"
+  end="${end##* }"
+  (( end > 0 )) || { echo 0; return 0; }
+  echo $(( ($(<"/sys/class/block/${1##*/}/size") - end) * 512 - (1 << 20) ))
+}
+gib() { echo $(( ($1 + GIB / 2) / GIB )); }
 
 if [[ ! -b "${DISK}" ]]; then
   if [[ "${mode}" == check ]]; then
@@ -114,6 +137,16 @@ if [[ "${mode}" == check ]]; then
     [[ -z "${opts}" || ",${opts}," == *,nofail,* ]] ||
       bad "LABEL=${label}'s line in ${FSTAB} has no nofail, so a disk missing at boot stops the VM in emergency mode: make storage adds it"
   done
+  room="$(room_after "${dev}")"
+  if (( room >= GIB )); then
+    last="$(last_part "${dev}")"
+    last="${last% *}"
+    if [[ "$(probe "${last}" LABEL)" == podman ]]; then
+      note "$(gib "${room}") GiB at the end of ${DISK} lie past podman, its last partition: make storage grows podman into them"
+    else
+      note "$(gib "${room}") GiB at the end of ${DISK} lie past ${last}, which is not podman, so make storage leaves them unused"
+    fi
+  fi
   if [[ -n "$(labelled "${dev}" podman)" ]]; then
     if cmp -s "${DROPIN}" <(dropin_text); then
       ok "user@${PUID}.service requires ${HOME_DIR}'s mount, so the stack waits for the data disk"
@@ -297,4 +330,48 @@ for pair in "${podman_part} ${HOME_DIR}" "${backup_part} ${BACKUP_MOUNT}"; do
   mount "${at}"
   echo "Mounted ${part} at ${at}."
 done
+
+# A disk grown on the host (the gateway's docs/08-proxmox.md §10): podman,
+# when it is the last partition, is grown into the room, and its filesystem
+# with it, both while mounted. The filesystem is grown on every run, which
+# also finishes a run stopped between the two, and does nothing when it fills
+# its partition already. A failure is said, and the account started again
+# before the step exits 1.
+grow_podman() {
+  local part room last num fs said
+  part="$(readlink -f "${podman_part}")"
+  room="$(room_after "${dev}")"
+  if (( room >= GIB )); then
+    last="$(last_part "${dev}")"
+    last="${last% *}"
+    if [[ "${last}" != "${part}" ]]; then
+      echo "$(gib "${room}") GiB at the end of ${DISK} lie past ${last}, which is not podman, so they are left unused."
+    else
+      num="$(<"/sys/class/block/${part##*/}/partition")"
+      echo "Growing ${part}, labelled podman, by $(gib "${room}") GiB into the end of ${DISK}, which grew."
+      said="$(
+        {
+          { [[ "$(probe "${dev}" PTTYPE)" != gpt ]] ||
+            sfdisk --no-reread --no-tell-kernel --relocate gpt-bak-std "${dev}"; } &&
+            printf ',+\n' | sfdisk --force --no-reread --no-tell-kernel --wipe-partitions never -N "${num}" "${dev}" &&
+            partx -u --nr "${num}" "${dev}"
+        } 2>&1
+      )" || { echo "Growing ${part} failed, and its filesystem is as it was: ${said}" >&2; return 1; }
+    fi
+  fi
+  fs="$(probe "${part}" TYPE)"
+  if [[ "${fs}" == xfs ]]; then
+    said="$(xfs_growfs "${HOME_DIR}" 2>&1)" || { echo "xfs_growfs could not grow ${HOME_DIR}: ${said}" >&2; return 1; }
+    [[ "${said}" == *"data blocks changed"* ]] || return 0
+  else
+    said="$(resize2fs "${part}" 2>&1)" || { echo "resize2fs could not grow ${part}: ${said}" >&2; return 1; }
+    [[ "${said}" != *"Nothing to do"* ]] || return 0
+  fi
+  echo "podman's filesystem now fills ${part}, $(gib "$(blockdev --getsize64 "${part}")") GiB."
+}
+grow_failed=0
+if [[ "$(findmnt -nro SOURCE --mountpoint "${HOME_DIR}" 2>/dev/null)" == "$(readlink -f "${podman_part}")" ]]; then
+  grow_podman || grow_failed=1
+fi
 start_account
+exit "${grow_failed}"

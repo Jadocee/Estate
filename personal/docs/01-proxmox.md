@@ -87,8 +87,10 @@ account's home, `/var/lib/selfhost-personal/podman`, where Podman keeps the
 images and containers, and moves what either held there onto it. The
 account's services then wait for the home's mount, so a data disk missing at
 boot keeps the stack down rather than letting Podman start afresh on the OS
-disk. `make smoke` checks both mounts. A VM made without a data disk is told
-so, and keeps both on its OS disk.
+disk. `make smoke` checks both mounts. A disk grown on the host is taken up
+by the same step, `podman` grown into it while mounted (the gateway's
+docs/08-proxmox.md, section 10). A VM made without a data disk is told so,
+and keeps both on its OS disk.
 
 `CONFIG_ROOT` (`/srv/personal/config` by default) is a directory on the OS
 disk, and `BACKUP_DEST` (`/srv/backup/personal`) one on the data disk's

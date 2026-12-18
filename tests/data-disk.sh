@@ -7,7 +7,8 @@
 # disk and leave nothing beneath it. With no systemd in the container, the
 # account's manager is neither stopped nor started here: tests/proxmox-vm.sh
 # does that in a booted VM. Each case states what it expects, and the run
-# exits 1 if any does not hold. Run it when the script changes.
+# exits 1 if any does not hold. A case the container cannot run is skipped,
+# and named. Run it when the script changes.
 #
 #   tests/data-disk.sh    needs Podman, or Docker, that can run a privileged
 #                         container with loop devices, and Debian's archive
@@ -29,6 +30,7 @@ fi
 # --- inside the container, as root -------------------------------------------
 passed=0
 failed=0
+skipped=0
 section() { printf '\n== %s\n' "$1"; }
 expect() {
   local what="$1"
@@ -40,6 +42,7 @@ expect() {
     [[ -z "${out:-}" ]] || tail -n 15 <<<"${out}" | sed 's/^/      | /'
   fi
 }
+skip() { skipped=$((skipped + 1)); printf 'SKIP  %s\n' "$1"; }
 has() { grep -qF -- "$2" <<<"$1"; }
 lacks() { ! grep -qF -- "$2" <<<"$1"; }
 W=/work/apps
@@ -52,6 +55,9 @@ tune() { tune2fs -l "$1" | sed -n "s/^$2: *//p"; }
 label_of() { blkid -p -o value -s LABEL "$1" 2>/dev/null; }
 type_of() { blkid -p -o value -s TYPE "$1" 2>/dev/null; }
 src_of() { findmnt -nro SOURCE --mountpoint "$1" 2>/dev/null; }
+# The kernel grows a mounted ext4 for a holder of CAP_SYS_RESOURCE alone, and
+# a privileged container has it only where its engine does.
+resource_cap() { (( (0x$(sed -n 's/^CapEff:[[:space:]]*//p' /proc/self/status) >> 24) & 1 )); }
 
 export DEBIAN_FRONTEND=noninteractive
 printf '#!/bin/sh\nexit 101\n' >/usr/sbin/policy-rc.d
@@ -226,6 +232,34 @@ expect "the step puts each back" bash -c '[[ $1 -eq 0 && "$2" == *"Added nofail 
 run --check
 expect "... and --check passes" clean "OK    user@2000.service requires"
 
+section "the disk grown on the host"
+home_before="$(manifest "${H}")" backup_before="$(manifest "${B}")"
+truncate -s 96G /disks/blank.img
+losetup -c "${DEV}"
+run --check
+expect "--check notes the room past podman" has "${out}" "note  32 GiB at the end of ${DD} lie past podman, its last partition: make storage grows podman into them"
+run
+expect "podman grown into it while mounted" has "${out}" "Growing ${DEV}p2, labelled podman, by 32 GiB into the end of ${DD}, which grew."
+expect "... nothing of sfdisk's said" lacks "${out}" "GPT"
+expect "... the table sound, its copy at the disk's end" bash -c 'sfdisk --verify "$1" 2>&1 | grep -q "No errors detected"' _ "${DEV}"
+if resource_cap; then
+  expect "... exit 0, its filesystem with it" done_with "podman's filesystem now fills ${DEV}p2, 83 GiB."
+  expect "... as df sees it" bash -c '[[ "$(df -BG --output=size "$1" | tail -n 1 | tr -d " G")" -ge 82 ]]' _ "${H}"
+else
+  skip "ext4 grown while mounted: this container lacks CAP_SYS_RESOURCE"
+  expect "... the kernel's refusal said, the partition grown regardless" refused "resize2fs could not grow ${DEV}p2"
+  umount "${H}"
+  e2fsck -fp "${DEV}p2" >/dev/null && resize2fs "${DEV}p2" >/dev/null 2>&1
+  mount "${H}"
+fi
+expect "... still mounted, backup untouched" test "$(src_of "${H}") $(src_of "${B}") $(blockdev --getsize64 "${DEV}p1")" = "${DEV}p2 ${DEV}p1 $((13107 << 20))"
+expect "... the home's files and the archive whole" test "$(manifest "${H}")$(manifest "${B}")" = "${home_before}${backup_before}"
+run
+expect "again: nothing grown" bash -c '[[ $1 -eq 0 && "$2" != *Growing* && "$2" != *"now fills"* ]]' _ "${rc}" "${out}"
+run --check
+expect "... and --check notes nothing" clean "OK    user@2000.service requires"
+expect "... no room named" lacks "${out}" "GiB at the end of"
+
 section "the disk kept, the VM rebuilt"
 printf 'kept\n' >"${H}/kept"
 unmount
@@ -289,6 +323,22 @@ expect "XFS labelled podman, and no backup: mounted, BACKUP_DEST left where it i
   bash -c '[[ $1 -eq 0 && "$(findmnt -nro SOURCE --mountpoint "$3")" == "${4}p1" && "$2" == *"no filesystem labelled backup, so BACKUP_DEST stays where it is"* ]]' _ "${rc}" "${out}" "${H}" "${DEV}"
 run --check
 expect "... --check notes the archives on the VM's own disk" has "${out}" "note  ${DD} has no filesystem labelled backup, so BACKUP_DEST is on the VM's own disk"
+truncate -s 24G /disks/xfs.img
+losetup -c "${DEV}"
+run
+expect "XFS grown into a disk grown by 8 GiB" bash -c '[[ $1 -eq 0 && "$2" == *"Growing ${3}p1, labelled podman, by 8 GiB"* && "$2" == *"filesystem now fills ${3}p1, 24 GiB."* ]]' _ "${rc}" "${out}" "${DEV}"
+expect "... XFS itself the size of its partition" bash -c '[[ "$(df -BG --output=size "$1" | tail -n 1 | tr -d " G")" -ge 23 ]]' _ "${H}"
+run
+expect "... again: nothing grown" bash -c '[[ $1 -eq 0 && "$2" != *Growing* && "$2" != *"now fills"* ]]' _ "${rc}" "${out}"
+undisk
+disk notlast 16G
+table 4096 1024
+mkfs.ext4 -q -L podman "${DEV}p1"
+mkfs.ext4 -q -L backup "${DEV}p2"
+run --check
+expect "podman not the last partition: --check says the room stays unused" has "${out}" "note  11 GiB at the end of ${DD} lie past ${DEV}p2, which is not podman, so make storage leaves them unused"
+run
+expect "... the step says so and grows nothing" bash -c '[[ $1 -eq 0 && "$2" == *"11 GiB at the end of"*"lie past ${3}p2, which is not podman, so they are left unused."* && "$2" != *Growing* && "$(blockdev --getsize64 "${3}p1")" == $((4096 << 20)) ]]' _ "${rc}" "${out}" "${DEV}"
 undisk
 
 section "a disk of 1.1 TiB"
@@ -306,5 +356,5 @@ expect "exit 0, podman at the personal account's home" bash -c '[[ $1 -eq 0 && "
 expect "... and its manager made to wait for it" test "$(tail -n 1 "${DROPIN}")" = "RequiresMountsFor=/var/lib/selfhost-personal/podman"
 undisk
 
-printf '\n%d passed, %d failed\n' "${passed}" "${failed}"
+printf '\n%d passed, %d failed, %d skipped\n' "${passed}" "${failed}" "${skipped}"
 (( failed == 0 ))
