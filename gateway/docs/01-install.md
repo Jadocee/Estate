@@ -425,12 +425,12 @@ bound to them:
   sees it.
 
 **`PI_LAN_IP`** is the address your SSH session is most likely using. The switch
-removes the old one, so `dmz-setup.sh` refuses the reload outside tmux or screen.
-Run it inside `tmux` or from a console, then connect to the new address, run
-`tmux attach` and type `keep` there. The router needs
-the same change before anything else works, in the WireGuard forward, the static
-route to the DMZ and the advertised DNS. Each device picks up the advertised DNS
-only when its lease renews, so lower the lease time a lease period beforehand
+removes the old one, so `dmz-setup.sh` refuses the reload outside tmux or
+screen. Run it inside `tmux` or from a console, then connect to the new address,
+run `tmux attach` and type `keep` there. The router needs the same change before
+anything else works, in the WireGuard forward, the static route to the DMZ and
+the advertised DNS. Each device picks up the advertised DNS only when its lease
+renews, so lower the lease time a lease period beforehand
 ([05-router.md](05-router.md) §2). With failover on, DHCP advertises
 `${DNS_VIP}`, which does not move.
 

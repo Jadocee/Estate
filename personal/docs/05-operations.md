@@ -39,11 +39,11 @@ Upstream has numbered no image since 2.30.0 (docs/gaps.md, item 44), so
 
 Three pins move together, never one alone: Actual's server in
 `stacks/budget.yaml`, `@actual-app/api` in `tools/household/package.json`
-and its lock file, and the household job's tag, `personal-household:<version>`.
-The job runs Actual's budget engine itself, and a release apart it can refuse
-the server's migrations. `make check-tags` and `make validate` both fail them
-apart, and docs/06-household.md, section 9, gives the steps, the job's own
-tests at the new version among them.
+and its lock file, and the household job's tag,
+`personal-household:<version>`. The job runs Actual's budget engine itself,
+and a release apart it can refuse the server's migrations. `make check-tags`
+and `make validate` both fail them apart, and docs/06-household.md, section
+9, gives the steps, the job's own tests at the new version among them.
 
 The gateway's admin dashboard reads the same check: a timer on the Pi runs
 this directory's `scripts/check-tags.sh --json --min-age 3` and shows which

@@ -5748,8 +5748,8 @@ through the router: `gateway.nft`'s `output` chain accepts it, and the host's
 last resolver is public, so a Pi whose AdGuard is down still reports it. The
 body is the reasons, naming variables, never values. Healthchecks keeps the WAN
 address and curl's version with each ping. The check has a period of 5 minutes
-and a grace of 10, made by setup's heartbeat step or by hand (docs/01-install.md,
-and The heartbeat's check is made from a key used once).
+and a grace of 10, made by setup's heartbeat step or by hand
+(docs/01-install.md, and The heartbeat's check is made from a key used once).
 
 **What a naive change would break.** One check pinged by both hosts stays up
 while either lives, and hides the other's silence. A ping sent before the

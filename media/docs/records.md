@@ -908,8 +908,8 @@ help, adds an Arabic translation and moves its base to Alpine 3.25. The
 files the stack and `validate.sh` cite are unchanged. Under Podman 4.9.3
 it started as v1.1.1 and logged no error.
 
-On 2026-12-02, 1.1.0 on the rendered file, against stand-ins for Sonarr and Radarr each holding
-one finished download, on a test host's Docker.
+On 2026-12-02, 1.1.0 on the rendered file, against stand-ins for Sonarr and
+Radarr each holding one finished download, on a test host's Docker.
 
 - Both were extracted within 15 seconds, at 664 and 775 under `UMASK` 002
   and at 644 and 755 under 022, every file `PUID`'s.

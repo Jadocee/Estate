@@ -1021,9 +1021,10 @@ before the quiet hours' new holds and the refusal below, 201 of 201.
 - In the container, the kernel's settings were neither written nor read, and
   `--check` noted it. Outside the test, its kernel code ran in a privileged
   Debian 13 container with systemd 257 and its own network namespace, the
-  container check stood aside: it wrote `/etc/sysctl.d/60-selfhost-hardening.conf`
-  equal to `tools/kernel-hardening.conf`, `systemd-sysctl` applied it and
-  `--check`'s lines passed, noting the settings the machine's kernel lacked.
+  container check stood aside: it wrote
+  `/etc/sysctl.d/60-selfhost-hardening.conf` equal to
+  `tools/kernel-hardening.conf`, `systemd-sysctl` applied it and `--check`'s
+  lines passed, noting the settings the machine's kernel lacked.
 - `--quiet-hours` against a sysfs of stand-ins: a bridge port, a guest's tap
   port and the clock's alarm, with VM 101 holding a card and VM 102 holding
   one in a snapshot alone. Refused with nothing written: `--sleep` alone and
@@ -1031,16 +1032,16 @@ before the quiet hours' new holds and the refusal below, 201 of 201.
   the settings, the script, the two units, the timer and the resume hook,
   enabled the timer, armed Wake-on-LAN on the port and printed its address
   as the Pi's `PROXMOX_MAC`. A second run kept suspend and changed nothing.
-- `selfhost-quiet --dry-run`, against answers written for the stand-in
-  `curl`, stayed up and said why for each of: the Pi not answering, no hours
-  named, outside the hours, no traffic measure yet, a request five minutes
-  before, no count of the requests from the Pi, about 100 KiB/s of traffic
-  and the hold file. Idle, it would suspend until the hours' end. The real run set the
-  alarm to that minute, shut VM 101 down, left VM 102 running, suspended and
-  listed VM 101. `--woke` started it, cleared the alarm and the list, and the
-  next run stayed up as just woken. With poweroff it listed every running
-  guest, shut none down itself and powered off. `--check` passed, failed
-  Wake-on-LAN off, and `--quiet-hours off` removed every file.
+- `selfhost-quiet --dry-run`, against answers written for the stand-in `curl`,
+  stayed up and said why for each of: the Pi not answering, no hours named,
+  outside the hours, no traffic measure yet, a request five minutes before, no
+  count of the requests from the Pi, about 100 KiB/s of traffic and the hold
+  file. Idle, it would suspend until the hours' end. The real run set the alarm
+  to that minute, shut VM 101 down, left VM 102 running, suspended and listed VM
+  101. `--woke` started it, cleared the alarm and the list, and the next run
+  stayed up as just woken. With poweroff it listed every running guest, shut
+  none down itself and powered off. `--check` passed, failed Wake-on-LAN off,
+  and `--quiet-hours off` removed every file.
 - With stand-ins for `ss` and `pgrep`, the dry run stayed up for a client on
   the LAN connected to the web UI and SSH, naming it once, and not for the
   host's own connections or the Pi's, at the address curl reached. With no

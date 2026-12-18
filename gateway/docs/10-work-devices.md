@@ -392,13 +392,13 @@ iifname "${LAN_IF}" ip saddr != @lan_nets drop comment "a routed network nothing
 
 Whatever the router routes to the Pi from a network that `.env` does not name
 would then reach no published port and no DMZ host. It covers this segment, any
-later one and a router rule lost in a firmware update. The IoT and work
-networks bear its cost. Their DNS needs no change on the Pi today (09-iot.md
-§7), but would then need an accept of its own above the drop: `iot_forward`'s
-for the IoT network once `IOT_SUBNET` is set, and one like it naming
-`WORK_SUBNET`. `make validate` would walk the rule as it walks `iot_forward`. Nothing else forwarded arrives on `${LAN_IF}` from outside
-the LAN. Replies are established and the WireGuard port terminates on the host.
-The router forwards nothing else.
+later one and a router rule lost in a firmware update. The IoT and work networks
+bear its cost. Their DNS needs no change on the Pi today (09-iot.md §7), but
+would then need an accept of its own above the drop: `iot_forward`'s for the IoT
+network once `IOT_SUBNET` is set, and one like it naming `WORK_SUBNET`.
+`make validate` would walk the rule as it walks `iot_forward`. Nothing else
+forwarded arrives on `${LAN_IF}` from outside the LAN. Replies are established
+and the WireGuard port terminates on the host. The router forwards nothing else.
 
 ## 9. Looking after the devices
 

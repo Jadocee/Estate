@@ -1,14 +1,14 @@
 # apps/
 
-The household's utilities, for the Proxmox VM behind
-[gateway/](../gateway): SearXNG for
-search, BentoPDF, IT-Tools and CyberChef, and, each behind a profile of its
-own, PrivateBin, ConvertX, changedetection.io and the Omada controller for
-the access point and the switch. Nothing is reachable except through the
-gateway on the Pi, but the controller's own ports, which its devices dial. The gateway publishes nothing to the internet:
-from outside the house, the stack is reached over WireGuard, under the
-private `${DOMAIN}`. Every route asks for an Authentik session first, with
-its second factor, and behind it most of these apps ask for nothing more.
+The household's utilities, for the Proxmox VM behind [gateway/](../gateway):
+SearXNG for search, BentoPDF, IT-Tools and CyberChef, and, each behind a
+profile of its own, PrivateBin, ConvertX, changedetection.io and the Omada
+controller for the access point and the switch. Nothing is reachable except
+through the gateway on the Pi, but the controller's own ports, which its
+devices dial. The gateway publishes nothing to the internet: from outside
+the house, the stack is reached over WireGuard, under the private
+`${DOMAIN}`. Every route asks for an Authentik session first, with its
+second factor, and behind it most of these apps ask for nothing more.
 
 The gateway authenticates, terminates TLS and routes. This directory runs
 what it routes to, and enforces on the VM what the gateway's design assumes

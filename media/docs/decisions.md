@@ -117,10 +117,10 @@ own OOM killer chooses a container.
 
 `initcall_blacklist=sysfb_init` sits beside `iommu=pt` on the host's kernel
 command line, written by `gateway/scripts/proxmox-host.sh --gpu` whenever
-the host booted on the card, with GRUB's editor the way back for one boot. The VM's **Start
-at boot** stays off until passthrough is proven, and the docs give the AMD
-firmware's settings by their usual names (docs/01-proxmox.md, sections 1, 3
-and 5).
+the host booted on the card, with GRUB's editor the way back for one boot.
+The VM's **Start at boot** stays off until passthrough is proven, and the
+docs give the AMD firmware's settings by their usual names
+(docs/01-proxmox.md, sections 1, 3 and 5).
 
 **Why.** The Ryzen 5 2600 has no integrated graphics, so the card the VM
 takes is the host's only display, and the firmware's framebuffer on it keeps
@@ -210,11 +210,11 @@ initramfs.
 
 **Why.** A first boot with the card would load `nouveau`, the kernel's own
 driver, on it, which then holds the card from NVIDIA's driver until a
-reboot. The blacklist must be in the initramfs before the next boot, and
-the script waits for cloud-init to finish, the rebuild included, before it
-shuts the VM down. Attached afterwards, a first boot that fails is removed and run again
-with neither the card nor the disk in it, and a card that fails to start
-leaves the VM made all the same, to start without it.
+reboot. The blacklist must be in the initramfs before the next boot, and the
+script waits for cloud-init to finish, the rebuild included, before it shuts
+the VM down. Attached afterwards, a first boot that fails is removed and run
+again with neither the card nor the disk in it, and a card that fails to
+start leaves the VM made all the same, to start without it.
 
 **What a naive change would break.** The card at the first boot: `nouveau`
 takes it, and the `gpu` step must ask for a reboot. The blacklist without
@@ -1332,8 +1332,9 @@ terminal while `.env` holds none. A secret already set is kept.
 
 **Why.** The gateway derives its copy of each client's secret from the same
 seed, as its decisions page says, so the seed is the one value copied to
-this VM, once, however many clients it serves. Without the seed nothing here needs the gateway to start: Jellyfin and qui
-keep their own logins, and Homarr has none until it is set.
+this VM, once, however many clients it serves. Without the seed nothing here
+needs the gateway to start: Jellyfin and qui keep their own logins, and
+Homarr has none until it is set.
 
 **What a naive change would break.** Failing the `env` step without the
 seed fails a VM installed before the gateway.
@@ -2185,10 +2186,10 @@ motion. The banner's rule sits at its end (the next section).
 A pane rises a little under the pointer, and its glass, rim and sheen
 brighten together through one registered property, `--lg-lift`, which the
 stylesheet registers for the whole page from Homarr's `<style>` in the
-page's head. A registered property animates where a gradient does not, so no layer
-moves. The sheen once slid as a box, and its edge showed inside the pane
-as a second, smaller rim, while the fill snapped from one gradient to the
-next.
+page's head. A registered property animates where a gradient does not, so no
+layer moves. The sheen once slid as a box, and its edge showed inside the
+pane as a second, smaller rim, while the fill snapped from one gradient to
+the next.
 
 It hides the notebook's count of words and characters, which no option of
 Homarr's hides, and every board's colours, which `homarr.sh` holds, are
@@ -2665,20 +2666,20 @@ root. A recording reads its channel from uWSGI at `http://127.0.0.1:5656`,
 not from the container named `web` that modular mode otherwise asks
 (`apps/channels/tasks.py`, `get_dvr_stream_base_url`).
 
-`scripts/dispatcharr-db.sh` makes `CONFIG_ROOT/dispatcharr-db`, and on a host
-that ran the all-in-one image it first carries that image's cluster. It
+`scripts/dispatcharr-db.sh` makes `CONFIG_ROOT/dispatcharr-db`, and on a
+host that ran the all-in-one image it first carries that image's cluster. It
 stops Dispatcharr, starts the old cluster with the release that wrote it in
 a container with no network, and dumps it. The pinned Postgres makes a new
 cluster in a staging directory, the dump is replayed into it in one
 transaction, and each table's rows are counted against the old cluster's.
-Only then is the directory renamed. The new cluster is made under the stack's
-read-only root, `/dev/shm` with it, where initdb picks System V shared
-memory, as it does for a cluster the stack makes. The old cluster and the
-dump stay until `make dispatcharr-db DROP_OLD=1`. setup.sh's stack step, `make up`,
-`restart` and `update` run the script, and once the directory exists it
-does nothing. Nothing else makes the directory but `restore.sh`, so a stack
-started without it finds the bind missing and Podman refuses to start the
-database, rather than an empty one taking the old one's place.
+Only then is the directory renamed. The new cluster is made under the
+stack's read-only root, `/dev/shm` with it, where initdb picks System V
+shared memory, as it does for a cluster the stack makes. The old cluster and
+the dump stay until `make dispatcharr-db DROP_OLD=1`. setup.sh's stack step,
+`make up`, `restart` and `update` run the script, and once the directory
+exists it does nothing. Nothing else makes the directory but `restore.sh`,
+so a stack started without it finds the bind missing and Podman refuses to
+start the database, rather than an empty one taking the old one's place.
 
 The same script makes Django's secret, `/data/jwt`, or hands it to `PUID`,
 before every start. The web makes it as root, mode 0600, and only while it

@@ -202,14 +202,14 @@ neither of you (Privacy, below).
    - **The job's own account in Actual**, `actual-bot`: an ordinary user,
      and a session that never expires (`ACTUAL_TOKEN_EXPIRATION=never`),
      whose token it writes to `.env` as `HOUSEHOLD_TOKEN`. It writes both
-     into Actual's account database as Actual's own OpenID sign-in would,
-     as the stack's account, which owns that database. Actual checks a
-     session's token against its sessions and users alone (`validate-user.ts`
-     at 26.12.0), so the job needs no sign-in, and reaches Actual straight over
-     `personal_apps`, with neither Traefik nor Authentik in the way. Only
-     once Actual has its owner: the first named account to sign in becomes
-     the owner, and the job's made first would take that. It then fails,
-     naming the address to sign in at.
+     into Actual's account database as Actual's own OpenID sign-in would, as
+     the stack's account, which owns that database. Actual checks a
+     session's token against its sessions and users alone
+     (`validate-user.ts` at 26.12.0), so the job needs no sign-in, and
+     reaches Actual straight over `personal_apps`, with neither Traefik nor
+     Authentik in the way. Only once Actual has its owner: the first named
+     account to sign in becomes the owner, and the job's made first would
+     take that. It then fails, naming the address to sign in at.
    - **The budgets.** A budget `.env` names that Actual does not have is
      made, as Actual's own interface makes a new file, with its default
      categories, once that partner has signed in. As the run ends it is
