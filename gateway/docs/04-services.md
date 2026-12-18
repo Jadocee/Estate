@@ -275,13 +275,11 @@ for its report export, and its application is bound to `gateway-admins`
 | The access log | the `searxng` router writes none, since every search is in its URL (docs/decisions.md, SearXNG's router writes no access log) | SearXNG searches by GET and logs no queries itself |
 | Shared values | `DOMAIN`, `VM_APPS_HOST`, `PI_LAN_IP`, `ADMIN_SUBNET` | the same names, holding the same values |
 
-Two of the utilities lose a feature, accepted rather than worked around
-(docs/decisions.md, IT-Tools is framed by its own origin). BentoPDF loses its
-Office conversions in Safari, which does not support the cross-origin isolation
-BentoPDF asks for. SearXNG loses its OpenSearch one-click add and suggestions to
-forward auth, so add the engine by hand as
-`https://search.${DOMAIN}/search?q=%s`. IT-Tools' visual subnet calculator,
-which frames a page of its own, draws, since its route is on
+One of the utilities loses a feature, accepted rather than worked around
+(docs/decisions.md, IT-Tools is framed by its own origin). SearXNG loses its
+OpenSearch one-click add and suggestions to forward auth, so add the engine by
+hand as `https://search.${DOMAIN}/search?q=%s`. IT-Tools' visual subnet
+calculator, which frames a page of its own, draws, since its route is on
 `chain-household-sameorigin`. That chain sends `X-Frame-Options: SAMEORIGIN`, as
 Jellyfin's does, where every other route sends `DENY`.
 

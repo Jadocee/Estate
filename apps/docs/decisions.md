@@ -741,8 +741,13 @@ googlefonts' `noto-cjk` and `noto-fonts` its font loader names on
 `rawcdn.githack.com`, fetched from GitHub's raw host against a sha256 each
 and served at `/gh/` on the same paths. Its PDF editor's stylesheet imports
 Open Sans from Google mid-sheet, where every browser ignores an `@import`,
-so the dead import goes. The Content-Security-Policy then admits no host but
-the site's own. The service worker's cache takes a name of its own, so a
+so the dead import goes. The tools' Content-Security-Policy then admits no
+host but the site's own, the bare `https:` upstream lets images load from
+gone with the rest. They ask for the cross-origin isolation LibreOffice's
+Office conversions need with `Cross-Origin-Embedder-Policy: require-corp`,
+which Safari honours. Upstream's `credentialless` is a value Safari ignores,
+and with nothing loaded from another host the two admit the same. The
+service worker's cache takes a name of its own, so a
 browser that kept upstream's files under the same names drops them as the
 new worker starts.
 
@@ -750,15 +755,17 @@ No step reaches the network, and the stack never pulls the image
 (`pull_policy: never`). `setup.sh`'s stack step and `make build` build it,
 in seconds when nothing changed. The build fails if any file but
 documentation still names jsDelivr, if a package goes unasked for, if a font
-the loader names is missing, or if the service worker is not the shape the
-rewrite was written for. `validate.sh` holds the tag to the release the
+the loader names is missing, if the service worker is not the shape the
+rewrite was written for, or if the tools' policy is not `require-corp` with
+images from the site alone. `validate.sh` holds the tag to the release the
 Dockerfile builds from, its packages to npm's registry with a sha256 each
 and `ORIGIN` to the route. OCR reads English alone, its one language served,
 and another fails rather than asking elsewhere.
 
 **What a naive change would break.** Upstream's image alone sends every
 browser to jsDelivr for its engines, and a pin moved without the packages
-its release names fails the build.
+its release names fails the build. Upstream's `credentialless` put back
+leaves Safari without isolation, and its Office conversions with it.
 
 ### The maintained IT-Tools fork (2026-10-09)
 

@@ -399,15 +399,26 @@ and no error logged.
 
 Not run: its operations in a browser. On this VM.
 
-### BentoPDF (2026-11-19)
+### BentoPDF (2026-12-18)
 
-At its pin, as built here: the build's own checks passed, and the page, a
-package and a font came from the site, which named neither jsDelivr nor
-githack and whose policy names no other host. On 2026-11-03, in Chromium,
-merge, PDF to text, PDF/A, compression and OCR each worked, and the browser
-asked no host but the site.
+At its pin, as built here with `ORIGIN` `http://localhost:18080`, by Podman
+4.9.3 from a copy of the Dockerfile whose `ADD --checksum` lines were
+`COPY`s of the same 41 files, each checked against its sum first, since
+that Podman lacks `--checksum`. The build's own checks passed, the tools'
+policy and `require-corp` among them. Served from a copy of its nginx
+configuration without the IPv6 listen (docs/gaps.md, item 8), Word to PDF,
+Markdown to PDF, LibreOffice's worker and its engine each sent
+`Cross-Origin-Embedder-Policy: require-corp` and admitted images from the
+site alone. `/docs` kept upstream's `credentialless` and its policy.
 
-Not run: its tools in a browser at the pin. On this VM.
+In Chromium, Word to PDF converted a one-paragraph `.docx` to a one-page
+PDF in 4 seconds, `crossOriginIsolated` true. So was it on the home page,
+Markdown to PDF, OCR and merge. The browser asked no host but the site, and
+no request failed.
+
+Not run: Safari (docs/gaps.md, item 2). Merge, PDF to text, PDF/A,
+compression and OCR at the pin, which last worked in Chromium on 2026-11-03.
+On this VM.
 
 ### ConvertX (2026-10-30)
 

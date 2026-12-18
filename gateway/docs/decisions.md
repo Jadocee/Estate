@@ -3509,9 +3509,8 @@ since it sends `frame-ancestors 'self'`, which browsers honour over the header.
 The variant is a chain of its own, not a header middleware beside the chain,
 because a router's one middleware is its chain (invariant 2).
 
-Two other losses are accepted: BentoPDF's Office conversions in Safari, which
-lacks the `credentialless` isolation BentoPDF asks for, and SearXNG's OpenSearch
-add and suggestions, for which no route is carved out of forward auth.
+One other loss is accepted: SearXNG's OpenSearch add and suggestions, for which
+no route is carved out of forward auth.
 `make validate` fails the variant unless it is `security-headers` but for that
 header, the chain unless it is `chain-household`'s with the variant in its
 place, and any router on it but `it-tools`.

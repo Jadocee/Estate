@@ -5,14 +5,15 @@ such as "section 7, item 17" reads here. A gap that closes is removed, and
 its fix is described where it now lives. A new gap takes the next number,
 35.
 
-### 2. BentoPDF's Office conversions likely fail in Safari
+### 2. BentoPDF's Office conversions have not run in Safari
 
-Word, Excel, PowerPoint and ODF to PDF run LibreOffice in the browser, which
-needs cross-origin isolation. BentoPDF asks for it with
-`Cross-Origin-Embedder-Policy: credentialless`, which Traefik passes through
-and Safari is reported not to support. Every other tool works without it. It
-has not been tried on an iPhone, where `window.crossOriginIsolated` would
-say.
+Word, Excel, PowerPoint and ODF to PDF run LibreOffice in the browser,
+which needs cross-origin isolation. The image asks for it with
+`Cross-Origin-Embedder-Policy: require-corp`, which Safari honours, in
+place of upstream's `credentialless`, which Safari ignores. Traefik passes
+it through. Word to PDF ran isolated in Chromium (docs/records.md,
+BentoPDF). It has not been tried in Safari or on an iPhone, where
+`window.crossOriginIsolated` would say.
 
 ### 8. The three nginx images have not run with their IPv6 listens
 
