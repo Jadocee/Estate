@@ -884,19 +884,33 @@ item 50).
 
 ## The household ledger
 
-### The harness on Node 26.15.0 (2026-12-11)
+### The harness and its lock on Node 26.15.1 (2026-12-19)
 
 Under root's Podman 4.9.3, the engine the harness runs unless told another.
 
-- The image on node:26.15.0-alpine, a security release with fixes in TLS,
-  HTTP/2 and undici, from a copy of the Dockerfile differing only in its
-  `npm ci` line, which read a cache filled that day from npm's registry,
-  `--offline`, with no network: Node v26.15.0 on Alpine 3.25.0, with
-  OpenSSL 3.5.10 and undici 8.14.1, `better-sqlite3` loading its prebuilt
-  binary, SQLite 3.54.1, no compiler and no npm cache, `/app` the tree's 18
-  files. As 2000, read-only, with no capability, the job answered with its
-  usage and `up-fetch` refused for want of tokens.
-- The tree as committed: 64 of 64 in 153 s through that image.
+- The lock, moved as docs/06-household.md, section 9, says, taken before
+  the three days the estate waits: es-toolkit 1.54.0, fflate 0.8.4,
+  lru-cache 11.6.3 and sax 2.0.0, each from registry.npmjs.org with a
+  sha512 integrity, and nothing else. sax 2.0.0 is a rewrite in TypeScript
+  for Node 22 and later, published from its repository's workflow with
+  provenance. It refuses white space before an XML declaration and reads
+  `\r\n` as `\n`.
+- None of the four is loaded. `@actual-app/api`'s Node bundle carries its
+  own xml2js and sax and requires nothing from `node_modules` but
+  `better-sqlite3`, with no computed `require`. xml2js 0.6.2 over sax 2.0.0
+  read an OFX and a CAMT file as over 1.6.1, apart from those two changes.
+- The image on node:26.15.1-alpine, from a copy of the Dockerfile differing
+  only in its `npm ci` line, which read a cache filled that day from npm's
+  registry, `--offline`, with no network: Node v26.15.1, with OpenSSL
+  3.5.10, `better-sqlite3` loading its prebuilt binary, SQLite 3.54.1, the
+  lock's 35 packages and no npm cache. As 2000, read-only, with no
+  capability, the job answered with its usage.
+- The tree with that lock: 64 of 64 in 155 s through that image, and 64 of
+  64 in 114 s from source on this host's Node 22.
+
+On 2026-12-11, the image on node:26.15.0-alpine, a security release with
+fixes in TLS, HTTP/2 and undici, built the same way, passed 64 of 64 in
+153 s.
 
 The runs below were made on Node 26.14.0.
 
@@ -919,8 +933,7 @@ The runs below were made on Node 26.14.0.
 
 Not run: the job through Podman against a running stack. The image built on
 the VM from npm's registry (docs/gaps.md, item 5). The P4 step against an
-older release. The tree from source on Node 26.15.0, as this host's Node is
-22.
+older release. The tree from source on Node 26, as this host's Node is 22.
 
 ### `make household` and 2Up (2026-12-01)
 

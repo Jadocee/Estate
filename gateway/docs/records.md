@@ -486,6 +486,30 @@ trixie-backports, Go's module proxy and its checksum database: 17 of 17.
   module proxy through a proxy of its own, whose certificate its Podman settings
   gave the build.
 
+### The tests' Debian image (2026-12-19)
+
+`debian:trixie`'s build of 2026-12-18, Debian 13.8 with 78 packages, in place
+of that of 2026-11-23, taken before the three days the estate waits. It is the
+image of each test below, of `tools/go/Containerfile` and of the sandbox's box.
+It moves glibc from 2.41-12+deb13u5 to 2.41-12+deb13u6, OpenSSL's library from
+3.5.9-1~deb13u1 to 3.5.10-1~deb13u1, zstd's to 1.5.7+dfsg-1+deb13u1, and
+`login.defs` and `passwd` from 1:4.17.4-2 to 1:4.17.5-0+deb13u1. Each test ran
+under Podman 4.9.3 on this build:
+
+- `tests/sudo-rs.sh`: 94 of 94.
+- `tests/ssh.sh`: 123 of 123.
+- `tests/host-health.sh`: 34 of 34.
+- `tests/proxmox-host.sh`: 240 of 240.
+- `tests/proxmox-vm.sh --quick`: 69 of 69.
+- `tests/data-disk.sh`: 58 passed, 0 failed and 1 skipped, as before.
+- `tests/media-vm.sh`: 88 passed, 0 failed and 0 skipped, DKMS building
+  NVIDIA's module for trixie's kernel.
+- `tests/age.sh`: 17 of 17, age built afresh at its pin.
+- `tests/sandbox.sh build`: the box's image, with every package
+  `tools/host-packages.txt` names and age at its pin.
+
+Not run: `tests/proxmox-vm.sh` whole, which boots each VM under QEMU.
+
 ### Debian's floors (2026-12-04)
 
 `tools/estate.py floors` against trixie, its point updates and its security
@@ -2063,7 +2087,7 @@ while no Vector ran were not archived, the limit `docker_logs` has.
   archive once for each of Vector's repeated asks: 85 times at 0.59.0, 128 at
   0.60.0 and 69 in the run that proved the fix. With it, once.
 
-### Squid (2026-12-14)
+### Squid (2026-12-19)
 
 - In an isolated box (`tests/sandbox.sh up gateway --isolated --images`),
   Podman 5.4.2 and netavark 1.14.0 with its nftables driver, the box's `eth0`
@@ -2082,11 +2106,19 @@ while no Vector ran were not archived, the limit `docker_logs` has.
 - Not run: the firewall step itself under a running Squid, AdGuard loading
   the filters step's lists while Squid asks it and 172.28.0.12 on the Pi.
 
-- The tag's build of 2026-12-13 against the pin's of 2026-12-11, under Podman
-  4.9.3, taken before the three days the estate waits. Of 5,352 files, only
-  the chisel manifest and the package list changed size. They move Ubuntu's
-  GCC runtime, `gcc-16-base`, `libgcc-s1` and `libstdc++6`, from
-  16-20260322-1ubuntu1 to 16-20260322-1ubuntu1.1. Squid itself was not run.
+- The tag's build of 2026-12-19 against the pin's of 2026-12-17, under Podman
+  4.9.3, taken before the three days the estate waits. Of 5,352 files in the
+  amd64 build and 5,357 in the Pi's arm64 build, 82 changed in each and none
+  was added or removed. They move Perl from 5.40.1-7ubuntu0.6 to
+  5.40.1-7ubuntu0.7, `libtdb1` from 2:1.4.14+samba4.23.6+dfsg-1ubuntu2.4 to
+  2:1.4.14+samba4.23.6+dfsg-1ubuntu2.8 and Pebble from v1.33.4 to v1.33.5. No
+  file of Squid's changed, and both are Squid 7.7.
+- In each amd64 build, `squid-gnutls -k parse` read the `gateway.conf`
+  rendered from `tests/fixtures/gateway.env`, exited 0 and printed the same
+  five warnings. Under Pebble, with `PEBBLE_VERBOSE`, no capability,
+  `no_new_privs` and 2048 PIDs, the new build started Squid 7.7 as
+  `_daemon_`, accepting on port 3128, and stopped with exit 0. Not run: a
+  request through it, or the arm64 build, which this machine cannot run.
 - On 2026-12-02, with its logs on stderr, on Docker 29.9.2, each request's line
   reached the container's log once and Pebble's restart repeated none. Squid's
   stop lines arrived once. `cache-report.sh` read its copy.

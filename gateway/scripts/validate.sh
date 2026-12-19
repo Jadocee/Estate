@@ -6791,7 +6791,7 @@ for method, path, refused in (
 
 # Aurral's onboarding makes an administrator of whoever completes it while
 # Aurral has none, and links Aurral to an aurral.org account
-# (backend/routes/onboarding.ts at v3.4.0). The media VM completes it before
+# (backend/routes/onboarding.ts at v3.4.1). The media VM completes it before
 # Aurral serves, and each request below must still be taken on
 # music.${DOMAIN} by a router on noop@internal, in any case and with a
 # trailing slash, and Aurral's own pages, API, sign-in and Subsonic API by none.

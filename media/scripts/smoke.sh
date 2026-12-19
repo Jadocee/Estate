@@ -566,7 +566,7 @@ fi
 
 # Aurral's onboarding makes an administrator of whoever completes it first,
 # and until then its folder browser answers anyone (backend/routes/
-# onboarding.ts and filesystem.ts at v3.4.0). aurral.sh completes it on a
+# onboarding.ts and filesystem.ts at v3.4.1). aurral.sh completes it on a
 # one-off before Aurral serves. Its image has no cloudflared, so a share link
 # opens no tunnel past the gateway, and limits wrong passwords at its Subsonic
 # API (images/aurral). Its sources, security and Lidarr plugin are as aurral.sh

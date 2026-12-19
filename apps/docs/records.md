@@ -280,17 +280,21 @@ ConvertX 8 at rest, and SearXNG 8 once its server was bound to IPv4.
 
 Not run: on this VM, or ConvertX converting.
 
-### SearXNG (2026-12-18)
+### SearXNG (2026-12-19)
 
-The build of 2026-12-16, `8394d4f5b`, taken before the three days the
-estate waits, changes `searx/utils.py`'s byte and number formatting alone.
-Built from this tree's Dockerfile on Podman 4.9.3 and run as 977:977,
+The build of 2026-12-18, `d370bd309`, taken before the three days the
+estate waits, moves PyYAML to 6.0.5 and curl_cffi to 0.17.1. It lets the
+`xpath` engine ask for a browser's fingerprint and fixes Yahoo's results
+with no text. Upstream's `settings.yml` asks for Firefox's fingerprint for
+`torch` alone, an onion engine this VM's settings remove. Built from this
+tree's Dockerfile on Podman 4.9.3 with no network and run as 977:977,
 read-only with no capability, with `settings.yml` and `limiter.toml`,
-`/healthz` answered 200 within 2 seconds of its start. A search page was
-200 in 3 seconds with no engine reachable, and the tracker list asked
-GitHub first, then ClearURLs' hosts, with no way out to reach them. Python
-3.14.8. `searx/settings.yml`, `tracker_patterns.py`, `webapp.py` and
-Wikipedia's engine are as they were.
+`/healthz` answered 200 within 3 seconds of its start. A search page was
+200 in under half a second with no engine reachable, and the tracker list
+asked GitHub first, then ClearURLs' hosts, with no way out to reach them.
+Its one error was Radio Browser's start, which needs the network. Python
+3.14.8. `searx/utils.py`, `tracker_patterns.py`, `webapp.py`, Wikipedia's
+engine and the limiter's settings and trusted proxies are as they were.
 
 On 2026-12-06, at the pin before, built here from this tree's Dockerfile
 and run in the sandbox's media box on Podman 5.4.2, with this stack's flags
@@ -549,7 +553,18 @@ does not match the password, `convert` on without `CONVERTX_EMAIL`, and
 
 Not run: on this VM, and ConvertX's account through the gateway's route.
 
-### The Omada controller (2026-12-18)
+### The Omada controller (2026-12-19)
+
+On 2026-12-19, the tag's build of that day against the pin's of
+2026-12-18, under Podman 4.9.3 and taken before the three days the estate
+waits. It removes `unzip`, which nothing here runs, and compresses the web
+root's archive again, its files the same. Java's trusted certificates are
+the same 112, and `entrypoint.sh`, `healthcheck.sh`, Java 25.0.5.1 and the
+controller's libraries are as they were. Run as below, from an empty data
+and logs directory with no network, it was up in 39 seconds, `configured`
+false and 6.4.0.53. `/` answered 200 with the same three headers, `CapEff`
+was 0, and Java and MongoDB ran as 1000. It stopped in 7 seconds, exit 143,
+MongoDB's shutdown logged. Trivy was not run on it.
 
 On 2026-12-18, 6.4.0.53 over 6.3.0.112's data, under Podman 4.9.3 and
 taken before the three days the estate waits, each as the stack runs it

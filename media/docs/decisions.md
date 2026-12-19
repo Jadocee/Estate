@@ -4326,7 +4326,7 @@ fall to whichever container took it.
 
 ### Aurral, the household's music app, with the `aurral` profile (2026-12-08)
 
-Aurral 3.4.0 serves `music.${DOMAIN}` on `chain-internal`, built here from
+Aurral 3.4.1 serves `music.${DOMAIN}` on `chain-internal`, built here from
 upstream's image pinned by tag and digest. It runs as `PUID` with no
 capability on a read-only root, `/tmp` a tmpfs, on `media_direct` at
 `172.30.1.97` and `media_apps` at `172.30.3.21`. Of `DATA_ROOT` it sees its
@@ -4346,7 +4346,7 @@ discovery reads and, from a fixed address, the Pi's 443 for Authentik. What
 Lidarr files, Aurral plays and never rewrites. `/config` holds every
 integration's key, so the folder browser stays out of it. Unset,
 `TRUST_PROXY` trusts every private address
-(`backend/middleware/clientAddress.ts` at v3.4.0), and the address it
+(`backend/middleware/clientAddress.ts` at v3.4.1), and the address it
 settles on is the one Aurral's limits count, on sign-in and on every
 request, the Subsonic API's included, and its sessions record. Every request
 from the Pi, Traefik's and its containers' alike, arrives from `PI_LAN_IP`,
@@ -4370,7 +4370,7 @@ on `PATH`. `make smoke` fails a running Aurral that holds it.
 
 **Why.** For a listen link with files, a friend's grant or a lounge, Aurral
 starts a Cloudflare quick tunnel to its own port
-(`backend/services/shareLinks/tunnel.ts` at v3.4.0). That reaches Aurral
+(`backend/services/shareLinks/tunnel.ts` at v3.4.1). That reaches Aurral
 from the internet past the gateway, its sign-in and its LAN rule, and no
 setting turns it off. Without the program, Aurral marks the tunnel
 unavailable and runs on (section 8). The estate's docs/upstream.md holds the
@@ -4394,7 +4394,7 @@ fails a running Aurral without it.
 `/api/auth/login`, but its Subsonic API answers a wrong password with 200
 and the error in the body, under no limit but its 5000 requests a quarter
 hour from one address (`backend/routes/subsonic.ts` and `backend/app.ts`
-at v3.4.0). That was 20,000 guesses an hour from one address inside
+at v3.4.1). That was 20,000 guesses an hour from one address inside
 `chain-internal`, and CrowdSec cannot see a 200, nor `aurral-subsonic`,
 which writes no access log so that no password in a query is kept. A
 limit at Traefik sized to a player's bursts of covers would allow nearly
@@ -4428,7 +4428,7 @@ validate` holds the refusal.
 whoever completes it first and links Aurral to an aurral.org account, and
 its folder browser answers anyone (`backend/routes/onboarding.ts`,
 `backend/middleware/guards.ts` and `backend/routes/filesystem.ts` at
-v3.4.0). Done first, it is offered to no one. A password in the one-off's
+v3.4.1). Done first, it is offered to no one. A password in the one-off's
 arguments or environment would show in inspect, and on its standard input it
 does not. The gateway's refusal covers a database reset and started outside
 these commands.
@@ -4489,7 +4489,7 @@ revoked alone.
 
 **Why.** Aurral lets one origin besides its own call its API from a browser
 with credentials, music.aurral.org, its hosted player, unless told otherwise
-(`backend/middleware/security.ts` at v3.4.0). A page there, or anything
+(`backend/middleware/security.ts` at v3.4.1). A page there, or anything
 served as it, would act with a household member's session. Run, a preflight
 from music.aurral.org was refused and one from `music.${DOMAIN}` allowed
 (section 8).
@@ -4512,12 +4512,12 @@ form stays. The firewall lets Aurral's fixed `172.30.1.97` on
 
 **Why.** One Authentik session, second factor and all, opens Aurral, and the
 groups, read again at each sign-in, decide who listens and who administers
-(`backend/services/oidcAuth.ts` at v3.4.0). Aurral names an account by
+(`backend/services/oidcAuth.ts` at v3.4.1). Aurral names an account by
 `preferred_username` and needs no address, so no e-mail scope. The password
 form keeps `AURRAL_ADMIN_USER` able to sign in while Authentik is down.
 Without the secret Aurral keeps that account alone, so the VM needs nothing
 from the gateway to start. Aurral hands its front end `OIDC_LOGOUT_URL`
-while OpenID is on (`backend/services/oidcAuth.ts` at v3.4.0), and signing
+while OpenID is on (`backend/services/oidcAuth.ts` at v3.4.1), and signing
 out ends Aurral's session, then opens that page. Authentik says the member
 has left Aurral and offers to end the PurpleCoral session as well, so a
 shared device need not stay signed in to everything (section 8).

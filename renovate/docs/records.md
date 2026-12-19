@@ -71,17 +71,18 @@ it).
 
 Not run: on Proxmox. Against GitHub with a real token.
 
-### Renovate at its pin, 45.41.4 (2026-12-18)
+### Renovate at its pin, 45.43.4 (2026-12-19)
 
-Its 68 commits since 45.35.2 move its base image to 14.16.3, keep the exact
-current version a custom manager names when it looks up updates, and change
-no manager, datasource or option the estate uses. The files cited here,
-`lib/util/git/url.ts` and the Debian datasource's `packages.ts` among them,
-are unchanged, and `generate.ts` keeps `compileCommitMessage` as it was,
-with only the joining of semantic commits moved out. It was taken before the
-three days the estate waits for a release. Under Podman 4.9.3 with no
-network it gave its version, and `renovate-config-validator --strict`
-accepted `renovate.json5` as a repository configuration and as a global one.
+Its 10 commits since 45.41.4 move its base image to 14.16.5, drop a
+replacement preset and add one for Biome, and add a global
+`urlReplacements` that reaches Maven alone and does nothing unset. They
+change no manager, datasource or option the estate uses. The files cited
+here, `lib/util/git/url.ts`, the Debian datasource's `packages.ts` and
+`generate.ts`, are unchanged. It was taken before the three days the estate
+waits for a release. Under Podman 4.9.3 with no network it gave its
+version, and `renovate-config-validator --strict` accepted `renovate.json5`
+as a repository configuration and as a global one. An option planted in a
+copy, `notAnOption`, was refused, exit 1.
 
 Not run: the lookup of this tree, on this VM or against GitHub.
 

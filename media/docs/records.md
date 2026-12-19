@@ -1101,11 +1101,21 @@ Radarr each holding one finished download, on a test host's Docker.
 
 Not run: against the real Starr apps.
 
-### The \*arrs and qBittorrent (2026-12-15)
+### The \*arrs and qBittorrent (2026-12-19)
 
 Each from an empty `/config`, with the stack's capabilities, account and Forms
 authentication, on a test host's Docker unless a line names Podman.
 
+- On 2026-12-19, Sonarr 4.0.20's build ls10, under Podman 4.9.3 with no
+  network, taken before the three days the estate waits. It changes
+  apk-tools to 3.0.12, krb5's libraries to 1.22.4 and SQLite's package to
+  3.54.1-r1, its library the same file, and its `/app/sonarr/bin` is ls9's
+  byte for byte. Its `lsiown` now changes a link's own owner, not its
+  target's (`chown -h`): with a link in `/config` to `/etc`, ls9's start
+  gave the container's `/etc` to `abc` and ls10's changed the link alone.
+  Every linuxserver image pinned here now carries that `lsiown`. It
+  answered `/ping` in 4 seconds, and its status 401 without the key and
+  4.0.20.3014 with it.
 - On 2026-12-15, Radarr 7.0.3's build ls331, taken before the three days the
   estate waits. It changes apk-tools to 3.0.12 and SQLite's library to 3.54.1,
   and its `lsiown` now changes a link's own owner, not its target's
@@ -1365,17 +1375,26 @@ Not run: Soulseek's sign-in or a search, an album through soularr into
 Lidarr, a real Usenet provider or indexer and Homarr's SABnzbd integration
 (docs/gaps.md, items 50 and 51).
 
-### Aurral (2026-12-12)
+### Aurral (2026-12-19)
 
-3.4.0, on 2026-12-12 and taken before the three days the estate waits,
-built from images/aurral under Podman 4.9.3, its patch applied to
-`api-KwhZsbx9.mjs`. Run as 1000:1000 on a read-only root with no capability:
-no cloudflared on `PATH`, and `/api/health/live` answered 200. The
-onboarding request `aurral.sh --onboard` makes answered 200, after which
-no onboarding was required and `onboardingComplete` read `true` from its
-database as the script reads it. Its settings, plugin and health routes
-and the plugin API's version are as 3.3.0's, so the converge below was not
-run again.
+3.4.1, on 2026-12-19 and taken before the three days the estate waits.
+Its one change from 3.4.0 moves upstream's image to Node 26.15.1, for a
+fix to `JSON.parse` (CVE-2026-143945). Its application, its lock file and
+every file cited here are 3.4.0's. Built from images/aurral under Podman
+4.9.3 with no network, it removed cloudflared, applied its patch once and
+parsed every module. Run as 1000:1000 on a read-only root with no
+capability: Node v26.15.1, no cloudflared on `PATH`, and
+`/api/health/live` answered 200 in 3 seconds. The onboarding request
+`aurral.sh --onboard` makes answered 200, after which no onboarding was
+required, a second was refused 401 and the password signed in.
+`onboardingComplete` read `true` from its database as the script reads it.
+Ten wrong Subsonic passwords were answered with error 40 and the next two
+with 429. It logged no error or warning. The converge below was not run
+again.
+
+3.4.0, on 2026-12-12, built the same way, its patch applied to
+`api-KwhZsbx9.mjs`. Its settings, plugin and health routes and the plugin
+API's version are as 3.3.0's.
 
 3.3.0, on 2026-12-08, under Podman in the sandbox: Aurral's image built
 from images/aurral and run as the stack runs it, as `PUID` on a read-only
