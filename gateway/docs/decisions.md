@@ -1118,7 +1118,7 @@ start, with every other capability gone, showed it needs:
 | Traefik | `NET_BIND_SERVICE` | binding 80 and 443 as root |
 | AdGuard Home | `NET_BIND_SERVICE` | binding 53 as root |
 | Unbound | `NET_BIND_SERVICE`, `SETGID`, `SETUID` | binding 53 as root, then becoming its own user |
-| Authentik's Postgres | `CHOWN`, `DAC_READ_SEARCH`, `FOWNER`, `SETGID`, `SETUID` | its entrypoint, which gives the cluster to `postgres` and becomes it |
+| Authentik's Postgres | `CHOWN`, `DAC_OVERRIDE`, `FOWNER`, `SETGID`, `SETUID` | its entrypoint, which gives the cluster to `postgres` and becomes it |
 | `config-render` | `DAC_OVERRIDE` | writing into `config/rendered`, which the operator's checkout owns |
 
 The rest add none. wg-easy keeps the engine's set with `NET_ADMIN` and
@@ -1138,12 +1138,18 @@ Traefik and what it reaches. Podman's default set leaves it out, and dropping
 Each set is the image's to say, so each was found by a run of its pinned image
 (docs/records.md, under capabilities). Postgres without `CHOWN` cannot make a
 cluster, and without `SETGID` or `SETUID` cannot become `postgres`. Without
-`DAC_READ_SEARCH` its entrypoint cannot read the cluster at a restart and
-stops, and `start.sh` cannot see another major's `PG_VERSION`, so its guard
-against an empty cluster would pass unseen. Without `FOWNER` every start logs
-the entrypoint's `chmod` failing. Authentik runs as uid 1000 and Squid as
-584792, users that hold no capability, so dropping them all empties only a
-bounding set that `no-new-privileges` already kept unusable.
+`DAC_OVERRIDE` its entrypoint cannot read the cluster at a restart and stops,
+and `start.sh` cannot see another major's `PG_VERSION`, so its guard against an
+empty cluster would pass unseen. Without `FOWNER` every start logs the
+entrypoint's `chmod` failing. Authentik runs as uid 1000 and Squid as 584792,
+users that hold no capability, so dropping them all empties only a bounding set
+that `no-new-privileges` already kept unusable.
+
+Every set here is part of the engine's default set. `DAC_READ_SEARCH` would read
+the cluster too, but the default leaves it out: with it, `open_by_handle_at`
+opens any file on a filesystem that one of the container's mounts comes from,
+outside that mount. That was 2014's Shocker escape, from a Docker whose default
+set held it.
 
 Nothing on the gateway opens a raw socket but wg-easy's iptables: Squid's pinger
 is off (`pinger_enable off`), AdGuard serves no DHCP and no health check pings.
@@ -1164,7 +1170,9 @@ hold more than the other.
 widens a container for good. A new release that needs one more fails at the
 step that needs it, with "Operation not permitted" or "Permission denied" in
 its log, which names it. Find it with a run of the new image with every other
-capability dropped, and add that alone, to the stack and to `HELD`.
+capability dropped, and add that alone, to the stack and to `HELD`. Swapping
+`DAC_OVERRIDE` for `DAC_READ_SEARCH`, which reads as the narrower, hands a
+container that way out.
 
 ### Every service has a PID limit of 2048 (2026-11-16)
 

@@ -54,14 +54,16 @@ services:
       - no-new-privileges:true
     pids_limit: 2048
     # The image's entrypoint starts as root, gives the cluster to postgres and
-    # becomes it, which takes all five. Without DAC_READ_SEARCH it cannot read
+    # becomes it, which takes all five. Without DAC_OVERRIDE it cannot read
     # the cluster at a restart, nor start.sh another major's PG_VERSION, and
-    # that guard would pass unseen (docs/records.md, under capabilities).
+    # that guard would pass unseen. DAC_READ_SEARCH reads as much, but the
+    # engine's set leaves it out: it opens files by handle, past the mounts
+    # (docs/records.md, under capabilities).
     cap_drop:
       - ALL
     cap_add:
       - CHOWN
-      - DAC_READ_SEARCH
+      - DAC_OVERRIDE
       - FOWNER
       - SETGID
       - SETUID

@@ -725,7 +725,7 @@ its start, with every other capability gone, showed it needs:
 | The nine on the stacks' `lsio-caps`, linuxserver's images and Bookshelf | `CHOWN`, `DAC_OVERRIDE`, `FOWNER`, `KILL`, `SETGID`, `SETUID` |
 | Dispatcharr and Tdarr | `CHOWN`, `DAC_OVERRIDE`, `KILL`, `SETGID`, `SETUID` |
 | Homarr | `CHOWN`, `DAC_OVERRIDE`, `SETGID`, `SETUID` |
-| Profilarr | `CHOWN`, `DAC_READ_SEARCH`, `SETGID`, `SETUID` |
+| Profilarr | `CHOWN`, `DAC_OVERRIDE`, `SETGID`, `SETUID` |
 
 The rest add none, Jellystat among them, root in its image for good. A
 service run as `PUID` holds no capability anyway. gluetun keeps the
@@ -739,9 +739,15 @@ mode and becomes any user, so a compromise of Jellystat, root for good, or
 of an init held all of that. `KILL` lets Dispatcharr's and Tdarr's stop
 signal what they started as `PUID`: without it Dispatcharr took 10 seconds
 to stop rather than 3. Neither needed `FOWNER`, and Profilarr needs only
-to read `PUID`'s folders as it takes them, which is `DAC_READ_SEARCH`'s
-(docs/records.md, under capabilities). `NET_RAW` is the notable absence:
-nothing may craft packets on a shared bridge or in the namespace.
+to read `PUID`'s folders as it takes them (docs/records.md, under
+capabilities). `NET_RAW` is the notable absence: nothing may craft packets
+on a shared bridge or in the namespace.
+
+Every set here is part of the engine's default set. `DAC_READ_SEARCH`
+would serve Profilarr too, but the default leaves it out: with it,
+`open_by_handle_at` opens any file on a filesystem that one of the
+container's mounts comes from, outside that mount. That was 2014's Shocker
+escape, from a Docker whose default set held it.
 
 `validate.sh` holds each service to its row, in its table `HELD`. It fails
 a service but gluetun that does not drop `ALL`, that adds a capability its
@@ -755,7 +761,9 @@ socket, while `chown` and a change of user still worked.
 A new release that needs one more capability fails at the step that needs
 it, with "Operation not permitted" or "Permission denied" in its log. Find
 it with a run of the new image with every other capability dropped, and
-add that alone, to the stack and to `HELD`.
+add that alone, to the stack and to `HELD`. Swapping `DAC_OVERRIDE` for
+`DAC_READ_SEARCH`, which reads as the narrower, hands a container that way
+out.
 
 ### Every service has a PID limit of 2048 (2026-11-16)
 

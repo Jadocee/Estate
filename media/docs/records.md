@@ -1373,10 +1373,10 @@ stack now adds, beside a run with the engine's set:
 
 - Jellystat 1.1.12 with none answered, made its 19 tables in a Postgres
   beside it and restarted.
-- Profilarr v1.1.5 with `CHOWN`, `DAC_READ_SEARCH`, `SETGID` and `SETUID`
+- Profilarr v1.1.5 with `CHOWN`, `DAC_OVERRIDE`, `SETGID` and `SETUID`
   answered, gave `PUID` a root-owned file in a folder of `PUID`'s at mode
-  700 and restarted. Without `DAC_READ_SEARCH` its `chown -R` stopped at
-  that folder.
+  700 and restarted, as with `DAC_READ_SEARCH` in its place. Without either
+  its `chown -R` stopped at that folder.
 - Dispatcharr 0.34.1 in modular mode, with its Postgres and Valkey, with
   `CHOWN`, `DAC_OVERRIDE`, `KILL`, `SETGID` and `SETUID` answered, ran its
   189 migrations, stopped in 3 seconds and restarted. Without `KILL` a stop

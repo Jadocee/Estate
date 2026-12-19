@@ -1891,7 +1891,7 @@ HELD = {name: LSIO for name in ("bazarr", "bookshelf", "jellyfin", "lidarr", "pr
 HELD.update({
     "dispatcharr": {"CHOWN", "DAC_OVERRIDE", "KILL", "SETGID", "SETUID"},
     "homarr": {"CHOWN", "DAC_OVERRIDE", "SETGID", "SETUID"},
-    "profilarr": {"CHOWN", "DAC_READ_SEARCH", "SETGID", "SETUID"},
+    "profilarr": {"CHOWN", "DAC_OVERRIDE", "SETGID", "SETUID"},
     "tdarr": {"CHOWN", "DAC_OVERRIDE", "KILL", "SETGID", "SETUID"},
 })
 for name, s in sorted(services.items()):

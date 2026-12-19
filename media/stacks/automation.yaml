@@ -209,12 +209,13 @@ services:
     # Its entrypoint makes PUID's account, takes /config for it with
     # chown -R, which reads PUID's directories as root, and becomes it
     # with gosu (/entrypoint.sh at v1.1.5). Nothing more (docs/records.md,
-    # under capabilities).
+    # under capabilities). DAC_READ_SEARCH reads as much, but the engine's
+    # set leaves it out: it opens files by handle, past the mounts.
     cap_drop:
       - ALL
     cap_add:
       - CHOWN
-      - DAC_READ_SEARCH
+      - DAC_OVERRIDE
       - SETGID
       - SETUID
     environment:

@@ -2765,7 +2765,7 @@ except (OSError, ValueError, KeyError):
     sys.exit(0)
 HELD = {
     "adguardhome": {"NET_BIND_SERVICE"},
-    "authentik-postgres": {"CHOWN", "DAC_READ_SEARCH", "FOWNER", "SETGID", "SETUID"},
+    "authentik-postgres": {"CHOWN", "DAC_OVERRIDE", "FOWNER", "SETGID", "SETUID"},
     "config-render": {"DAC_OVERRIDE"},
     "traefik": {"NET_BIND_SERVICE"},
     "unbound": {"NET_BIND_SERVICE", "SETGID", "SETUID"},

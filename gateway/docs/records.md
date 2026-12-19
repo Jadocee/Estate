@@ -1680,13 +1680,14 @@ now adds, beside a run with the engine's set:
 - AdGuard Home v1.0.2 with `NET_BIND_SERVICE` alone completed its wizard,
   bound 53, answered, passed its health check and restarted, its log as with
   the engine's set but for timings and addresses.
-- Postgres 19.0 through `start.sh` with `CHOWN`, `DAC_READ_SEARCH`, `FOWNER`,
+- Postgres 19.0 through `start.sh` with `CHOWN`, `DAC_OVERRIDE`, `FOWNER`,
   `SETGID` and `SETUID` made a cluster, kept a row through a restart and ran as
   `postgres` with none, and `start.sh` refused to make an empty cluster beside
-  one of 18. Without `CHOWN` the first start failed, and without `SETGID` it
-  could not become `postgres`. Without `DAC_READ_SEARCH` the restart failed at
-  the entrypoint's `find`, and `start.sh` did not see the cluster of 18.
-  Without `FOWNER` each start logged two failed `chmod`s.
+  one of 18, as with `DAC_READ_SEARCH` in its place. Without `CHOWN` the first
+  start failed, and without `SETGID` it could not become `postgres`. Without
+  either DAC capability the restart failed at the entrypoint's `find`, and
+  `start.sh` did not see the cluster of 18. Without `FOWNER` each start logged
+  two failed `chmod`s.
 - CrowdSec v1.8.3 through `start.sh` with none, on fresh volumes with the
   Central API off, brought up its LAPI with both bouncers, answered AppSec's
   probe of `/.env` with 403, parsed three lines of a root-owned `access.log` at
