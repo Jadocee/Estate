@@ -169,6 +169,10 @@ change, cut out and run as root on scratch trees.
   at 5 s. After, the link, the FIFO and a link to `/dev/zero` each read as
   no hash, the FIFO in 33 ms, so a password would be generated, and a plain
   datastore gave its hash as before.
+- The same day, with the read moved to `../tools/nofollow.py`, in Debian
+  13's image: a plain datastore, a link at it, a link in its folder's place,
+  a FIFO, a link to `/dev/zero`, a file of 64 MiB and a byte and a missing
+  file each gave what the code before the move gave.
 - `restore.sh` places snapshots with media/'s code, unchanged, which was run
   on scratch trees and whole in media/'s box (its docs/records.md).
 

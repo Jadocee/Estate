@@ -174,42 +174,19 @@ PUT
     esac
   }
   # A file below CONFIG_ROOT, as root reads it. An app's account owns all
-  # below its folder, so it could put a link or a FIFO there: each folder is
-  # opened from the one above it, never through a link, and the file is read
-  # only if it is then a regular file, to the size it had then and no more
-  # than 64 MiB.
+  # below its folder, so it could put a link or a FIFO there: the file is read
+  # as ../tools/nofollow.py reads a container's.
   held_file() {
-    as_root python3 -I - "${CONFIG_ROOT}" "$1" <<'HELD'
-import errno, os, stat, sys
-root, rel = sys.argv[1:3]
-parts = rel.split("/")
+    as_root python3 -I -B - "${ROOT}/../tools" "${CONFIG_ROOT}" "$1" <<'HELD'
+import sys
+tools, root, rel = sys.argv[1:4]
+sys.path.insert(0, tools)
+import nofollow
 try:
-    fd = os.open(root, os.O_RDONLY | os.O_DIRECTORY)
-    try:
-        for name in parts[:-1]:
-            below = os.open(name, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=fd)
-            os.close(fd)
-            fd = below
-        f = os.open(parts[-1], os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=fd)
-    except OSError as exc:
-        if exc.errno in (errno.ELOOP, errno.ENOTDIR):
-            raise OSError(exc.errno, "it or a folder on the way is a link or a file, and root follows no link an app"
-                                     " could put there")
-        raise
-    finally:
-        os.close(fd)
-    st = os.fstat(f)
-    if not stat.S_ISREG(st.st_mode):
-        raise OSError(errno.EINVAL, "it is not a regular file")
-    if st.st_size > 64 << 20:
-        raise OSError(errno.EFBIG, "it is larger than 64 MiB")
-    data, left = [], st.st_size
-    while left > 0 and (chunk := os.read(f, min(left, 1 << 20))):
-        data.append(chunk)
-        left -= len(chunk)
+    data = nofollow.read(root, *rel.split("/"))
 except OSError as exc:
     sys.exit("%s/%s could not be read: %s. Nothing was adopted from it." % (root, rel, exc.strerror))
-sys.stdout.buffer.write(b"".join(data))
+sys.stdout.buffer.write(data)
 HELD
   }
 

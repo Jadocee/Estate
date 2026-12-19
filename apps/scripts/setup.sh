@@ -173,28 +173,17 @@ PUT
   # set in changedetection.io's Settings is kept: its hash is copied from the
   # datastore, root's to read, and the password stays the one the household
   # chose. Only where there is none is one generated. The datastore is the
-  # app's account's, so it could put a link or a FIFO there: each folder is
-  # opened from the one above it, never through a link, and the file is read
-  # only if it is then a regular file of no more than 64 MiB.
+  # app's account's, so it could put a link or a FIFO there: it is read as
+  # ../tools/nofollow.py reads a container's file.
   local hash before
   if [[ -z "${CHANGEDETECTION_PASSWORD:-}" && -z "${CHANGEDETECTION_SALTED_PASS:-}" ]]; then
-    hash="$(as_root python3 -I - "${CONFIG_ROOT:?CONFIG_ROOT must be set in .env}" changedetection changedetection.json <<'HELD' || true
-import base64, json, os, stat, sys
+    hash="$(as_root python3 -I -B - "${ROOT}/../tools" "${CONFIG_ROOT:?CONFIG_ROOT must be set in .env}" \
+      changedetection changedetection.json <<'HELD' || true
+import base64, json, sys
+sys.path.insert(0, sys.argv[1])
+import nofollow
 try:
-    fd = os.open(sys.argv[1], os.O_RDONLY | os.O_DIRECTORY)
-    try:
-        for name in sys.argv[2:-1]:
-            below = os.open(name, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=fd)
-            os.close(fd)
-            fd = below
-        f = os.open(sys.argv[-1], os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=fd)
-    finally:
-        os.close(fd)
-    with os.fdopen(f, "rb") as fh:
-        st = os.fstat(f)
-        if not stat.S_ISREG(st.st_mode) or st.st_size > 64 << 20:
-            raise ValueError("not a regular file of at most 64 MiB")
-        held = json.loads(fh.read(st.st_size))["settings"]["application"]["password"]
+    held = json.loads(nofollow.read(*sys.argv[2:]))["settings"]["application"]["password"]
     if isinstance(held, str) and len(base64.b64decode(held, validate=True)) == 64:
         print(held)
 except (OSError, ValueError, KeyError, TypeError):

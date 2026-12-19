@@ -5524,7 +5524,8 @@ port too. It also fails an Uptime Kuma monitor or Homepage status that asks a
 container on no network it shares, and `INFO` or `stats` back on the shared
 proxy. `make smoke` has throwaway containers on `gw_edge` and `gw_socket` ask
 for Dozzle by name and at its address, which must fail. It also asks the proxy's
-socket for each read and each refusal.
+socket for each read and each refusal, never through a link (Root opens the
+containers' volumes without following a link).
 
 **What a naive change would break.** Putting Dozzle on `gw_edge` or `gw_socket`
 hands every container there every log, and so does adding any other container to
@@ -5767,8 +5768,9 @@ answers keepalived's rewrite probe and Unbound its TTL-0 record on
 `${PI_LAN_IP}:53`, Traefik answers HTTPS on `:443`, both bouncers pulled within
 two minutes and Kuma stored a check within five. Kuma publishes no port, so the
 last is read from its SQLite database, whose newest `heartbeat` row every check
-writes (`server/model/monitor.js`). Otherwise the reasons go to `/fail`, which
-alerts at once.
+writes (`server/model/monitor.js`), through no link Kuma could put in its
+volume (Root opens the containers' volumes without following a link).
+Otherwise the reasons go to `/fail`, which alerts at once.
 
 The first failed run goes to `/log`, which changes no state
 (`hc/api/models.py`), so a `make restart` pages nobody. The unit fails only when
@@ -6539,6 +6541,60 @@ later command as the operator could read.
 wider socket, hands root to every member, or to every local account, without
 sudo ever asking. Running the install under sudo leaves a root-owned `.env`.
 
+### Root opens the containers' volumes without following a link (2026-12-19)
+
+Each script that opens a file in a named volume as root does so through
+`../tools/nofollow.py` (the estate's docs/decisions.md, Root opens a container's
+files without following a link):
+
+- `heartbeat.sh` reads Uptime Kuma's `kuma.db`.
+- `backup.sh` snapshots CrowdSec's `crowdsec.db` and wg-easy's `wg-easy.db`.
+- `wg-easy-config.sh` reads `wg-easy.db` for `--check` and empties its hooks,
+  and `wg-easy-totp.sh` reads admin's TOTP from it.
+- `smoke.sh` sends each read and each refusal it tries to Dozzle's socket proxy
+  through `docker.sock` in `gw_dozzle_socket`.
+
+A link, a FIFO or anything else where the file or the socket should be fails the
+script or the check, naming the path, with nothing read through it.
+`host-prep.sh` makes the waker's request file through its folder's descriptor,
+under a name that must not exist, and sets its owner and mode through its own.
+
+**Why.** Each container writes its volume, and root, opening a path there,
+followed whatever it put at the name (docs/records.md, root's reads of the
+containers' volumes):
+
+- A link at `crowdsec.db` to another app's database put that database in the
+  archive under CrowdSec's name, for a restore to hand to CrowdSec. wg-easy's
+  holds the server's private key.
+- A link at the proxy's socket to Podman's own sent `smoke.sh`'s requests to
+  Podman's API, which carries out those the proxy refuses: stopping and
+  restarting Dozzle, pruning stopped containers and pulling an image. The proxy
+  holds Podman's socket itself, so this guards the probe, not Podman.
+- `empty_hooks` wrote through a link into the database it named. A FIFO at
+  `wg-easy.db` held `wg-easy-totp.sh` until it was killed, and one at `kuma.db`
+  held the heartbeat until its `timeout`.
+- `install` set the request file's mode by its path once the file was made, so
+  the waker, swapping a link in as each was made, had a host file set to 0600.
+
+For reads of their own databases, Kuma and wg-easy gain nothing through a link
+that they could not write in place. There the rule is kept so that no read of a
+volume rests on an argument of its own.
+
+**Checked and left as they are.** logrotate 3.22.0 rotates Traefik's access log
+in `gw_traefik_logs`, and refuses a link at the log or at a rotated name and a
+FIFO at a rotated name. `log-prune.sh` removes a link in `gw_logs_archive` as a
+link, never what it names. The dashboard's summaries are written to volumes
+only root writes, which Homepage mounts read-only, as `gw-adguard-theme` mounts
+its folder. The other changes of owner and mode act on a volume's mountpoint,
+which no container can replace, and the restores and Postgres's upgrade work
+inside helper containers.
+
+**What a naive change would break.** Opening a volume's file by its path again,
+or testing it with `-f` or `-S` first, follows a link the container put there:
+the backup archives another app's database, and the smoke test has Podman carry
+out what it asks to see refused. `install`, `chmod` or `chown` by path in the
+waker's folder lets the waker choose the file they change.
+
 ### `make reload` is `setup.sh --reload` (2026-10-03)
 
 `make reload` is `setup.sh --reload`, not a second script, and its stack step
@@ -6978,7 +7034,9 @@ erroring.
 backup that is the wrong kind of broken: it restores. The drill asserts both
 halves, so reverting one without the other fails loudly. `sqlite3.connect(path)`
 in place of `mode=rw` creates a missing file, so a wrong path yields an empty
-database that passes every check.
+database that passes every check. Opening the database by its path at all
+follows a link CrowdSec put at its name, and archives whatever it names (Root
+opens the containers' volumes without following a link).
 
 ### wg-easy's SQLite is taken with the online backup API (2026-10-03)
 

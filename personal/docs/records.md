@@ -1110,6 +1110,10 @@ helpers stubbed.
   29 ms, and a plain file last fetched 90 minutes before read as 90.
 - The block passed a plain feed, and said the feed had never fetched for a
   FIFO and for `household/feeds` replaced with a link.
+- The same day, with the read moved to `../tools/nofollow.py`, in Debian
+  13's image: a plain file, a link at it, a link in a folder's place, a
+  FIFO, a link to `/dev/zero`, a file of 64 MiB and a byte and a missing file
+  each gave what the code before the move gave.
 
 Not run: in the personal box or on this VM.
 

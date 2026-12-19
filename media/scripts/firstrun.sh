@@ -104,10 +104,12 @@ process.stdin.on("end", () => { process.stdout.write(require("crypto-js").SHA3(s
     SEERR_KEY="${SEERR_API_KEY:-}" JS_USER="${JELLYSTAT_USER:-}" JS_HASH="${js_hash}" \
     JS_KEY="${JELLYSTAT_API_KEY:-}" TDARR_KEY="${TDARR_API_KEY:-}" TDARR_PASSWORD="${TDARR_ADMIN_PASSWORD:-}" \
     DA_USER="${DISPATCHARR_USER:-}" DA_PASSWORD="${DISPATCHARR_PASSWORD:-}" BAZARR_KEY="${BAZARR_API_KEY:-}" \
-    python3 -I - <<'PY' || failed=1
-import errno, http.cookiejar, json, os, re, stat, sys, time, urllib.error, urllib.parse, urllib.request
+    TOOLS="${ROOT}/../tools" python3 -I -B - <<'PY' || failed=1
+import http.cookiejar, json, os, re, sys, time, urllib.error, urllib.parse, urllib.request
 
 env = os.environ
+sys.path.insert(0, env["TOOLS"])
+import nofollow
 apps = set(env["APPS"].split())
 failed = False
 JELLYFIN_CLIENT = 'MediaBrowser Client="estate", Device="media VM", DeviceId="estate-firstrun", Version="1.0"'
@@ -138,36 +140,9 @@ def write_env(key, value):
 
 def app_file(*parts):
     # An app's account owns all below its folder, so it could put a link or a
-    # FIFO where root reads. Each folder is opened from the one above it,
-    # never through a link, and the file is read only if it is then a
-    # regular file, to the size it had then and no more than 64 MiB.
-    fd = os.open(env["CONFIG_ROOT"], os.O_RDONLY | os.O_DIRECTORY)
-    try:
-        for name in parts[:-1]:
-            below = os.open(name, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=fd)
-            os.close(fd)
-            fd = below
-        f = os.open(parts[-1], os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=fd)
-    except OSError as exc:
-        if exc.errno in (errno.ELOOP, errno.ENOTDIR):
-            raise OSError(exc.errno, "it or a folder on the way is a link or a file, and root follows no link an app"
-                                     " could put there")
-        raise
-    finally:
-        os.close(fd)
-    try:
-        st = os.fstat(f)
-        if not stat.S_ISREG(st.st_mode):
-            raise OSError(errno.EINVAL, "it is not a regular file")
-        if st.st_size > 64 << 20:
-            raise OSError(errno.EFBIG, "it is larger than 64 MiB")
-        data, left = [], st.st_size
-        while left > 0 and (chunk := os.read(f, min(left, 1 << 20))):
-            data.append(chunk)
-            left -= len(chunk)
-        return b"".join(data).decode("utf-8")
-    finally:
-        os.close(f)
+    # FIFO where root reads: the file is read as ../tools/nofollow.py reads a
+    # container's.
+    return nofollow.read(env["CONFIG_ROOT"], *parts).decode("utf-8")
 
 
 class App:

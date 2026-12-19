@@ -838,6 +838,10 @@ following a link, and reads only a regular file there. A link, a file in a
 folder's place or a FIFO stops the step, naming the path, with nothing read
 or changed through it.
 
+The reads go through `../tools/nofollow.py`, which the gateway's scripts
+share (the estate's docs/decisions.md, Root opens a container's files
+without following a link).
+
 **Why.** Each app's account owns all below its folder, and Dispatcharr's web
 writes there as root in its container, so a compromised app can put a link
 or a FIFO where root reads or writes, and root, by path, follows it.
@@ -857,6 +861,7 @@ have root read a host file into `.env`, hang a step, or overwrite a host
 file and change its mode. Making a file without `O_EXCL` writes through a
 link put at its name. Setting a mode by path after a rename follows a link
 swapped in after it.
+
 ### Every service drops `ALL` and adds back what its start needs (2026-12-19)
 
 Every service drops `ALL` and adds back only what a run of its start,

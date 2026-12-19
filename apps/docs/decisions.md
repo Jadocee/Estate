@@ -401,6 +401,10 @@ folder `config.tar` lacks as `cp` made it. A link, a file in a folder's
 place or a file already where a snapshot goes stops the restore, naming the
 path, with nothing put back through it.
 
+The read goes through `../tools/nofollow.py`, which the gateway's scripts
+share (the estate's docs/decisions.md, Root opens a container's files
+without following a link).
+
 **Why.** The stack's account owns `CONFIG_ROOT` and all in it, so a process
 running as it, a container that escaped among them, can put a link or a FIFO
 where root reads or writes, and root, by path, follows it. The env step read
@@ -418,6 +422,7 @@ guarding the path with a test first, lets that account have root copy a host
 file's hash into `.env` or hold `make reload` on a FIFO. Placing a snapshot
 by path, as `cp` does, or without `O_EXCL`, writes it through a link put at
 its name into the host file the link names.
+
 ### A PID limit of 2048 for every service (2026-11-16)
 
 The limit counts processes and threads together, from each stack file's

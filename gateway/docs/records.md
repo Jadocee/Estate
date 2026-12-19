@@ -2093,6 +2093,7 @@ while no Vector ran were not archived, the limit `docker_logs` has.
 - On 2026-12-02, `log-prune.sh`, on a scratch archive in Sydney's zone at 14
   days, kept today's directory and the 14 before it, and removed the day a
   repeat had written to again, which the old `find` kept.
+
 ### Uptime Kuma 2.5.13 (2026-12-06)
 
 Built as `images/uptime-kuma` builds it, under Podman 4.9.3, the image held no
@@ -2228,6 +2229,53 @@ acquisition, and stand-ins on loopback for the Central API and
 - Not run: the Central API and the console themselves, or a Pi.
 
 ## Backups and checks
+
+### Root's reads of the containers' volumes (2026-12-19)
+
+`../tools/nofollow.py`, and the Python of each script that opens a volume's file
+as root, cut out and run as root against scratch folders, before the change and
+after it. Each ran in a container of the sandbox's Debian 13 image, with Python
+3.13.5, SQLite 3.46.1, coreutils 9.7 and logrotate 3.22.0, as did logrotate's
+rotation of Traefik's log and `log-prune.sh`.
+
+- `nofollow.py` read a regular file and refused a link, a folder on the way that
+  was a link, a FIFO, a link to `/dev/zero`, a folder and a file of 64 MiB and a
+  byte, each within a millisecond. A link at a database's journal or WAL failed
+  SQLite's query and left the file it named as it was. A link put at the
+  database, or another database renamed there, after the check and before
+  SQLite connected, was refused with nothing read. A socket swapped for a link
+  after the check was still the one reached.
+- `heartbeat.sh`, with Kuma's newest row an hour old: a link at `kuma.db` to
+  another database read that one's, 5 seconds old, and a FIFO held the read
+  until it was killed at 8 seconds. After, both were refused at once, which the
+  heartbeat reports as Kuma's database unread.
+- `backup.sh`: a link at `crowdsec.db` to another app's database put that
+  database's rows in the snapshot. After, the snapshot failed naming the link,
+  with nothing copied. A FIFO there, which the backup passed over as no
+  database before, now fails it as not a regular file.
+- `wg-easy-config.sh`: `--check` read another database through a link, and
+  `empty_hooks` read another database's hooks through one, stopped wg-easy and
+  emptied them there. After, each failed naming the link, the other database as
+  it was, and a FIFO at `wg-easy.db`, passed over before, failed `empty_hooks`
+  too. Its own database's hooks were emptied, and a second run left them.
+- `wg-easy-totp.sh`: a link to a database with admin's TOTP off read as off, and
+  a FIFO held it until it was killed. After, both were refused.
+- `smoke.sh`'s Dozzle check, with stand-ins for the proxy and for Podman: a link
+  at the proxy's socket to Podman's sent all 23 requests there, the stop,
+  restart, exec and attach among them. After, the check failed unprobed, and
+  Podman's stand-in took none. Through the proxy's own socket, both versions
+  sent all 23 to the proxy.
+- `host-prep.sh`'s request file, with the waker's account swapping a link to a
+  host file in as each was made, in two runs of 20 seconds: `install` set that
+  file to 0600 in both, 13 times in 4,900 runs and 6 in 5,132. Made by its
+  descriptor, the file was swapped 1,280 and 1,358 times and the host file
+  stayed at 0644. A link already at the name was left, and a missing file was
+  made nobody's at 0600.
+- logrotate skipped a link at Traefik's log, failed on a link at `access.log.1`
+  and refused a FIFO there in 4 ms. `log-prune.sh` removed a link in the archive
+  as a link and kept what it named.
+
+Not run: on the Pi, or in the sandbox's gateway box against its containers.
 
 ### Alpine 3.25.0 (2026-12-04)
 

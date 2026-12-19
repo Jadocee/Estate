@@ -368,6 +368,11 @@ this tree.
   `radarr/radarr.db` and `jellyfin/data/data/jellyfin.db`, each `media`'s at
   644 with its rows, with `CONFIG_ROOT` root's, group `media`, at 750 after
   `host-prep.sh`.
+- The same day, with the reads of `firstrun.sh` and the `env` step moved to
+  `../tools/nofollow.py`, in Debian 13's image: a plain file, a link at it, a
+  link in a folder's place, a FIFO, a link to `/dev/zero`, a file of 64 MiB
+  and a byte and a missing file each gave what the code before the move
+  gave.
 
 Not run: `firstrun.sh` against Seerr and Bazarr themselves, which the box
 has no images for, and the restore's last step, the stack's start, which
