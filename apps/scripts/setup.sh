@@ -172,14 +172,29 @@ PUT
   # changes neither signs nobody out. Where .env holds neither, a password
   # set in changedetection.io's Settings is kept: its hash is copied from the
   # datastore, root's to read, and the password stays the one the household
-  # chose. Only where there is none is one generated.
+  # chose. Only where there is none is one generated. The datastore is the
+  # app's account's, so it could put a link or a FIFO there: each folder is
+  # opened from the one above it, never through a link, and the file is read
+  # only if it is then a regular file of no more than 64 MiB.
   local hash before
   if [[ -z "${CHANGEDETECTION_PASSWORD:-}" && -z "${CHANGEDETECTION_SALTED_PASS:-}" ]]; then
-    hash="$(as_root python3 -I - "${CONFIG_ROOT:?CONFIG_ROOT must be set in .env}/changedetection/changedetection.json" <<'HELD' || true
-import base64, json, sys
+    hash="$(as_root python3 -I - "${CONFIG_ROOT:?CONFIG_ROOT must be set in .env}" changedetection changedetection.json <<'HELD' || true
+import base64, json, os, stat, sys
 try:
-    with open(sys.argv[1]) as f:
-        held = json.load(f)["settings"]["application"]["password"]
+    fd = os.open(sys.argv[1], os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        for name in sys.argv[2:-1]:
+            below = os.open(name, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=fd)
+            os.close(fd)
+            fd = below
+        f = os.open(sys.argv[-1], os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=fd)
+    finally:
+        os.close(fd)
+    with os.fdopen(f, "rb") as fh:
+        st = os.fstat(f)
+        if not stat.S_ISREG(st.st_mode) or st.st_size > 64 << 20:
+            raise ValueError("not a regular file of at most 64 MiB")
+        held = json.loads(fh.read(st.st_size))["settings"]["application"]["password"]
     if isinstance(held, str) and len(base64.b64decode(held, validate=True)) == 64:
         print(held)
 except (OSError, ValueError, KeyError, TypeError):

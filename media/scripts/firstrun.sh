@@ -105,7 +105,7 @@ process.stdin.on("end", () => { process.stdout.write(require("crypto-js").SHA3(s
     JS_KEY="${JELLYSTAT_API_KEY:-}" TDARR_KEY="${TDARR_API_KEY:-}" TDARR_PASSWORD="${TDARR_ADMIN_PASSWORD:-}" \
     DA_USER="${DISPATCHARR_USER:-}" DA_PASSWORD="${DISPATCHARR_PASSWORD:-}" BAZARR_KEY="${BAZARR_API_KEY:-}" \
     python3 -I - <<'PY' || failed=1
-import http.cookiejar, json, os, re, sys, time, urllib.error, urllib.parse, urllib.request
+import errno, http.cookiejar, json, os, re, stat, sys, time, urllib.error, urllib.parse, urllib.request
 
 env = os.environ
 apps = set(env["APPS"].split())
@@ -134,6 +134,40 @@ def write_env(key, value):
         lines.append("%s=%s" % (key, value))
     with open(path, "w") as f:
         f.write("\n".join(lines) + "\n")
+
+
+def app_file(*parts):
+    # An app's account owns all below its folder, so it could put a link or a
+    # FIFO where root reads. Each folder is opened from the one above it,
+    # never through a link, and the file is read only if it is then a
+    # regular file, to the size it had then and no more than 64 MiB.
+    fd = os.open(env["CONFIG_ROOT"], os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        for name in parts[:-1]:
+            below = os.open(name, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=fd)
+            os.close(fd)
+            fd = below
+        f = os.open(parts[-1], os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=fd)
+    except OSError as exc:
+        if exc.errno in (errno.ELOOP, errno.ENOTDIR):
+            raise OSError(exc.errno, "it or a folder on the way is a link or a file, and root follows no link an app"
+                                     " could put there")
+        raise
+    finally:
+        os.close(fd)
+    try:
+        st = os.fstat(f)
+        if not stat.S_ISREG(st.st_mode):
+            raise OSError(errno.EINVAL, "it is not a regular file")
+        if st.st_size > 64 << 20:
+            raise OSError(errno.EFBIG, "it is larger than 64 MiB")
+        data, left = [], st.st_size
+        while left > 0 and (chunk := os.read(f, min(left, 1 << 20))):
+            data.append(chunk)
+            left -= len(chunk)
+        return b"".join(data).decode("utf-8")
+    finally:
+        os.close(f)
 
 
 class App:
@@ -238,11 +272,12 @@ def seerr():
     # Jellyfin key its setup made it in its settings.
     path = os.path.join(env["CONFIG_ROOT"], "seerr", "settings.json")
     try:
-        with open(path) as f:
-            settings = json.load(f)
+        settings = json.loads(app_file("seerr", "settings.json"))
         found = (settings.get("main") or {}).get("apiKey") or ""
         held = (settings.get("jellyfin") or {}).get("apiKey") or ""
-    except (OSError, ValueError, AttributeError) as exc:
+    except OSError as exc:
+        raise Fail("%s could not be read: %s" % (path, exc.strerror))
+    except (ValueError, AttributeError) as exc:
         raise Fail("%s could not be read: %s" % (path, exc))
     # A Seerr reset and set up again leaves its earlier key in Jellyfin.
     if held and env["JF_KEY"]:
@@ -472,10 +507,9 @@ def bazarr():
     # to under auth in its settings.
     path = os.path.join(env["CONFIG_ROOT"], "bazarr", "config", "config.yaml")
     try:
-        with open(path) as f:
-            text = f.read()
+        text = app_file("bazarr", "config", "config.yaml")
     except OSError as exc:
-        raise Fail("%s could not be read, so no BAZARR_API_KEY could be adopted: %s" % (path, exc))
+        raise Fail("%s could not be read, so no BAZARR_API_KEY could be adopted: %s" % (path, exc.strerror))
     found = re.search(r"^auth:[ \t]*\n(?:[ \t]+.*\n)*?[ \t]+apikey:[ \t]*(['\"]?)([0-9a-f]{32})\1[ \t]*$", text, re.M)
     if not found:
         raise Fail("%s holds no key, so no BAZARR_API_KEY could be adopted" % path)

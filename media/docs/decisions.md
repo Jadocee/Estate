@@ -821,6 +821,42 @@ does not name sits where an app could rename it. Dropping `.empty` over
 `transcode` lets that service race Tdarr's start. In a sticky folder, an
 operator in the group `PGID` removes an app's entry with sudo alone.
 
+### Root reads and writes in an app's folder by file descriptor, never through a link (2026-12-19)
+
+Where a script running as root reads a file in an app's folder or makes one
+there, it opens `CONFIG_ROOT` and then each folder beneath the one before
+with `O_NOFOLLOW`, and the file with `O_NOFOLLOW` too. A file is read only
+if it is then a regular file, to the size it had then and no more than
+64 MiB. A file is made under a name that must not exist, with `O_EXCL`, and
+renamed into place within its folder, and its owner and mode are set on what
+was opened. So the `env` step reads the keys it adopts from the \*arrs',
+qBittorrent's and SABnzbd's settings, the `firstrun` step reads Seerr's and
+Bazarr's, `dispatcharr-db.sh` makes Django's secret or hands it to `PUID`,
+and `restore.sh` puts each snapshot back, making any folder `config.tar`
+lacks as `cp` made it. `seed.sh` opens the folders it seeds without
+following a link, and reads only a regular file there. A link, a file in a
+folder's place or a FIFO stops the step, naming the path, with nothing read
+or changed through it.
+
+**Why.** Each app's account owns all below its folder, and Dispatcharr's web
+writes there as root in its container, so a compromised app can put a link
+or a FIFO where root reads or writes, and root, by path, follows it.
+`dispatcharr-db.sh` wrote Django's secret through a link put at `jwt.new`
+and then set mode 600 through `jwt`, so a link there to a host file had that
+file's text replaced and its mode set to 600. The `env` and `firstrun` steps
+read whatever file a link named, into `.env` where its text had a key's
+form, a FIFO held either step until it was killed, and a link to `/dev/zero`
+ran the read out of memory (section 8). `cp -a` refuses to copy a folder
+over a link but writes through one at a file's name, so the restore was safe
+only while an archive held nothing where a snapshot goes, as `backup.sh`
+ensures. Placing each by descriptor does not rest on that.
+
+**What a naive change would break.** Reading or writing an app's file by
+path again, or guarding the path with a test first, lets a compromised app
+have root read a host file into `.env`, hang a step, or overwrite a host
+file and change its mode. Making a file without `O_EXCL` writes through a
+link put at its name. Setting a mode by path after a rename follows a link
+swapped in after it.
 ### Every service drops `ALL` and adds back what its start needs (2026-12-19)
 
 Every service drops `ALL` and adds back only what a run of its start,
@@ -1429,7 +1465,9 @@ failure, and fails the run.
 Each app's account owns its tree and can swap a database there for a link,
 and SQLite, given a path, follows one, so the snapshot step finds databases
 by descriptor, never through a link, and keeps a copy only if SQLite opened
-the very file it checked, by device and inode.
+the very file it checked, by device and inode. `restore.sh` puts each copy
+back by descriptor too (the section on root's reads and writes in an app's
+folder).
 
 **What a naive change would break.** Treating 1 as a failure fails every
 night a writer overlaps the run, such as qBittorrent saving resume data or
@@ -2731,7 +2769,9 @@ every key in place. A refused key means the app was reset or set up again, and
 its own is then the right one, so the step takes it rather than fail until a
 person empties `.env`'s. A Seerr reset and set up again makes another Jellyfin
 key and leaves the earlier one valid, and each Jellyfin key acts as an
-administrator, so one that nothing holds is removed.
+administrator, so one that nothing holds is removed. The app's account owns
+the settings, so they are read by descriptor (the section on root's reads
+and writes in an app's folder).
 
 **What a naive change would break.** Generating Seerr's or Bazarr's key in the
 `env` step: neither app would know it. Failing on a refused key: a reset app
@@ -2839,7 +2879,9 @@ The same script makes Django's secret, `/data/jwt`, or hands it to `PUID`,
 before every start. The web makes it as root, mode 0600, and only while it
 is missing (`docker/entrypoint.sh`), and Celery, as `PUID`, would read it
 empty and wait on its migrations until it gave up (section 8). The web reads
-it as root whoever owns it.
+it as root whoever owns it. The web writes the folder as root, so the script
+makes and hands over the secret by descriptor (the section on root's reads
+and writes in an app's folder).
 
 **What a naive change would break.** Making the directory by hand on a host
 that ran the all-in-one image: Dispatcharr migrates an empty database and

@@ -388,6 +388,36 @@ by path, or guarding either with a test that a swap between the test and the
 change outruns, makes that account the owner of any directory on the VM at
 the next `make reload`.
 
+### Root reads and writes in an app's folder by file descriptor, never through a link (2026-12-19)
+
+Where a script running as root reads a file in an app's folder or makes one
+there, it opens `CONFIG_ROOT` and then each folder beneath the one before
+with `O_NOFOLLOW`, and the file with `O_NOFOLLOW` too. The env step reads
+changedetection.io's datastore this way, and only if it is then a regular
+file of no more than 64 MiB: anything else there reads as no password set in
+its Settings, and one is generated. `restore.sh` puts each snapshot back
+this way, under a name that must not exist, with `O_EXCL`, and makes any
+folder `config.tar` lacks as `cp` made it. A link, a file in a folder's
+place or a file already where a snapshot goes stops the restore, naming the
+path, with nothing put back through it.
+
+**Why.** The stack's account owns `CONFIG_ROOT` and all in it, so a process
+running as it, a container that escaped among them, can put a link or a FIFO
+where root reads or writes, and root, by path, follows it. The env step read
+whatever file a link at the datastore named, and a FIFO there held it, and
+`make reload` with it, until it was killed (docs/records.md, under root's
+reads and writes in the apps' folders). `cp -a` refuses to copy a folder
+over a link but writes through one at a file's name, so the restore was safe
+only while an archive held nothing where a snapshot goes, as `backup.sh`
+ensures. Placing each by descriptor does not rest on that. media/'s
+docs/decisions.md has the whole case, with the keys its env step adopts and
+Dispatcharr's secret.
+
+**What a naive change would break.** Reading the datastore by path again, or
+guarding the path with a test first, lets that account have root copy a host
+file's hash into `.env` or hold `make reload` on a FIFO. Placing a snapshot
+by path, as `cp` does, or without `O_EXCL`, writes it through a link put at
+its name into the host file the link names.
 ### A PID limit of 2048 for every service (2026-11-16)
 
 The limit counts processes and threads together, from each stack file's
@@ -957,7 +987,9 @@ changedetection.io's password is `CHANGEDETECTION_PASSWORD`, which reaches
 it only as its hash, `CHANGEDETECTION_SALTED_PASS`, in `SALTED_PASS`. The
 env step sets each that is empty: `household@<DOMAIN>` and a generated
 password for ConvertX, and for changedetection.io a generated password, or
-the hash of one already set in its Settings, kept as it is.
+the hash of one already set in its Settings, kept as it is. That hash is
+read from the datastore by descriptor (the section on root's reads and
+writes in an app's folder).
 
 **Why.** Each app gave the run of it to its first visitor. ConvertX makes
 its first account at `/setup` whatever `ACCOUNT_REGISTRATION` says, for

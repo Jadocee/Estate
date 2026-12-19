@@ -173,6 +173,45 @@ PUT
          return 1 ;;
     esac
   }
+  # A file below CONFIG_ROOT, as root reads it. An app's account owns all
+  # below its folder, so it could put a link or a FIFO there: each folder is
+  # opened from the one above it, never through a link, and the file is read
+  # only if it is then a regular file, to the size it had then and no more
+  # than 64 MiB.
+  held_file() {
+    as_root python3 -I - "${CONFIG_ROOT}" "$1" <<'HELD'
+import errno, os, stat, sys
+root, rel = sys.argv[1:3]
+parts = rel.split("/")
+try:
+    fd = os.open(root, os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        for name in parts[:-1]:
+            below = os.open(name, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=fd)
+            os.close(fd)
+            fd = below
+        f = os.open(parts[-1], os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=fd)
+    except OSError as exc:
+        if exc.errno in (errno.ELOOP, errno.ENOTDIR):
+            raise OSError(exc.errno, "it or a folder on the way is a link or a file, and root follows no link an app"
+                                     " could put there")
+        raise
+    finally:
+        os.close(fd)
+    st = os.fstat(f)
+    if not stat.S_ISREG(st.st_mode):
+        raise OSError(errno.EINVAL, "it is not a regular file")
+    if st.st_size > 64 << 20:
+        raise OSError(errno.EFBIG, "it is larger than 64 MiB")
+    data, left = [], st.st_size
+    while left > 0 and (chunk := os.read(f, min(left, 1 << 20))):
+        data.append(chunk)
+        left -= len(chunk)
+except OSError as exc:
+    sys.exit("%s/%s could not be read: %s. Nothing was adopted from it." % (root, rel, exc.strerror))
+sys.stdout.buffer.write(b"".join(data))
+HELD
+  }
 
   local app key file existing held
   for pair in sonarr:SONARR_API_KEY radarr:RADARR_API_KEY prowlarr:PROWLARR_API_KEY \
@@ -182,7 +221,7 @@ PUT
     file="${CONFIG_ROOT}/${app}/config.xml"
     held="$(state '[ -e "$1" ]' "${file}")" || return 1
     if [[ "${held}" == yes ]]; then
-      existing="$(as_root cat "${file}" | python3 -c 'import re,sys; m=re.search(r"<ApiKey>([0-9a-f]{32})</ApiKey>", sys.stdin.read()); print(m.group(1) if m else "")')"
+      existing="$(held_file "${app}/config.xml" | python3 -I -c 'import re,sys; m=re.search(r"<ApiKey>([0-9a-f]{32})</ApiKey>", sys.stdin.read()); print(m.group(1) if m else "")')" || return 1
       if [[ -z "${existing}" ]]; then
         echo "${file} exists and holds no API key this can adopt. Set ${key} by hand." >&2
         return 1
@@ -217,7 +256,7 @@ PUT
     if [[ "${held}" == yes ]]; then
       # Where qBittorrent reads it, as seed.sh does: [WebUI]'s APIKey, or in a
       # file 5.3.0 has not yet moved, [Preferences]' WebUI\APIKey if present.
-      existing="$(as_root cat "${file}" | python3 -c '
+      existing="$(held_file qbittorrent/qBittorrent/qBittorrent.conf | python3 -I -c '
 import re, sys
 section, keys = None, {}
 for line in sys.stdin.read().splitlines():
@@ -317,7 +356,7 @@ print(key if re.fullmatch(r"qbt_[A-Za-z0-9]{28}", key) else "")')" || return 1
     [[ -z "${!key:-}" ]] || continue
     held="$(state '[ -e "$1" ]' "${file}")" || return 1
     if [[ "${held}" == yes ]]; then
-      existing="$(as_root cat "${file}" | python3 -c '
+      existing="$(held_file sabnzbd/sabnzbd.ini | python3 -I -c '
 import re, sys
 m = re.search(r"^%s = ([0-9a-f]{32})[ \t]*$" % sys.argv[1], sys.stdin.read(), re.M)
 print(m.group(1) if m else "")' "${app}")" || return 1

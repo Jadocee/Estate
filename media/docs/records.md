@@ -315,6 +315,64 @@ Not run: on this VM, the stack on the new tree, linuxserver's and
 Dispatcharr's starts over it (their scripts were read), or Tdarr's whole
 start rather than its line.
 
+### Root's reads and writes in the apps' folders (2026-12-19)
+
+The changed code of `firstrun.sh`, the `env` step, `seed.sh`,
+`dispatcharr-db.sh` and `restore.sh`, cut out and run as root on scratch
+trees, then `dispatcharr-db.sh`, the `env` step, `backup.sh` and
+`restore.sh` whole in the sandbox's media box on Podman 5.4.2, built from
+this tree.
+
+- Before the change, `firstrun.sh`'s read of Seerr's and Bazarr's settings
+  read a root-only file through a link at the file and through one at
+  `bazarr/config`. It waited on a FIFO until it was killed and ran out of
+  memory on a link to `/dev/zero` under a memory limit. After it, each was
+  refused, the FIFO in 29 ms, and plain files were read as before. Bazarr's
+  adoption, run with the script's own code, put a plain file's key in `.env`
+  and failed naming the path for each link.
+- Before, the `env` step's reads followed a link at `config.xml` and one at
+  `qBittorrent`. A FIFO held them until they were killed at 5 s. After, each
+  failed naming the path, and plain files gave Sonarr's key, SABnzbd's NZB
+  key and qBittorrent's API key through the step's own parsing.
+- `seed.sh`'s read, before, waited on a FIFO at `qBittorrent.conf` until it
+  was killed at 5 s. After, it failed in 19 ms naming the path. A plain
+  file, a link and a missing file were read, refused and passed over as
+  before.
+- `dispatcharr-db.sh`, before, wrote Django's secret through a link at
+  `jwt.new` into the root-owned file it named and set that file's mode to
+  600. After, that file kept its text and mode 644, and `jwt` was made
+  `PUID`'s at 600. Each was refused: a link at `jwt`, a FIFO there, a folder
+  there and a link at `dispatcharr`. An empty `jwt` was replaced. The web's
+  own file, root's at 644, became `PUID`'s at 600 with its text kept, and a
+  second run kept the same secret.
+- `restore.sh`'s placement, with a link in a folder's place: `cp` refused,
+  and the new code failed with "Not a directory". With a link at a
+  snapshot's name, `cp` wrote the snapshot through it into the root-only
+  file it named, and the new code failed with "File exists", the file
+  untouched, as it did with a file there. A plain tree came out as `cp` left
+  it: files at 644 with the same contents, existing folders' modes kept and
+  a missing folder made at 755.
+- In the box, `host-prep.sh` through `sudo` left `CONFIG_ROOT` root's, group
+  `media`, at 750. The old `dispatcharr-db.sh`, with a link at `jwt.new` to
+  `/etc/victim` put there as `media`, left `/etc/victim` root's at 600
+  holding the secret. The new one left it at 644 with its text and made
+  `jwt` `media`'s at 600. A second run kept the secret. A link at `jwt` and
+  a FIFO there each failed the script, and the web's file, root's at 644,
+  became `media`'s at 600 with its text kept.
+- The `env` step, through `sudo` as the operator, adopted `SONARR_API_KEY`
+  from a plain `config.xml`. With a link there to a root-only file, it
+  failed naming the path and put no key in `.env`. A FIFO at `sabnzbd.ini`
+  failed it at once.
+- `backup.sh`, with the `stats` profile off, snapshotted three databases,
+  and `restore.sh` through `sudo` put the three back: `sonarr/sonarr.db`,
+  `radarr/radarr.db` and `jellyfin/data/data/jellyfin.db`, each `media`'s at
+  644 with its rows, with `CONFIG_ROOT` root's, group `media`, at 750 after
+  `host-prep.sh`.
+
+Not run: `firstrun.sh` against Seerr and Bazarr themselves, which the box
+has no images for, and the restore's last step, the stack's start, which
+waited on those images until it was stopped.
+
 ### The secrets setup writes (2026-10-08)
 
 `setup.sh --only env` as the operator, on an `.env` with every secret empty,

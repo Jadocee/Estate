@@ -159,6 +159,21 @@ check passed over in the box's copy, as the kernel there has none.
 
 Not run: on this VM.
 
+### Root's reads and writes in the apps' folders (2026-12-19)
+
+The env step's read of changedetection.io's datastore, before and after the
+change, cut out and run as root on scratch trees.
+
+- Before, a link at `changedetection.json` had the read print the hash in
+  the root-only file it named, and a FIFO there held it until it was killed
+  at 5 s. After, the link, the FIFO and a link to `/dev/zero` each read as
+  no hash, the FIFO in 33 ms, so a password would be generated, and a plain
+  datastore gave its hash as before.
+- `restore.sh` places snapshots with media/'s code, unchanged, which was run
+  on scratch trees and whole in media/'s box (its docs/records.md).
+
+Not run: the env step or `restore.sh` whole, in the apps box or on this VM.
+
 ### The data disk, by script (2026-12-18)
 
 `tests/data-disk.sh` ran `../tools/data-disk.sh`, the `storage` step, in a

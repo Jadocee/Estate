@@ -1219,15 +1219,33 @@ elif [[ "${HOUSEHOLD_UP:-false}" == true ]]; then
   for p in A B; do
     token="HOUSEHOLD_${p}_UP_TOKEN" name="HOUSEHOLD_${p}_NAME"
     [[ -n "${!token:-}" ]] || continue
-    age="$(python3 -c '
-import datetime, json, sys
+    # up-fetch writes the feeds as the stack's account, which could put a
+    # link or a FIFO where root reads: each folder is opened from the one
+    # above it, never through a link, and the file is read only if it is
+    # then a regular file of no more than 64 MiB.
+    age="$(python3 -I - "${CONFIG_ROOT}" household feeds "${p}" .state.json 2>/dev/null <<'AGE'
+import datetime, json, os, stat, sys
 try:
-    last = json.load(open(sys.argv[1]))["lastOk"]
+    fd = os.open(sys.argv[1], os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        for name in sys.argv[2:-1]:
+            below = os.open(name, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=fd)
+            os.close(fd)
+            fd = below
+        f = os.open(sys.argv[-1], os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=fd)
+    finally:
+        os.close(fd)
+    with os.fdopen(f, "rb") as fh:
+        st = os.fstat(f)
+        if not stat.S_ISREG(st.st_mode) or st.st_size > 64 << 20:
+            raise ValueError("not a regular file of at most 64 MiB")
+        last = json.loads(fh.read(st.st_size))["lastOk"]
     then = datetime.datetime.fromisoformat(last.replace("Z", "+00:00"))
     print(int((datetime.datetime.now(datetime.timezone.utc) - then).total_seconds() // 60))
 except Exception:
     print("")
-' "${feeds}/${p}/.state.json" 2>/dev/null)"
+AGE
+)"
     if [[ -z "${age}" ]]; then
       bad "${!name:-partner ${p}}'s Up feed has never fetched: make feeds, and journalctl -u personal-household.service"
     elif (( age > 360 )); then
