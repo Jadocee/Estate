@@ -165,14 +165,11 @@ else
       fi
       ;;
     301)
-      # A renamed repository: its old name redirects to its number, which
-      # only some of Renovate's calls follow. Following it names the new one.
-      now="$(printf 'header = "Authorization: Bearer %s"\n' "${RENOVATE_TOKEN}" |
-        curl -K - -sSL -m 20 -H 'Accept: application/vnd.github+json' \
-          -H 'X-GitHub-Api-Version: 2022-11-28' "${GITHUB_API}/repos/${RENOVATE_REPOSITORY}" 2>/dev/null |
-        python3 -I -c 'import json,sys; print(json.load(sys.stdin).get("full_name", ""))' 2>/dev/null)"
-      [[ "${now}" =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]] || now=""
-      bad "GitHub has renamed ${RENOVATE_REPOSITORY}${now:+ to ${now}}, and Renovate does not follow every redirect: set RENOVATE_REPOSITORY=${now:-<owner/name>} in .env"
+      # A renamed repository. Each run follows it under its new name
+      # (lib.sh), but the old name redirects only until another repository
+      # takes it, which the runs would then reach.
+      now="$(repository_now "${GITHUB_API}")"
+      bad "GitHub has renamed ${RENOVATE_REPOSITORY}${now:+ to ${now}}, which each run follows only while the old name redirects: set RENOVATE_REPOSITORY=${now:-<owner/name>} in .env"
       ;;
     401) bad "GitHub refuses RENOVATE_TOKEN (401): it has expired or been revoked. Make a new one (docs/02-install.md, section 2)" ;;
     403|404) bad "RENOVATE_TOKEN cannot see ${RENOVATE_REPOSITORY} (${code}): it is another account's, or not given this repository" ;;

@@ -220,3 +220,26 @@ In sandbox boxes made fresh (`../docs/sandbox.md`), Debian 13 with OpenSSH
   `host-packages.sh --check` passed with no FAIL line. A purge, the host
   step again and the baseline's check again passed the same way.
 - Not run: Renovate against GitHub with a real token, or the VM.
+
+### A renamed repository (2026-12-19)
+
+Against a stand-in for GitHub's API on this machine's loopback, which
+answered the old name `Jadocee/Estate` with 301 to `/repositories/42`, as
+GitHub answers a renamed repository, and that with `Jadocee/purple-coral`.
+
+- `follow_rename`, under `set -euo pipefail`, took the new name and said so.
+  The token reached the redirect's target. The same name in other letter
+  case, a repository the stand-in did not know, an answer that was not
+  JSON, a name that was not owner/name, a null name and no answer at all
+  each left the name as it was, and returned 0.
+- `status.sh --refresh`, as root in a container of the sandbox's image with
+  `.env` naming the old one, asked for the pull requests and issues under
+  the new name and kept them, exiting 0. Before, it kept the error "GitHub
+  answered 301 for the open pull requests".
+- `smoke.sh` failed the token's check, naming the rename and the line for
+  `.env`.
+- The scan's download before the change, by its own `curl -f`, exited 0
+  with GitHub's answer `{"message": "Moved Permanently"}` as the list, which
+  `findings.py plan` read as no image to scan.
+- Not run: `run.sh` or `scan.sh` whole, since each runs its image. Against
+  GitHub, or on the VM.
