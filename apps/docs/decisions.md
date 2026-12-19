@@ -365,6 +365,29 @@ entrypoint's `usermod` as no root, on a read-only root, and it stops
 image's account, splits `CONFIG_ROOT` between two owners, and the restore's
 `chown` locks PrivateBin out of its pastes.
 
+### `host-prep.sh` walks `CONFIG_ROOT` by file descriptor, never through a link (2026-12-19)
+
+Each folder `apps_dirs` names is opened beneath the one before with
+`O_NOFOLLOW`, made where it is missing and given `PUID:PGID` at 750. A link
+or a file in a folder's place stops the step with nothing changed through
+it. `CONFIG_ROOT` itself is made by path, in a folder root owns, `/srv/apps`
+as `.env.example` has it.
+
+**Why.** The stack's account owns `CONFIG_ROOT`, so a process running as it,
+a container that escaped among them, can replace any folder there with a
+link. Root's `install -d` by path followed it: a link put at `privatebin` as
+`PUID` handed the root-owned folder it named to `PUID` at 750 on the next
+run (docs/records.md, under the trees). A link at a bind's source gives a
+container nothing more, as the account's own Podman makes each mount with
+the account's rights. On the media VM Podman runs as root and makes each
+mount with root's rights, which is why its `CONFIG_ROOT` is root's above
+each app's folder (media/'s docs/decisions.md).
+
+**What a naive change would break.** Going back to `install -d` or `chown`
+by path, or guarding either with a test that a swap between the test and the
+change outruns, makes that account the owner of any directory on the VM at
+the next `make reload`.
+
 ### A PID limit of 2048 for every service (2026-11-16)
 
 The limit counts processes and threads together, from each stack file's

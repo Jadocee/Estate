@@ -140,6 +140,25 @@ at mode 600 passed, and at 644, 640 and 604 each failed, naming the mode.
 
 Not run: on this VM.
 
+### The trees (2026-12-19)
+
+`host-prep.sh`'s trees step, cut out and run as root on scratch trees, each
+link put in place as `PUID` from a container under Podman 4.9.3. Then the
+whole script in the sandbox's apps box, built from this tree, its IPv6
+check passed over in the box's copy, as the kernel there has none.
+
+- From nothing, it made `CONFIG_ROOT` and its six folders, each `PUID:PGID`
+  at 750, as before the change. A second run changed no owner or mode.
+- Before the change, a link to a root-owned folder put at `privatebin` was
+  handed to `PUID` at 750 by the next run. After it, the same link stopped
+  the run, naming it, with that folder left root's at 755.
+- In the box, the script made the same tree in `/srv/apps`, root's, and a
+  second run changed nothing. With `privatebin` a link to `/etc`, put
+  there as `apps`, it stopped naming the link, and `/etc` stayed root's at
+  755. With the folder put back, it passed.
+
+Not run: on this VM.
+
 ### The data disk, by script (2026-12-18)
 
 `tests/data-disk.sh` ran `../tools/data-disk.sh`, the `storage` step, in a
