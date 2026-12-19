@@ -1692,9 +1692,15 @@ now adds, beside a run with the engine's set:
 - `validate.sh` failed a model with a capability taken from Unbound,
   `SYS_ADMIN` added to Vector, CrowdSec back on the engine's set and
   `SYS_MODULE` added to wg-easy, each by name.
+- The one-shot servers on Postgres 19.0, with `ALL` dropped and the five
+  `pg_caps` reads from the stack: the drill's throwaway made a cluster on an
+  empty volume, took a replay as `postgres` and restarted. `pg-upgrade.sh`'s
+  new cluster, in a subdirectory with its password from a file at mode 400,
+  took the replay and `vacuumdb`. Its old cluster started on that data. Each
+  stopped with status 0.
 - Not run: on the Pi or arm64, AdGuard's answers through Unbound, CrowdSec's
   Central API or Authentik's or Squid's whole start. Nor wg-easy, since this
-  kernel has no WireGuard.
+  kernel has no WireGuard, or a whole `pg-upgrade.sh` from 18.
 
 ### The routes the apps keep to themselves (2026-12-02)
 

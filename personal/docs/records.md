@@ -1086,6 +1086,19 @@ tree.
 
 Not run: on this VM. Against B2 (docs/gaps.md, item 11) or AWS itself.
 
+### The drill's parse and the probe with no capability (2026-12-19)
+
+Under Podman 4.9.3 with every capability dropped, as both now run:
+
+- `pg_restore` on Postgres 19.0's image read a custom-format dump on its
+  standard input, as the drill passes it, and returned 3 for one cut to
+  300 bytes.
+- The probe on Alpine 3.25.1 held no effective capability. In one
+  container, `nc` told an open port from a refused one and `wget` fetched
+  a page.
+
+Not run: as the VM's account, rootless.
+
 ### The smoke test's probe on Alpine 3.25.0 (2026-12-04)
 
 On it and on 3.24.4, on Docker 29.9.2 (the gateway's docs/records.md, under

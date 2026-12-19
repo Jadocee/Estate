@@ -94,7 +94,7 @@ for dump in "${scratch}"/postgres/*.dump; do
   # (podman-run(1), Exit Status). Any other status, pg_restore missing or
   # killed among them, leaves the dump unread.
   rc=0
-  pm run --rm -v "${dump}:/dump:ro" --network none "${pg_image}" \
+  pm run --rm --cap-drop ALL -v "${dump}:/dump:ro" --network none "${pg_image}" \
     sh -c 'pg_restore --file=/dev/null /dump; s=$?; [ "$s" -eq 1 ] && s=3; exit "$s"' || rc=$?
   case "${rc}" in
     0) echo "postgres: $(basename "${dump}") parses" ;;

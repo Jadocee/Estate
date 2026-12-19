@@ -1155,6 +1155,11 @@ more than `NET_ADMIN` and `NET_RAW`, and any service without
 `no-new-privileges` or that is privileged. The standby's holds its two services
 the same, at the gateway's sets.
 
+The Postgres servers that `pg-upgrade.sh` and the restore drill start beside
+the stack hold the same set. `pg_caps` in `scripts/pg-lib.sh` reads it from
+the service's `cap_add`, as `pg_image` reads its image, so neither copy can
+hold more than the other.
+
 **What a naive change would break.** Re-adding a capability to quiet an error
 widens a container for good. A new release that needs one more fails at the
 step that needs it, with "Operation not permitted" or "Permission denied" in

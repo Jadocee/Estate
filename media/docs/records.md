@@ -1388,6 +1388,9 @@ stack now adds, beside a run with the engine's set:
   `FOWNER` nothing changed either.
 - Under either set Tdarr's node was refused by its server after a restart,
   with the seeded key alone and no firstrun step.
+- The drill's `pg_restore` parse, on Postgres 19.0's image with every
+  capability dropped, read a custom-format dump that root owns at mode 600
+  through its read-only mount, and returned 3 for one cut to 300 bytes.
 - Not run: anything on the VM, in gluetun's namespace or beside
   Dispatcharr's Celery container. Nor a recording, a transcode, the card or
   Profilarr's pull of its database.
