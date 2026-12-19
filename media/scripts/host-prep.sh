@@ -46,44 +46,79 @@ fi
 # --- the trees --------------------------------------------------------------
 # setgid on the data tree so everything created under it keeps the stack's
 # group, whichever account creates it. With UMASK=002 that keeps it writable.
-# That account can replace anything inside DATA_ROOT, so below it the tree is
-# walked by file descriptor and never through a link: a chown by path would
-# follow one, and hand that account whatever directory it names.
-data_dirs=()
-while IFS= read -r dir; do
-  if [[ "${dir}" == "${DATA_ROOT}"/* ]]; then
-    data_dirs+=("${dir#"${DATA_ROOT}"/}")
-  else
-    install -d -o "${PUID}" -g "${PGID}" -m 0750 "${dir}"
-  fi
-done < <(media_dirs)
-install -d -o "${PUID}" -g "${PGID}" -m 2775 "${DATA_ROOT}"
-PUID="${PUID}" PGID="${PGID}" python3 - "${DATA_ROOT}" "${data_dirs[@]}" <<'TREES'
+# In the config tree each folder a container mounts is that account's, and
+# CONFIG_ROOT and each folder above one root's, group PGID, 0750, so neither
+# a container nor that account can put a link where one is bound. That
+# account can replace anything inside DATA_ROOT, and held CONFIG_ROOT on a
+# host installed before, so both trees are walked by file descriptor and
+# never through a link: a chown by path would follow one, and hand that
+# account whatever directory it names.
+
+# Gives a tree's root, each directory named below it and each between them
+# their owners, groups and modes, making what is missing. $1 is the root, $2
+# the uid:gid:mode of the root and of each directory between it and one
+# named, then each argument a directory relative to the root and its own, as
+# rel=uid:gid:mode. Each is opened beneath the one before with O_NOFOLLOW. A
+# link or a file in a directory's place is passed by, and the rest is still
+# given its owner, so one planted link leaves no other folder the account's.
+own_tree() {
+  python3 -I - "$@" <<'TREE'
 import os, sys
-root, uid, gid = sys.argv[1], int(os.environ["PUID"]), int(os.environ["PGID"])
+
+def spec(text):
+    uid, gid, mode = text.split(":")
+    return int(uid), int(gid), int(mode, 8)
+
+def own(fd, how):
+    os.fchown(fd, how[0], how[1])
+    os.fchmod(fd, how[2])
+
+root, above = sys.argv[1], spec(sys.argv[2])
 top = os.open(root, os.O_RDONLY | os.O_DIRECTORY)
-for rel in sys.argv[2:]:
+own(top, above)
+refused = []
+for arg in sys.argv[3:]:
+    rel, _, how = arg.rpartition("=")
+    names = rel.split("/")
     fd, here = os.dup(top), root
-    for name in rel.split("/"):
+    for depth, name in enumerate(names, 1):
         here += "/" + name
         try:
-            os.mkdir(name, 0o2775, dir_fd=fd)
+            os.mkdir(name, 0o700, dir_fd=fd)
         except FileExistsError:
             pass
         try:
             below = os.open(name, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=fd)
         except OSError:
-            sys.exit(f"{here} is a link or a file, not a directory, and only the containers write there.\n"
-                     "Nothing was changed through it. See what replaced it, then run this again.")
+            if here not in refused:
+                refused.append(here)
+            break
         os.close(fd)
         fd = below
-        os.fchown(fd, uid, gid)
-        os.fchmod(fd, 0o2775)
+        own(fd, spec(how) if depth == len(names) else above)
     os.close(fd)
-TREES
-chown "${PUID}:${PGID}" "${CONFIG_ROOT}" "${CONFIG_ROOT}/decluttarr" "${CONFIG_ROOT}/janitorr" "${CONFIG_ROOT}/tdarr"
-chmod 0750 "${CONFIG_ROOT}" "${CONFIG_ROOT}/decluttarr" "${CONFIG_ROOT}/janitorr" "${CONFIG_ROOT}/tdarr"
-chmod 0700 "${CONFIG_ROOT}/rendered"
+if refused:
+    for here in refused:
+        print(f"{here} is a link or a file, not a directory. Nothing was changed through it.", file=sys.stderr)
+    sys.exit("See what replaced each, then run this again.")
+TREE
+}
+
+# Lidarr's /config/plugins (stacks/vpn.yaml), empty and read-only even to its
+# owner, and each renderer's output its readers' alone.
+data_dirs=()
+config_dirs=(".empty=${PUID}:${PGID}:0555")
+while IFS= read -r dir; do
+  case "${dir}" in
+    "${DATA_ROOT}"/*) data_dirs+=("${dir#"${DATA_ROOT}"/}=${PUID}:${PGID}:2775") ;;
+    "${CONFIG_ROOT}"/rendered/*) config_dirs+=("${dir#"${CONFIG_ROOT}"/}=${PUID}:${PGID}:0700") ;;
+    "${CONFIG_ROOT}"/*) config_dirs+=("${dir#"${CONFIG_ROOT}"/}=${PUID}:${PGID}:0750") ;;
+    *) echo "media_dirs named ${dir}, in neither DATA_ROOT nor CONFIG_ROOT." >&2; exit 1 ;;
+  esac
+done < <(media_dirs)
+mkdir -p -- "${DATA_ROOT}" "${CONFIG_ROOT}"
+own_tree "${DATA_ROOT}" "${PUID}:${PGID}:2775" "${data_dirs[@]}"
+own_tree "${CONFIG_ROOT}" "0:${PGID}:0750" "${config_dirs[@]}"
 
 # One filesystem, or every import is a copy: link() refuses to cross devices,
 # and the *arrs then fall back to copying without saying why.
@@ -117,15 +152,13 @@ if [[ "$(stat -c %d "${backup_on}")" == "$(stat -c %d "${CONFIG_ROOT}")" ]]; the
   echo "note: BACKUP_DEST shares CONFIG_ROOT's filesystem, so one disk failure takes"
   echo "      both, leaving the host's weekly dump at best (docs/01-proxmox.md, section 4)."
 fi
-# Lidarr's /config/plugins (stacks/vpn.yaml): empty, read-only even to its
-# owner, and refused with anything in it, which Lidarr would load. Podman
-# refuses a bind whose source is missing, where Docker made a directory.
-install -d -o "${PUID}" -g "${PGID}" -m 0555 "${CONFIG_ROOT}/.empty"
+# Lidarr's /config/plugins, refused with anything in it, which Lidarr would
+# load.
 if [[ -n "$(find "${CONFIG_ROOT}/.empty" -mindepth 1 -print -quit)" ]]; then
   echo "${CONFIG_ROOT}/.empty holds files, which Lidarr would load as plugins. Empty it, then run this again." >&2
   exit 1
 fi
-echo "Trees ready under ${DATA_ROOT} and ${CONFIG_ROOT}, owned by ${account}:${group}."
+echo "Trees ready: ${DATA_ROOT} and each app's folder in ${CONFIG_ROOT} are ${account}:${group}, and ${CONFIG_ROOT} above them root's."
 
 # --- Podman -------------------------------------------------------------------
 # Root's settings, where every podman it runs reads them: the containers
@@ -166,10 +199,11 @@ done
 # The gateway's DOZZLE_AGENT_CERT and DOZZLE_AGENT_KEY, copied into .env, each
 # the base64 of its DER, written out as PEM where stacks/logs.yaml binds them:
 # root's, the key 0600 in a directory 0700, under /etc rather than CONFIG_ROOT,
-# which the stack's account owns and the backup carries in plaintext. Each
-# file is replaced by a rename, and only when it differs. Without the logs
-# profile, or without a pair, both files go, and Podman then refuses to
-# create the agent rather than let it present the pair built into its image.
+# whose folders the stack's account owns and which the backup carries in
+# plaintext. Each file is replaced by a rename, and only when it differs.
+# Without the logs profile, or without a pair, both files go, and Podman then
+# refuses to create the agent rather than let it present the pair built into
+# its image.
 pair_dir=/etc/selfhost-media/dozzle-pair
 install -d -o root -g root -m 0755 "$(dirname "${pair_dir}")"
 install -d -o root -g root -m 0700 "${pair_dir}"
@@ -264,10 +298,10 @@ done
 
 # --- gluetun's server list ----------------------------------------------------
 # Where gluetun keeps the provider's servers and their WireGuard keys, which
-# choose where the tunnel goes: root's, 0700, outside CONFIG_ROOT, which the
-# stack's account owns and could swap a list into. gluetun holds no DAC
-# capability, so a folder of anyone else's it could not read. Missing, Podman
-# refuses to create gluetun, and make up names this step.
+# choose where the tunnel goes: root's, 0700, outside CONFIG_ROOT, whose
+# folders the stack's account owns and could swap a list into. gluetun holds
+# no DAC capability, so a folder of anyone else's it could not read. Missing,
+# Podman refuses to create gluetun, and make up names this step.
 install -d -o root -g root -m 0700 /var/lib/selfhost-media/gluetun
 
 # --- qui's session secret ---------------------------------------------------------

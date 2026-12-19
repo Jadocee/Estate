@@ -131,11 +131,13 @@ earlier="$(cat "${MEDIA_RESTORE_STATE}" 2>/dev/null || true)"
 } > "${MEDIA_RESTORE_STATE}.new"
 mv "${MEDIA_RESTORE_STATE}.new" "${MEDIA_RESTORE_STATE}"
 mv "${CONFIG_ROOT}" "${aside}"
-install -d -o "${PUID}" -g "${PGID}" -m 0750 "${CONFIG_ROOT}"
+install -d -o root -g "${PGID}" -m 0750 "${CONFIG_ROOT}"
 tar -C "${CONFIG_ROOT}" -xf "${scratch}/config.tar"
 # Every directory keeps the mode config.tar recorded, not the one backup.sh's
 # umask gave its copy among the snapshots.
 cp -a --no-preserve=mode "${scratch}/sqlite/." "${CONFIG_ROOT}/"
+# host-prep.sh then gives CONFIG_ROOT, and each folder above an app's, back
+# to root, before anything runs as the stack's account.
 chown -R "${PUID}:${PGID}" "${CONFIG_ROOT}"
 ./scripts/host-prep.sh >/dev/null
 echo "Previous tree kept at ${aside}."

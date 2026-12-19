@@ -703,8 +703,9 @@ compromise write as the admin.
 container that mounts one can replace an entry in it with a link to a host
 directory. Root's `install -d`, `chown` and `chmod` by path would follow the
 link and hand its target to `PUID` at 2775 on the next `make reload`. Each
-component is opened beneath the one before with `O_NOFOLLOW`, and a link or
-a file stops the script with nothing changed through it.
+component is opened beneath the one before with `O_NOFOLLOW`. A link or a
+file is passed by with nothing changed through it, and the script fails,
+naming it, once the rest of the tree has its owners (the section below).
 
 A test with `-L` in front would lose the race to a container exchanging the
 entry between the test and the change: with `renameat2(RENAME_EXCHANGE)` in
@@ -714,6 +715,55 @@ none by descriptor.
 **What a naive change would break.** Going back to changing the tree by
 path, or guarding it with a test, turns a compromised container into
 ownership of any directory on the VM.
+
+### `CONFIG_ROOT` is root's above each app's folder (2026-12-19)
+
+`CONFIG_ROOT` is root's, group `PGID`, at mode 750, as is each folder in it
+above an app's folder: `decluttarr`, `janitorr`, `tdarr` and `rendered`.
+Each folder a container mounts is the stack's account's, `rendered`'s five
+at 700, `.empty` at 555 and the rest at 750. `host-prep.sh` makes the tree
+and gives each folder its owner by file descriptor, as it does the data
+tree's (the section above), so a host installed before takes this at its
+next `make reload`. `restore.sh` makes `CONFIG_ROOT` root's before it
+unpacks a backup into it.
+
+**Why.** Podman follows a link at a bind mount's source, so whoever can
+write the folder that holds a service's source can send that service any
+folder on the VM at its next start. A container run as `PUID` renamed a
+folder another bound and put a link to a host folder in its place, and the
+other then read the host folder's file (docs/records.md, under the config
+tree's owners). `config-render` mounts `rendered` and writes as `PUID`, so
+it could have put any folder, `/etc` among them, where Unpackerr,
+Decluttarr, Janitorr, slskd or soularr read their configuration. The stack's
+account owned `CONFIG_ROOT` and the four folders, and `host-prep.sh` gave
+them their owners by path, so a link put there by a process running as that
+account would have handed its target to the account at the next
+`make reload`. With them root's, neither `config-render` nor that account
+can put a link there. Group `PGID` lets what reads the tree as `PUID` still
+read it, as Homarr's step does to learn where its onboarding stands.
+
+Each folder is opened beneath the one before with `O_NOFOLLOW`. A link or a
+file in a folder's place is passed by with nothing changed through it, and
+the walk goes on, so every other folder still gets its owner before
+`host-prep.sh` fails, naming each. Stopping at the first would leave each
+folder after it the account's on a host installed before, open to the next
+link.
+
+`validate.sh` fails a service that mounts `CONFIG_ROOT` or a folder above an
+app's, but `config-render`'s `rendered`, or a folder whose parent the
+stack's account owns. It fails `RENDER_TREES` unless it names the folders
+`media_dirs` makes in `rendered`, as `config-render` can make none.
+`make smoke` fails while `CONFIG_ROOT` or a folder above an app's is not
+root's at 750, or an app's folder is a link.
+
+**What a naive change would break.** Giving `CONFIG_ROOT` or a folder above
+an app's back to the account, or mounting one into a service, lets the
+account or that service send another service any folder on the VM. Giving
+the tree its owners by path again hands that folder to the account at the
+next `make reload`. A new rendered tree without its folder in `media_dirs`
+stops `config-render` with "Permission denied", and `validate.sh` before it.
+A folder nested deeper in `media_dirs` takes root's folders above it from
+the walk alone.
 
 ### Every service drops `ALL` and adds back what its start needs (2026-12-19)
 
@@ -753,14 +803,15 @@ gluetun is root in a namespace of its own, and with no DAC capability it
 keeps to its files' modes, which takes three things of the stack. Its server
 list, the provider's servers and their WireGuard keys, which choose where
 the tunnel goes, is in `/var/lib/selfhost-media/gluetun`, root's at mode
-700, which `host-prep.sh` makes. In `CONFIG_ROOT`, which the stack's account
-owns, gluetun could not read it, and that account could swap a list in.
-gluetun rebuilds the list from its image and its updater, so no backup
-carries it. A host installed before keeps `CONFIG_ROOT/gluetun`, which
-nothing reads now, in its backups until it is removed. `/tmp/gluetun` is a
-tmpfs made in advance, as gluetun makes that folder at mode 644, which root
-with no DAC capability cannot enter. Its `PUID` and `PGID` are 0, as gluetun
-gives what it writes there to them, which takes `CHOWN` for anyone else.
+700, which `host-prep.sh` makes. In a folder of `CONFIG_ROOT`, which the
+stack's account owns, gluetun could not read it, and that account could swap
+a list in. gluetun rebuilds the list from its image and its updater, so no
+backup carries it. A host installed before keeps `CONFIG_ROOT/gluetun`,
+which nothing reads now, in its backups until it is removed. `/tmp/gluetun`
+is a tmpfs made in advance, as gluetun makes that folder at mode 644, which
+root with no DAC capability cannot enter. Its `PUID` and `PGID` are 0, as
+gluetun gives what it writes there to them, which takes `CHOWN` for anyone
+else.
 
 `validate.sh` holds each service to its row, in its table `HELD`. It fails
 a service that does not drop `ALL`, that adds a capability its row does

@@ -1779,7 +1779,7 @@ invariants() {
   NETWORKS="$(printf '%s\n' "${MEDIA_NETWORKS[@]}")" VM_MEDIA_HOST="${VM_MEDIA_HOST:-}" \
     PI_LAN_IP="${PI_LAN_IP:-}" DNS_SERVERS="${DNS_SERVERS:-}" \
     DATA_ROOT="${DATA_ROOT:-}" CONFIG_ROOT="${CONFIG_ROOT:-}" TUNNELLED="${MEDIA_TUNNELLED[*]}" UMASK="${UMASK:-}" DOMAIN="${DOMAIN:-}" \
-    python3 - "$1" config/templates/nftables/media.nft.tmpl \
+    MEDIA_DIRS="$(media_dirs)" python3 - "$1" config/templates/nftables/media.nft.tmpl \
     "${work}/nft.json" <<'INVARIANTS'
 import ipaddress, json, os, re, sys
 
@@ -2162,7 +2162,7 @@ for path, target, what in ((KEY_FILE, KEY_TARGET, "its key"), (PSK_FILE, PSK_TAR
              f" writes {what} there, and a missing one must stop gluetun, never stand in as an empty directory")
 # Its server list, the provider's servers and their keys, which choose where
 # the tunnel goes, is in a folder host-prep.sh gives root alone, outside
-# CONFIG_ROOT, which the stack's account owns: gluetun holds no DAC
+# CONFIG_ROOT, whose folders the stack's account owns: gluetun holds no DAC
 # capability to read any other.
 LIST_DIR = "/var/lib/selfhost-media/gluetun"
 lb = [v for v in gluetun.get("volumes") or [] if v.get("target") == "/gluetun"]
@@ -2303,6 +2303,34 @@ if "lidarr" in services:
             or os.path.normpath(plugins[0].get("source") or "") != os.path.normpath(empty):
         fail("lidarr does not bind CONFIG_ROOT/.empty read-only at /config/plugins: it would install a plugin from"
              " GitHub for whoever holds LIDARR_API_KEY, and run it as Lidarr, with all of DATA_ROOT, at its next start")
+# The config tree. host-prep.sh keeps CONFIG_ROOT and each folder above an
+# app's root's, so no container can put a link in place of a folder another
+# mounts. config-render alone mounts one of those, rendered, and writes as
+# PUID within the folders host-prep.sh makes there, one for each tree.
+config_root = os.path.normpath(os.environ["CONFIG_ROOT"])
+made = {os.path.normpath(d) for d in os.environ["MEDIA_DIRS"].splitlines() if within(d, config_root)}
+above = {config_root}
+for d in made:
+    while (d := os.path.dirname(d)) != config_root and within(d, config_root):
+        above.add(d)
+rendered = os.path.join(config_root, "rendered")
+for name in sorted(services):
+    for source, target, _ in sorted(binds(name)):
+        source = os.path.normpath(source)
+        if not within(source, config_root) or (name, source) == ("config-render", rendered):
+            continue
+        if source in above:
+            fail(f"{name} mounts {source} at {target}, which root keeps above the apps' folders: it could put"
+                 " a link in place of a folder another service mounts")
+        elif os.path.dirname(source) not in above:
+            fail(f"{name} mounts {source} at {target}, in a folder the stack's account owns, where a container"
+                 " could put a link in its place: mount a folder whose parent host-prep.sh keeps root's")
+if "config-render" in services:
+    trees = set(str((services["config-render"].get("environment") or {}).get("RENDER_TREES") or "").split())
+    folders = {os.path.basename(d) for d in made if os.path.dirname(d) == rendered}
+    if trees != folders:
+        fail(f"config-render renders {', '.join(sorted(trees)) or 'nothing'}, and media_dirs makes rendered/"
+             f"{', rendered/'.join(sorted(folders))}: it can make no folder in rendered, which is root's")
 # Unpackerr reads no UMASK, and Podman starts it under 0022, which takes the
 # group's write from file_mode and dir_mode (pkg/unpackerr/start.go at 1.1.1).
 # The model keeps the stack file's $$, which the container is handed as $.

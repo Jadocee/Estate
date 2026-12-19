@@ -133,9 +133,9 @@ services:
     volumes:
       # The provider's servers and their WireGuard keys, which choose where
       # the tunnel goes, in a folder root owns at 0700 that host-prep.sh
-      # makes, outside CONFIG_ROOT, which the stack's account owns. gluetun
-      # rebuilds the list from its image and its updater, so no backup
-      # carries it.
+      # makes, outside CONFIG_ROOT, whose folders the stack's account owns.
+      # gluetun rebuilds the list from its image and its updater, so no
+      # backup carries it.
       - type: bind
         source: /var/lib/selfhost-media/gluetun
         target: /gluetun

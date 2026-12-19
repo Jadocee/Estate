@@ -200,6 +200,56 @@ at mode 600 passed, and at 644, 640 and 604 each failed, naming the mode.
 
 Not run: on this VM.
 
+### The config tree's owners (2026-12-19)
+
+`host-prep.sh`'s trees step, cut out and run as root on scratch trees under
+Podman 4.9.3, then the whole script in the sandbox's media box on Podman
+5.4.2, built from this tree.
+
+- A bind follows a link. A container run as `PUID`, with the folder above an
+  app's mounted, renamed the app's folder and put a link to a host folder in
+  its place. A later container binding the app's folder read the host
+  folder's file.
+- Before the change, a link to a root-owned folder put at `sonarr` by a
+  container run as `PUID` was handed to `PUID` at 750 by the next run.
+- After it, a tree laid out as before took `CONFIG_ROOT`, `decluttarr`,
+  `janitorr`, `tdarr` and `rendered` as root's, group `PGID`, at 750. Each
+  app's folder stayed the account's at 750, `rendered`'s five at 700 and
+  `.empty` at 555, with every render kept. The data tree stayed the
+  account's at 2775. A second run changed nothing, and an empty tree came
+  out the same.
+- With links to root-owned folders put at `sonarr` and `tdarr` as `PUID`,
+  the run failed naming both. It changed neither target and still gave every
+  folder above an app's to root. A container run as `PUID` could then read
+  the tree and write within `rendered/unpackerr`, but put no link in
+  `CONFIG_ROOT`, `rendered` or `decluttarr`, and rename nothing in
+  `rendered`.
+- `render.sh` as `PUID` wrote all five trees into the new `rendered`, each
+  file the account's at 600. A sixth tree without its folder stopped it with
+  "Permission denied".
+- A restore's own steps, `config.tar` unpacked as root, `chown -R` and the
+  trees step, on a backup of each layout: the smoke check passed after both.
+- The smoke check passed on the new tree. It failed on the old one, naming
+  the five folders the account owned, and on the tree with links, naming
+  both.
+- `validate.sh` failed Tdarr binding `CONFIG_ROOT/tdarr`, `RENDER_TREES`
+  naming a tree with no folder and Unpackerr binding a folder inside
+  qBittorrent's.
+- In the box, every step of a run from nothing, and again after a purge,
+  passed but `packages` and `packages-check`, which could not reach Debian's
+  mirror. `CONFIG_ROOT`, `tdarr` and `rendered` were root's, group `media`,
+  at 750, `rendered/slskd` `media`'s at 700, `sonarr` `media`'s at 750 and
+  `.empty` at 555. With the old owners put back and links to `/etc` and
+  `/root` put at `sonarr` and `tdarr` as `media`, the script failed naming
+  both and left `/etc` and `/root` root's at 755 and 700. It gave
+  `CONFIG_ROOT`, `rendered` and `decluttarr` back to root, and `media` could
+  then put no link in `CONFIG_ROOT` or `rendered`.
+
+Not run: on this VM, a whole `restore.sh` with the stack, a bind through a
+link under Podman 5.4.2, or a race against the walk, which opens each
+folder as the data tree's did when it was raced (docs/decisions.md, the
+section on that walk).
+
 ### The secrets setup writes (2026-10-08)
 
 `setup.sh --only env` as the operator, on an `.env` with every secret empty,
