@@ -1884,12 +1884,13 @@ else:
 
 # What each service adds back after dropping ALL, each set found by a run of
 # its start with every other capability gone (docs/decisions.md, its row).
-# Every other service, gluetun aside, adds none.
+# Every other service adds none.
 LSIO = {"CHOWN", "DAC_OVERRIDE", "FOWNER", "KILL", "SETGID", "SETUID"}
 HELD = {name: LSIO for name in ("bazarr", "bookshelf", "jellyfin", "lidarr", "prowlarr", "qbittorrent", "radarr",
                                 "sabnzbd", "sonarr")}
 HELD.update({
     "dispatcharr": {"CHOWN", "DAC_OVERRIDE", "KILL", "SETGID", "SETUID"},
+    "gluetun": {"NET_ADMIN", "NET_BIND_SERVICE"},
     "homarr": {"CHOWN", "DAC_OVERRIDE", "SETGID", "SETUID"},
     "profilarr": {"CHOWN", "DAC_OVERRIDE", "SETGID", "SETUID"},
     "tdarr": {"CHOWN", "DAC_OVERRIDE", "KILL", "SETGID", "SETUID"},
@@ -1911,25 +1912,18 @@ for name, s in sorted(services.items()):
              " process the VM can start")
     if s.get("privileged"):
         fail(f"{where} is privileged")
-    # Every service but gluetun drops ALL and adds back exactly what HELD
-    # names, so NET_RAW, which crafts packets on any network a container
-    # shares, gluetun's namespace among them, is never held. gluetun keeps
-    # the engine's set, which leaves NET_RAW out, and adds NET_ADMIN alone,
-    # for its firewall (docs/gaps.md). A name is read in any case, with or
-    # without CAP_.
+    # Every service drops ALL and adds back exactly what HELD names, so
+    # NET_RAW, which crafts packets on any network a container shares,
+    # gluetun's namespace among them, is never held. A name is read in any
+    # case, with or without CAP_.
     caps = {key: {c.upper().removeprefix("CAP_") for c in s.get(key) or []} for key in ("cap_drop", "cap_add")}
-    if name == "gluetun":
-        for c in sorted(caps["cap_add"] - {"NET_ADMIN"}):
-            fail(f"{where} adds {c}: a compromised container could reach past itself, into the network or the host."
-                 " NET_ADMIN, for its firewall, is its one grant")
-    else:
-        if "ALL" not in caps["cap_drop"]:
-            fail(f"{where} keeps its runtime's default capabilities: drop ALL, and add back what a run of its start"
-                 " shows it needs")
-        for c in sorted(caps["cap_add"] - HELD.get(name, set())):
-            fail(f"{where} adds {c}, which no run of its start has needed")
-        for c in sorted(HELD.get(name, set()) - caps["cap_add"]):
-            fail(f"{where} does not add {c}, which its start needs")
+    if "ALL" not in caps["cap_drop"]:
+        fail(f"{where} keeps its runtime's default capabilities: drop ALL, and add back what a run of its start"
+             " shows it needs")
+    for c in sorted(caps["cap_add"] - HELD.get(name, set())):
+        fail(f"{where} adds {c}, which no run of its start has needed")
+    for c in sorted(HELD.get(name, set()) - caps["cap_add"]):
+        fail(f"{where} does not add {c}, which its start needs")
     # An exact release names its version whole: major.minor.patch, or
     # major.minor for Postgres, and for Jellyfin from 12, whose releases have
     # two parts. A shorter tag (alpine:3.25, gluetun:v3) is an alias that moves
@@ -2166,14 +2160,25 @@ for path, target, what in ((KEY_FILE, KEY_TARGET, "its key"), (PSK_FILE, PSK_TAR
             or (kb[0].get("bind") or {}).get("create_host_path") is not False:
         fail(f"gluetun does not bind {path} read-only at {target} with create_host_path: false. host-prep.sh"
              f" writes {what} there, and a missing one must stop gluetun, never stand in as an empty directory")
+# Its server list, the provider's servers and their keys, which choose where
+# the tunnel goes, is in a folder host-prep.sh gives root alone, outside
+# CONFIG_ROOT, which the stack's account owns: gluetun holds no DAC
+# capability to read any other.
+LIST_DIR = "/var/lib/selfhost-media/gluetun"
+lb = [v for v in gluetun.get("volumes") or [] if v.get("target") == "/gluetun"]
+if len(lb) != 1 or lb[0].get("type") != "bind" or lb[0].get("source") != LIST_DIR \
+        or (lb[0].get("bind") or {}).get("create_host_path") is not False:
+    fail(f"gluetun does not bind {LIST_DIR} at /gluetun with create_host_path: false. host-prep.sh makes it root's,"
+         " and gluetun, with no DAC capability, could read no folder of the stack's account")
 secret_values = {k: os.environ.get(k, "").strip() for k in ("WIREGUARD_PRIVATE_KEY", "WIREGUARD_PRESHARED_KEY")}
 for name, s in sorted(services.items()):
     if name != "gluetun":
         for v in s.get("volumes") or []:
             source = os.path.normpath(v.get("source") or "") if v.get("type") == "bind" else ""
-            for path in (KEY_FILE, PSK_FILE):
-                if source and (source == path or path.startswith(source.rstrip("/") + "/")):
-                    fail(f"service {name} mounts {path}, gluetun's, or a directory above it: gluetun alone may")
+            for path in (KEY_FILE, PSK_FILE, LIST_DIR):
+                if source and (source == path or path.startswith(source.rstrip("/") + "/")
+                               or source.startswith(path + "/")):
+                    fail(f"service {name} mounts {source}, which reaches {path}, gluetun's: gluetun alone may")
         if any((ref.split(":")[1] if ref.startswith("container:") else ref.split(":")[0]) in ("gluetun", "media-gluetun")
                for ref in s.get("volumes_from") or []):
             fail(f"service {name} takes gluetun's mounts by volumes_from, and with them its keys")

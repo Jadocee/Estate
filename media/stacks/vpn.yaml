@@ -73,10 +73,22 @@ services:
       timeout: 5s
       start_period: 10s
       retries: 3
+    # NET_ADMIN for its firewall, routes and tunnel, NET_BIND_SERVICE for its
+    # DNS on 53, and nothing more (docs/records.md, under capabilities). Root
+    # with no DAC capability keeps to its files' modes, which takes three
+    # things here: a server list in a directory root owns, PUID and PGID of
+    # root's, since gluetun gives what it writes under /tmp/gluetun to them,
+    # and that folder made in advance, since gluetun makes it at mode 644,
+    # which root without one cannot enter.
+    cap_drop:
+      - ALL
     cap_add:
       - NET_ADMIN
+      - NET_BIND_SERVICE
     devices:
       - /dev/net/tun:/dev/net/tun
+    tmpfs:
+      - /tmp/gluetun:size=1m,mode=0700,noexec,nosuid,nodev
     environment:
       TZ: ${TZ:?TZ must be set in .env}
       VPN_SERVICE_PROVIDER: ${VPN_SERVICE_PROVIDER:?VPN_SERVICE_PROVIDER must be set in .env}
@@ -116,8 +128,19 @@ services:
       HTTP_CONTROL_SERVER_ADDRESS: 127.0.0.1:8000
       HTTP_CONTROL_SERVER_AUTH_CONFIG_FILEPATH: /gluetun-auth/config.toml
       UPDATER_PERIOD: 24h
+      PUID: "0"
+      PGID: "0"
     volumes:
-      - ${CONFIG_ROOT:?CONFIG_ROOT must be set in .env}/gluetun:/gluetun
+      # The provider's servers and their WireGuard keys, which choose where
+      # the tunnel goes, in a folder root owns at 0700 that host-prep.sh
+      # makes, outside CONFIG_ROOT, which the stack's account owns. gluetun
+      # rebuilds the list from its image and its updater, so no backup
+      # carries it.
+      - type: bind
+        source: /var/lib/selfhost-media/gluetun
+        target: /gluetun
+        bind:
+          create_host_path: false
       - ../config/static/gluetun/auth.toml:/gluetun-auth/config.toml:ro
       - ../config/static/gluetun/qbittorrent-port.sh:/gluetun-hooks/qbittorrent-port.sh:ro
       - ../config/static/gluetun/post-rules.txt:/iptables/post-rules.txt:ro
@@ -196,7 +219,7 @@ services:
       <<: *lsio-env
       WEBUI_PORT: "8080"
     volumes:
-      - ${CONFIG_ROOT}/qbittorrent:/config
+      - ${CONFIG_ROOT:?CONFIG_ROOT must be set in .env}/qbittorrent:/config
       # The download client sees downloads and nothing else: it can neither
       # read nor damage the library.
       - ${DATA_ROOT:?DATA_ROOT must be set in .env}/torrents:/data/torrents

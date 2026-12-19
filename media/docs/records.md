@@ -1391,8 +1391,25 @@ stack now adds, beside a run with the engine's set:
 - The drill's `pg_restore` parse, on Postgres 19.0's image with every
   capability dropped, read a custom-format dump that root owns at mode 600
   through its read-only mount, and returned 3 for one cut to 300 bytes.
-- Not run: anything on the VM, in gluetun's namespace or beside
-  Dispatcharr's Celery container. Nor a recording, a transcode, the card or
+- gluetun v3.41.3 as a custom provider's WireGuard client of a wg-easy
+  beside it, on wireguard-go, as this kernel has no WireGuard, its health
+  checks aimed at wg-easy, with a member in its namespace. With
+  `NET_ADMIN` and `NET_BIND_SERVICE`, its server list in a folder root
+  owns at mode 700, `/tmp/gluetun` the stack's tmpfs and `PUID` and `PGID`
+  0, it passed its health check, served DNS on 53, applied
+  `post-rules.txt` and its OUTPUT policy of DROP, and wrote `servers.json`.
+  The member reached wg-easy through the tunnel and answered on a
+  published port. A restart did the same. Its three ERROR lines were the
+  engine's set's, each for want of the internet at a stop.
+- Without `NET_BIND_SERVICE` gluetun's DNS could not bind 53. With its
+  folder `PUID`'s at mode 750 it stopped at once, unable to read
+  `servers.json`. Without a DAC capability it could not open
+  `/tmp/gluetun/ip`, in the folder it makes at mode 644, and with
+  `DAC_OVERRIDE` but not `CHOWN` it could not give that file to its
+  default `PUID`, 1000.
+- Not run: anything on the VM, the stack's members in gluetun's namespace
+  or beside Dispatcharr's Celery container, or gluetun on the kernel's
+  WireGuard or through Mullvad. Nor a recording, a transcode, the card or
   Profilarr's pull of its database.
 
 ## The download side

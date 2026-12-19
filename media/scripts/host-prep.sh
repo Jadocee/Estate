@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Prepares the VM for the stack: the account, the directory trees, Podman's
 # settings and API socket, the declared networks, and the secrets containers
-# read as root's files: the Dozzle agent's pair and gluetun's key. Safe to re-run. It changes only what differs, and restarts
+# read as root's files: the Dozzle agent's pair, gluetun's key and its server
+# list's folder. Safe to re-run. It changes only what differs, and restarts
 # no container.
 set -euo pipefail
 
@@ -260,6 +261,14 @@ os.replace(staged, path)
 print(f"Wrote {path}.")
 WGKEY
 done
+
+# --- gluetun's server list ----------------------------------------------------
+# Where gluetun keeps the provider's servers and their WireGuard keys, which
+# choose where the tunnel goes: root's, 0700, outside CONFIG_ROOT, which the
+# stack's account owns and could swap a list into. gluetun holds no DAC
+# capability, so a folder of anyone else's it could not read. Missing, Podman
+# refuses to create gluetun, and make up names this step.
+install -d -o root -g root -m 0700 /var/lib/selfhost-media/gluetun
 
 # --- qui's session secret ---------------------------------------------------------
 # .env's QUI_SESSION_SECRET, written out where stacks/automation.yaml binds it,

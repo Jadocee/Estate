@@ -219,15 +219,3 @@ on Pascal against CUDA's has not been measured here, and its answers on the
 card not seen (item 5). It closes when trixie or its backports carry driver
 570 or newer and Ollama's CUDA runner keeps the card: `nvidia-smi` then
 names 570 or newer, and Ollama's log names CUDA.
-
-### 60. gluetun keeps the engine's capabilities
-
-Every other service drops `ALL` and adds back what a run of its start
-needs (docs/decisions.md, Every service but gluetun drops `ALL`). gluetun
-keeps Podman's default set with `NET_ADMIN` added, as root in its own
-namespace, where its firewall and tunnel are. `NET_ADMIN` there already
-reaches every route and rule the namespace holds, so the rest adds little,
-and Podman's set leaves `NET_RAW` out. Dropping them waits for a run with
-the provider, since nothing here can bring its tunnel up. It closes when
-gluetun with `ALL` dropped and the least it needs added passes its health
-check through Mullvad, with every member of its namespace healthy.

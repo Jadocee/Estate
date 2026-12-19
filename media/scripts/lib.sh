@@ -271,7 +271,7 @@ media_dirs() {
     "${DATA_ROOT}/media/aurral" \
     "${DATA_ROOT}/transcode" "${DATA_ROOT}/recordings"
   local app
-  for app in gluetun qbittorrent sabnzbd slskd soularr prowlarr sonarr radarr lidarr \
+  for app in qbittorrent sabnzbd slskd soularr prowlarr sonarr radarr lidarr \
              bookshelf bazarr autobrr dispatcharr jellyfin seerr homarr profilarr qui \
              decluttarr/logs janitorr/logs tdarr/server tdarr/configs tdarr/logs \
              jellystat-db aurral ollama rendered; do

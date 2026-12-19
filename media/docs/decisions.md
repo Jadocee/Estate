@@ -715,10 +715,10 @@ none by descriptor.
 path, or guarding it with a test, turns a compromised container into
 ownership of any directory on the VM.
 
-### Every service but gluetun drops `ALL` and adds back what its start needs (2026-12-19)
+### Every service drops `ALL` and adds back what its start needs (2026-12-19)
 
-Every service but gluetun drops `ALL` and adds back only what a run of
-its start, with every other capability gone, showed it needs:
+Every service drops `ALL` and adds back only what a run of its start,
+with every other capability gone, showed it needs:
 
 | Service | Adds back |
 |---|---|
@@ -726,11 +726,11 @@ its start, with every other capability gone, showed it needs:
 | Dispatcharr and Tdarr | `CHOWN`, `DAC_OVERRIDE`, `KILL`, `SETGID`, `SETUID` |
 | Homarr | `CHOWN`, `DAC_OVERRIDE`, `SETGID`, `SETUID` |
 | Profilarr | `CHOWN`, `DAC_OVERRIDE`, `SETGID`, `SETUID` |
+| gluetun | `NET_ADMIN`, `NET_BIND_SERVICE` |
 
 The rest add none, Jellystat among them, root in its image for good. A
-service run as `PUID` holds no capability anyway. gluetun keeps the
-engine's set with `NET_ADMIN` added, for its firewall (docs/gaps.md, item
-60).
+service run as `PUID` holds no capability anyway. gluetun's two are for
+its firewall, routes and tunnel, and for its DNS on 53.
 
 **Why.** Each set is what an init needs to chown `/config` and become
 `PUID`, and every one passes its health check under it. A root process
@@ -749,10 +749,25 @@ would serve Profilarr too, but the default leaves it out: with it,
 container's mounts comes from, outside that mount. That was 2014's Shocker
 escape, from a Docker whose default set held it.
 
+gluetun is root in a namespace of its own, and with no DAC capability it
+keeps to its files' modes, which takes three things of the stack. Its server
+list, the provider's servers and their WireGuard keys, which choose where
+the tunnel goes, is in `/var/lib/selfhost-media/gluetun`, root's at mode
+700, which `host-prep.sh` makes. In `CONFIG_ROOT`, which the stack's account
+owns, gluetun could not read it, and that account could swap a list in.
+gluetun rebuilds the list from its image and its updater, so no backup
+carries it. A host installed before keeps `CONFIG_ROOT/gluetun`, which
+nothing reads now, in its backups until it is removed. `/tmp/gluetun` is a
+tmpfs made in advance, as gluetun makes that folder at mode 644, which root
+with no DAC capability cannot enter. Its `PUID` and `PGID` are 0, as gluetun
+gives what it writes there to them, which takes `CHOWN` for anyone else.
+
 `validate.sh` holds each service to its row, in its table `HELD`. It fails
-a service but gluetun that does not drop `ALL`, that adds a capability its
-row does not name or that lacks one its row names. It fails gluetun if it
-adds more than `NET_ADMIN`, in any spelling the engine reads.
+a service that does not drop `ALL`, that adds a capability its row does
+not name or that lacks one its row names, in any spelling the engine
+reads. It fails gluetun's list bound from anywhere but its folder, and any
+other service that mounts that folder. `make up`, `restart` and `update`
+stop, naming `make reload`, while the folder is missing.
 
 **What a naive change would break.** Docker's default set holds
 `NET_RAW`, which is ARP spoofing on `media_apps`: from a root container
@@ -763,7 +778,9 @@ it, with "Operation not permitted" or "Permission denied" in its log. Find
 it with a run of the new image with every other capability dropped, and
 add that alone, to the stack and to `HELD`. Swapping `DAC_OVERRIDE` for
 `DAC_READ_SEARCH`, which reads as the narrower, hands a container that way
-out.
+out. Binding gluetun's list from `CONFIG_ROOT` again stops gluetun at its
+first start, unable to read `servers.json`. Without the tmpfs, or with
+another `PUID`, it logs an error each time it writes its public address.
 
 ### Every service has a PID limit of 2048 (2026-11-16)
 
