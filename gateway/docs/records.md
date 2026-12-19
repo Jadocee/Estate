@@ -1654,17 +1654,47 @@ requests, twice, and the CPU is Traefik's own.
   uncompressed.
 - Not run: the Pi, HTTP/3, or an answer under Traefik's 1,024-byte minimum.
 
-### Capabilities dropped (2026-11-16)
+### Capabilities at each root start (2026-12-19)
 
-- Traefik v3.7.19 with every capability dropped but `NET_BIND_SERVICE` answered
-  its 25 probes as with Docker's default set: the plugin, routers, compression,
-  bans, AppSec, forged headers and the access log.
-- The socket proxy v0.5.0 answered alike with every capability dropped, and on a
-  read-only root once `/tmp` and `/run` were tmpfs.
-- AdGuard Home, Postgres 18, CrowdSec, Unbound and Vector passed their health
-  checks with `NET_RAW` dropped.
-- wg-easy keeps `NET_RAW`, as its image links `iptables` to `iptables-legacy`.
-- Not run: on the Pi or arm64.
+Each pinned image under Podman 4.9.3 with `ALL` dropped and the set its stack
+now adds, beside a run with the engine's set:
+
+- Unbound 1.26.3 on `unbound.conf` with `NET_BIND_SERVICE`, `SETGID` and
+  `SETUID` answered `alive.gw-health` as `unbound`, with no effective
+  capability, and logged as with the engine's set. Without `SETGID` and
+  `SETUID` it stopped, unable to set its group, and without
+  `NET_BIND_SERVICE` it could not bind 53.
+- AdGuard Home v1.0.2 with `NET_BIND_SERVICE` alone completed its wizard,
+  bound 53, answered, passed its health check and restarted, its log as with
+  the engine's set but for timings and addresses.
+- Postgres 19.0 through `start.sh` with `CHOWN`, `DAC_READ_SEARCH`, `FOWNER`,
+  `SETGID` and `SETUID` made a cluster, kept a row through a restart and ran as
+  `postgres` with none, and `start.sh` refused to make an empty cluster beside
+  one of 18. Without `CHOWN` the first start failed, and without `SETGID` it
+  could not become `postgres`. Without `DAC_READ_SEARCH` the restart failed at
+  the entrypoint's `find`, and `start.sh` did not see the cluster of 18.
+  Without `FOWNER` each start logged two failed `chmod`s.
+- CrowdSec v1.8.3 through `start.sh` with none, on fresh volumes with the
+  Central API off, brought up its LAPI with both bouncers, answered AppSec's
+  probe of `/.env` with 403, parsed three lines of a root-owned `access.log` at
+  mode 600 and restarted.
+- Vector 0.64.0 with none, on the fixture's render, archived three lines of a
+  root-owned `access.log` at mode 600 and kept its checkpoints.
+- `config-render` with `DAC_OVERRIDE` alone rendered 29 files and pruned one
+  into a checkout that uid 1000 owns, as with the engine's set. With none it
+  could not write `config/rendered/crowdsec`.
+- Authentik 2026.11.1 and Squid 7.2 ran as 1000 and 584792 with no permitted
+  or effective capability under either set.
+- On 2026-11-16, Traefik v3.7.19 with every capability dropped but
+  `NET_BIND_SERVICE` answered its 25 probes as with Docker's default set, and
+  the socket proxy v0.5.0 answered alike with none, on a read-only root once
+  `/tmp` and `/run` were tmpfs.
+- `validate.sh` failed a model with a capability taken from Unbound,
+  `SYS_ADMIN` added to Vector, CrowdSec back on the engine's set and
+  `SYS_MODULE` added to wg-easy, each by name.
+- Not run: on the Pi or arm64, AdGuard's answers through Unbound, CrowdSec's
+  Central API or Authentik's or Squid's whole start. Nor wg-easy, since this
+  kernel has no WireGuard.
 
 ### The routes the apps keep to themselves (2026-12-02)
 

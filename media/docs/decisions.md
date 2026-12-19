@@ -715,27 +715,47 @@ none by descriptor.
 path, or guarding it with a test, turns a compromised container into
 ownership of any directory on the VM.
 
-### `cap_drop: ALL` plus CHOWN, DAC_OVERRIDE, FOWNER, SETGID, SETUID, KILL for linuxserver images (2026-10-08)
+### Every service but gluetun drops `ALL` and adds back what its start needs (2026-12-19)
 
-`NET_RAW` is dropped from every service but gluetun.
+Every service but gluetun drops `ALL` and adds back only what a run of
+its start, with every other capability gone, showed it needs:
 
-**Why.** That is enough for their init to chown `/config` and drop to
-`PUID`, and every one passes its health check. `NET_RAW` is the notable
-absence: nothing may craft packets on a shared bridge or in the namespace. A
-service run as `PUID` drops `ALL`, Jellystat's Postgres included: as that
-account it holds no capability anyway. Jellystat, Dispatcharr, Profilarr and
-Tdarr start as root under an init of their own and keep the engine's other
-defaults for it, but not `NET_RAW`, which Podman's leave out besides.
+| Service | Adds back |
+|---|---|
+| The nine on the stacks' `lsio-caps`, linuxserver's images and Bookshelf | `CHOWN`, `DAC_OVERRIDE`, `FOWNER`, `KILL`, `SETGID`, `SETUID` |
+| Dispatcharr and Tdarr | `CHOWN`, `DAC_OVERRIDE`, `KILL`, `SETGID`, `SETUID` |
+| Homarr | `CHOWN`, `DAC_OVERRIDE`, `SETGID`, `SETUID` |
+| Profilarr | `CHOWN`, `DAC_READ_SEARCH`, `SETGID`, `SETUID` |
 
-`validate.sh` fails a service but gluetun whose `cap_drop` holds neither
-`ALL` nor `NET_RAW`, and any `cap_add` of `NET_RAW`, `NET_ADMIN`,
-`SYS_ADMIN`, `SYS_MODULE`, `SYS_PTRACE`, `SYS_RAWIO` or `ALL` but gluetun's
-`NET_ADMIN`, in any spelling the engine reads.
+The rest add none, Jellystat among them, root in its image for good. A
+service run as `PUID` holds no capability anyway. gluetun keeps the
+engine's set with `NET_ADMIN` added, for its firewall (docs/gaps.md, item
+60).
 
-**What a naive change would break.** Default capabilities include `NET_RAW`,
-which is ARP spoofing on `media_apps`: from a root container with the
-defaults `arping` went out, and without `NET_RAW` it was refused its socket,
-while `chown` and a change of user still worked (section 8).
+**Why.** Each set is what an init needs to chown `/config` and become
+`PUID`, and every one passes its health check under it. A root process
+with the engine's set reads and writes any file in its mounts whatever its
+mode and becomes any user, so a compromise of Jellystat, root for good, or
+of an init held all of that. `KILL` lets Dispatcharr's and Tdarr's stop
+signal what they started as `PUID`: without it Dispatcharr took 10 seconds
+to stop rather than 3. Neither needed `FOWNER`, and Profilarr needs only
+to read `PUID`'s folders as it takes them, which is `DAC_READ_SEARCH`'s
+(docs/records.md, under capabilities). `NET_RAW` is the notable absence:
+nothing may craft packets on a shared bridge or in the namespace.
+
+`validate.sh` holds each service to its row, in its table `HELD`. It fails
+a service but gluetun that does not drop `ALL`, that adds a capability its
+row does not name or that lacks one its row names. It fails gluetun if it
+adds more than `NET_ADMIN`, in any spelling the engine reads.
+
+**What a naive change would break.** Docker's default set holds
+`NET_RAW`, which is ARP spoofing on `media_apps`: from a root container
+with that set `arping` went out, and without `NET_RAW` it was refused its
+socket, while `chown` and a change of user still worked.
+A new release that needs one more capability fails at the step that needs
+it, with "Operation not permitted" or "Permission denied" in its log. Find
+it with a run of the new image with every other capability dropped, and
+add that alone, to the stack and to `HELD`.
 
 ### Every service has a PID limit of 2048 (2026-11-16)
 

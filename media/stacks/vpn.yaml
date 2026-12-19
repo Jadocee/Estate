@@ -497,12 +497,19 @@ services:
         condition: service_healthy
       dispatcharr-cache:
         condition: service_healthy
-    # Its init, which makes PUID's account (docker/init/01-user-setup.sh at
-    # v0.34.1), keeps Podman's other default capabilities. Those leave out
-    # NET_RAW, which would let it craft packets in the namespace, and the drop
-    # keeps it out should they change.
+    # Its init makes PUID's account (docker/init/01-user-setup.sh at
+    # v0.34.1), writes its key into /data, which PUID owns, starts nginx
+    # and uWSGI as that account and, at a stop, signals them, which is
+    # KILL's: without it a stop took 10 seconds rather than 3. FOWNER it
+    # never needed (docs/records.md, under capabilities).
     cap_drop:
-      - NET_RAW
+      - ALL
+    cap_add:
+      - CHOWN
+      - DAC_OVERRIDE
+      - KILL
+      - SETGID
+      - SETUID
     environment:
       <<: *dispatcharr-env
       PUID: ${PUID}

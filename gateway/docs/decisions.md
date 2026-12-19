@@ -507,8 +507,8 @@ name, since it can load an arbitrary kernel module. `host-prep.sh` inserts the
 wireguard module and pins it in `/etc/modules-load.d`, so the capability bought
 nothing.
 
-wg-easy is the one service here that keeps `NET_RAW` (Every service drops
-`NET_RAW`, and three drop every capability). Its image links legacy iptables,
+wg-easy is the one service here that keeps `NET_RAW` (Every service but wg-easy
+drops every capability). Its image links legacy iptables,
 which opens a raw socket, and in the host's namespace `NET_ADMIN` already
 reaches further than `NET_RAW` would. Podman's default set lacks it, so the
 stack adds it, and `validate.sh` fails wg-easy without both. Its hooks no
@@ -1108,41 +1108,58 @@ of `12-lan.network`, the bouncer's `ipv6` block, `geo_input`'s drop of WireGuard
 over IPv6 while `GEO_ALLOW` is set and AdGuard and Unbound on IPv6. This section
 would be rewritten with them.
 
-### Every service drops `NET_RAW`, and three drop every capability (2026-11-16)
+### Every service but wg-easy drops every capability and adds back what its start needs (2026-12-19)
 
-Every service but wg-easy drops `NET_RAW`. Traefik, Dozzle and
-`docker-socket-proxy` drop every capability, Traefik keeping `NET_BIND_SERVICE`
-alone, and `docker-socket-proxy` runs read-only with `/tmp` and `/run` on tmpfs.
-`config-render` runs with `no-new-privileges`.
+Every service but wg-easy drops `ALL` and adds back only what a run of its
+start, with every other capability gone, showed it needs:
 
-**Why.** `NET_RAW` lets a container craft packets on every network it shares. A
-compromised Authentik, CrowdSec or Vector could spoof ARP on `gw_edge`,
-`gw_security` or `gw_socket` and sit between Traefik and what it reaches.
-Podman's default set leaves it out, and each service drops it anyway, so the
-rule holds whatever a host's settings grant.
+| Service | Adds back | For |
+|---|---|---|
+| Traefik | `NET_BIND_SERVICE` | binding 80 and 443 as root |
+| AdGuard Home | `NET_BIND_SERVICE` | binding 53 as root |
+| Unbound | `NET_BIND_SERVICE`, `SETGID`, `SETUID` | binding 53 as root, then becoming its own user |
+| Authentik's Postgres | `CHOWN`, `DAC_READ_SEARCH`, `FOWNER`, `SETGID`, `SETUID` | its entrypoint, which gives the cluster to `postgres` and becomes it |
+| `config-render` | `DAC_OVERRIDE` | writing into `config/rendered`, which the operator's checkout owns |
+
+The rest add none. wg-easy keeps the engine's set with `NET_ADMIN` and
+`NET_RAW` added (docs/gaps.md, item 44). `docker-socket-proxy` runs read-only
+with `/tmp` and `/run` on tmpfs.
+
+**Why.** A root process with the engine's set reads and writes any file in its
+mounts whatever its mode, takes any file's ownership and becomes any user.
+AdGuard Home, CrowdSec and Vector run as root for good, so a compromise of any
+of them held all of that. With every capability dropped, root in each keeps
+only what its own files' modes give it. `NET_RAW` lets a container craft
+packets on every network it shares: a compromised Authentik, CrowdSec or Vector
+could spoof ARP on `gw_edge`, `gw_security` or `gw_socket` and sit between
+Traefik and what it reaches. Podman's default set leaves it out, and dropping
+`ALL` keeps it out whatever a host's settings grant.
+
+Each set is the image's to say, so each was found by a run of its pinned image
+(docs/records.md, under capabilities). Postgres without `CHOWN` cannot make a
+cluster, and without `SETGID` or `SETUID` cannot become `postgres`. Without
+`DAC_READ_SEARCH` its entrypoint cannot read the cluster at a restart and
+stops, and `start.sh` cannot see another major's `PG_VERSION`, so its guard
+against an empty cluster would pass unseen. Without `FOWNER` every start logs
+the entrypoint's `chmod` failing. Authentik runs as uid 1000 and Squid as
+584792, users that hold no capability, so dropping them all empties only a
+bounding set that `no-new-privileges` already kept unusable.
 
 Nothing on the gateway opens a raw socket but wg-easy's iptables: Squid's pinger
 is off (`pinger_enable off`), AdGuard serves no DHCP and no health check pings.
-Traefik with every capability dropped but `NET_BIND_SERVICE` gave the same
-answers, plugin, routers, bans, AppSec and access log, as with the engine's set.
-Dozzle's hub with none read both hosts and their logs. The socket proxy with
-none, read-only, answered as before (docs/records.md, under Capabilities
-dropped). Authentik runs as uid 1000 and Squid as 584792, so their default set
-was a bounding set that `no-new-privileges` already kept unusable. They drop
-`NET_RAW` too, so that the rule has one exception.
 
-`validate.sh` fails a service but wg-easy that keeps `NET_RAW`. It fails one
-that adds `NET_RAW`, `NET_ADMIN`, `SYS_ADMIN`, `SYS_MODULE`, `SYS_PTRACE`,
-`SYS_RAWIO` or `ALL`, wg-easy's `NET_ADMIN` and `NET_RAW` aside, one without
-`no-new-privileges` and one that is privileged. The standby's holds its two
-services the same.
+`validate.sh` holds each service to its row, in its table `HELD`. It fails a
+service but wg-easy that does not drop `ALL`, that adds a capability its row
+does not name or that lacks one its row names. It fails wg-easy if it adds
+more than `NET_ADMIN` and `NET_RAW`, and any service without
+`no-new-privileges` or that is privileged. The standby's holds its two services
+the same, at the gateway's sets.
 
 **What a naive change would break.** Re-adding a capability to quiet an error
-widens a container for good. Find what the image needs at start and add that
-alone, as `NET_BIND_SERVICE` for Traefik. Dropping `ALL` from the root images
-still on the engine's default set, Postgres's entrypoint above all, which chowns
-its data directory before dropping to `postgres`, needs a run of its start
-first, since what it needs is the image's to say.
+widens a container for good. A new release that needs one more fails at the
+step that needs it, with "Operation not permitted" or "Permission denied" in
+its log, which names it. Find it with a run of the new image with every other
+capability dropped, and add that alone, to the stack and to `HELD`.
 
 ### Every service has a PID limit of 2048 (2026-11-16)
 

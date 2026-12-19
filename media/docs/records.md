@@ -1366,6 +1366,32 @@ container at 9 tasks of its 10.
 
 Not run: under a transcode, a scan or an import.
 
+### Capabilities at each root start (2026-12-19)
+
+Each pinned image under Podman 4.9.3 with `ALL` dropped and the set its
+stack now adds, beside a run with the engine's set:
+
+- Jellystat 1.1.12 with none answered, made its 19 tables in a Postgres
+  beside it and restarted.
+- Profilarr v1.1.5 with `CHOWN`, `DAC_READ_SEARCH`, `SETGID` and `SETUID`
+  answered, gave `PUID` a root-owned file in a folder of `PUID`'s at mode
+  700 and restarted. Without `DAC_READ_SEARCH` its `chown -R` stopped at
+  that folder.
+- Dispatcharr 0.34.1 in modular mode, with its Postgres and Valkey, with
+  `CHOWN`, `DAC_OVERRIDE`, `KILL`, `SETGID` and `SETUID` answered, ran its
+  189 migrations, stopped in 3 seconds and restarted. Without `KILL` a stop
+  took 10. With `DAC_READ_SEARCH` for `DAC_OVERRIDE` it could not write its
+  key into `/data`. Without `FOWNER`, which linuxserver's images keep,
+  nothing changed.
+- Tdarr 3.14.00, upstream's image, with the same five answered, ran its
+  server and node as `abc`, stopped in 3 seconds and restarted. Without
+  `FOWNER` nothing changed either.
+- Under either set Tdarr's node was refused by its server after a restart,
+  with the seeded key alone and no firstrun step.
+- Not run: anything on the VM, in gluetun's namespace or beside
+  Dispatcharr's Celery container. Nor a recording, a transcode, the card or
+  Profilarr's pull of its database.
+
 ## The download side
 
 ### Declared and converged (2026-11-30)

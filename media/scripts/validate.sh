@@ -1882,6 +1882,18 @@ else:
     if "jsdelivr" in re.sub(r"(?m)(^|\s)#.*$", r"\1", declaration).lower():
         fail("config/static/homarr/dashboard.yaml names jsDelivr outside its comments")
 
+# What each service adds back after dropping ALL, each set found by a run of
+# its start with every other capability gone (docs/decisions.md, its row).
+# Every other service, gluetun aside, adds none.
+LSIO = {"CHOWN", "DAC_OVERRIDE", "FOWNER", "KILL", "SETGID", "SETUID"}
+HELD = {name: LSIO for name in ("bazarr", "bookshelf", "jellyfin", "lidarr", "prowlarr", "qbittorrent", "radarr",
+                                "sabnzbd", "sonarr")}
+HELD.update({
+    "dispatcharr": {"CHOWN", "DAC_OVERRIDE", "KILL", "SETGID", "SETUID"},
+    "homarr": {"CHOWN", "DAC_OVERRIDE", "SETGID", "SETUID"},
+    "profilarr": {"CHOWN", "DAC_READ_SEARCH", "SETGID", "SETUID"},
+    "tdarr": {"CHOWN", "DAC_OVERRIDE", "KILL", "SETGID", "SETUID"},
+})
 for name, s in sorted(services.items()):
     where = f"service {name}"
     mode = s.get("network_mode")
@@ -1899,18 +1911,25 @@ for name, s in sorted(services.items()):
              " process the VM can start")
     if s.get("privileged"):
         fail(f"{where} is privileged")
-    # NET_RAW crafts packets on any network a container shares, gluetun's
-    # namespace among them. Podman's defaults leave it out, Docker's held it,
-    # and a drop keeps it out whatever they hold. A name is read in any
-    # case, with or without CAP_.
+    # Every service but gluetun drops ALL and adds back exactly what HELD
+    # names, so NET_RAW, which crafts packets on any network a container
+    # shares, gluetun's namespace among them, is never held. gluetun keeps
+    # the engine's set, which leaves NET_RAW out, and adds NET_ADMIN alone,
+    # for its firewall (docs/gaps.md). A name is read in any case, with or
+    # without CAP_.
     caps = {key: {c.upper().removeprefix("CAP_") for c in s.get(key) or []} for key in ("cap_drop", "cap_add")}
-    if name != "gluetun" and not caps["cap_drop"] & {"ALL", "NET_RAW"}:
-        fail(f"{where} keeps NET_RAW wherever its runtime's defaults hold it: it could craft packets on every network"
-             " it shares: drop ALL, or NET_RAW")
-    for c in sorted(caps["cap_add"] & {"NET_RAW", "NET_ADMIN", "SYS_ADMIN", "SYS_MODULE", "SYS_PTRACE", "SYS_RAWIO", "ALL"}):
-        if (name, c) != ("gluetun", "NET_ADMIN"):
+    if name == "gluetun":
+        for c in sorted(caps["cap_add"] - {"NET_ADMIN"}):
             fail(f"{where} adds {c}: a compromised container could reach past itself, into the network or the host."
-                 " gluetun's NET_ADMIN, for its firewall, is the one such grant")
+                 " NET_ADMIN, for its firewall, is its one grant")
+    else:
+        if "ALL" not in caps["cap_drop"]:
+            fail(f"{where} keeps its runtime's default capabilities: drop ALL, and add back what a run of its start"
+                 " shows it needs")
+        for c in sorted(caps["cap_add"] - HELD.get(name, set())):
+            fail(f"{where} adds {c}, which no run of its start has needed")
+        for c in sorted(HELD.get(name, set()) - caps["cap_add"]):
+            fail(f"{where} does not add {c}, which its start needs")
     # An exact release names its version whole: major.minor.patch, or
     # major.minor for Postgres, and for Jellyfin from 12, whose releases have
     # two parts. A shorter tag (alpine:3.25, gluetun:v3) is an alias that moves

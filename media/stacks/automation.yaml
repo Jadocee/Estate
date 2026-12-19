@@ -206,12 +206,17 @@ services:
     image: docker.io/santiagosayshey/profilarr:v1.1.5@sha256:8033e9c6d6995f37625afeb93d7020e99566f549ae83b65f1db7e11048952d0f
     container_name: media-profilarr
     profiles: [profilarr]
-    # Its entrypoint, which takes PUID and PGID, keeps Podman's other default
-    # capabilities. Those leave out NET_RAW, which would let it craft packets
-    # on media_direct and media_apps, and the drop keeps it out should they
-    # change.
+    # Its entrypoint makes PUID's account, takes /config for it with
+    # chown -R, which reads PUID's directories as root, and becomes it
+    # with gosu (/entrypoint.sh at v1.1.5). Nothing more (docs/records.md,
+    # under capabilities).
     cap_drop:
-      - NET_RAW
+      - ALL
+    cap_add:
+      - CHOWN
+      - DAC_READ_SEARCH
+      - SETGID
+      - SETUID
     environment:
       PUID: ${PUID}
       PGID: ${PGID}
@@ -406,11 +411,18 @@ services:
     pull_policy: never
     container_name: media-tdarr
     profiles: [tdarr]
-    # Its init, which takes PUID and PGID, keeps Podman's other default
-    # capabilities. Those leave out NET_RAW, which would let it craft packets
-    # on media_direct, and the drop keeps it out should they change.
+    # Its s6 init chowns its folders to PUID, runs Tdarr as abc and, at a
+    # stop, signals what it started as abc, which is KILL's. FOWNER, which
+    # linuxserver's images keep, it never needed (docs/records.md, under
+    # capabilities).
     cap_drop:
-      - NET_RAW
+      - ALL
+    cap_add:
+      - CHOWN
+      - DAC_OVERRIDE
+      - KILL
+      - SETGID
+      - SETUID
     environment:
       PUID: ${PUID}
       PGID: ${PGID}
