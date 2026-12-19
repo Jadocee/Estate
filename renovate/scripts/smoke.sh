@@ -164,6 +164,16 @@ else
         bad "GitHub accepts RENOVATE_TOKEN but it may not push to ${RENOVATE_REPOSITORY}: give it Contents read and write"
       fi
       ;;
+    301)
+      # A renamed repository: its old name redirects to its number, which
+      # only some of Renovate's calls follow. Following it names the new one.
+      now="$(printf 'header = "Authorization: Bearer %s"\n' "${RENOVATE_TOKEN}" |
+        curl -K - -sSL -m 20 -H 'Accept: application/vnd.github+json' \
+          -H 'X-GitHub-Api-Version: 2022-11-28' "${GITHUB_API}/repos/${RENOVATE_REPOSITORY}" 2>/dev/null |
+        python3 -I -c 'import json,sys; print(json.load(sys.stdin).get("full_name", ""))' 2>/dev/null)"
+      [[ "${now}" =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]] || now=""
+      bad "GitHub has renamed ${RENOVATE_REPOSITORY}${now:+ to ${now}}, and Renovate does not follow every redirect: set RENOVATE_REPOSITORY=${now:-<owner/name>} in .env"
+      ;;
     401) bad "GitHub refuses RENOVATE_TOKEN (401): it has expired or been revoked. Make a new one (docs/02-install.md, section 2)" ;;
     403|404) bad "RENOVATE_TOKEN cannot see ${RENOVATE_REPOSITORY} (${code}): it is another account's, or not given this repository" ;;
     '') bad "GitHub did not answer, so RENOVATE_TOKEN was NOT checked" ;;
