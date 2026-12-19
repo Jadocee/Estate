@@ -117,11 +117,12 @@ Debian 13's Podman under systemd.
 
 ### Security and settings
 
-- **Capabilities.** Every service drops all of them and adds back what a run
-  of its start showed it needs, which each `validate.sh` holds service by
-  service. wg-easy and gluetun, which program a firewall, keep Podman's
-  defaults with `NET_ADMIN` added, and wg-easy `NET_RAW` too. Those defaults
-  leave out `NET_RAW`, `MKNOD` and `AUDIT_WRITE`, which Docker's held.
+- **Capabilities.** Every service but gluetun drops all of them and adds back
+  what a run of its start showed it needs, which each `validate.sh` holds
+  service by service. wg-easy holds `NET_ADMIN` alone, for its tunnel. gluetun,
+  which programs a firewall, keeps Podman's defaults with `NET_ADMIN` added.
+  Those defaults leave out `NET_RAW`, `MKNOD` and `AUDIT_WRITE`, which
+  Docker's held.
 - **The API the socket proxies read** is Podman's, from `podman.socket`, on the
   Pi and the media VM. It speaks Docker's. Unconfined, it would answer every
   read the proxies refuse, so each proxy's policy is what stands between a

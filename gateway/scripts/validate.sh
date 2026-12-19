@@ -2745,15 +2745,13 @@ SECRETSPY
   fi
 fi
 
-# Every service but wg-easy drops ALL and adds back exactly what HELD names,
-# each set found by a run of its start with every other capability gone
+# Every service drops ALL and adds back exactly what HELD names, each set
+# found by a run of its start with every other capability gone
 # (docs/decisions.md, its row). A new service adds none until a run shows it
-# needs one. wg-easy keeps the engine's set and adds NET_ADMIN and NET_RAW
-# alone, in the host's namespace, where NET_ADMIN already reaches further: its
-# image's iptables is legacy, which opens a raw socket, and dropping the rest
-# waits for a run on the Pi (docs/gaps.md, item 44). Every service has a PID
-# limit, at most 2048, so a fork bomb or a thread leak in one stops there
-# rather than at the Pi's own (docs/decisions.md, its row).
+# needs one. wg-easy's NET_ADMIN holds without NET_RAW because its hooks are
+# empty: the seeded ones run legacy iptables, which opens a raw socket. Every
+# service has a PID limit, at most 2048, so a fork bomb or a thread leak in one
+# stops there rather than at the Pi's own (docs/decisions.md, its row).
 if command -v python3 >/dev/null; then
   capabilities="$(python3 - "${RENDERED}/.compose.json" 2>&1 <<'CAPSPY'
 import json, sys
@@ -2769,25 +2767,18 @@ HELD = {
     "config-render": {"DAC_OVERRIDE"},
     "traefik": {"NET_BIND_SERVICE"},
     "unbound": {"NET_BIND_SERVICE", "SETGID", "SETUID"},
+    "wg-easy": {"NET_ADMIN"},
 }
-WG = {"NET_ADMIN", "NET_RAW"}
 problems = []
 for name, svc in sorted(services.items()):
     caps = {key: {str(c).upper().removeprefix("CAP_") for c in svc.get(key) or []} for key in ("cap_drop", "cap_add")}
-    if name == "wg-easy":
-        if not WG <= caps["cap_add"] - caps["cap_drop"]:
-            problems.append("wg-easy does not add both NET_ADMIN and NET_RAW: its hooks run legacy iptables, which needs"
-                            " a raw socket, and Podman's default set holds no NET_RAW")
-        for cap in sorted(caps["cap_add"] - WG):
-            problems.append("wg-easy adds %s, beyond the NET_ADMIN and NET_RAW its hooks need" % cap)
-    else:
-        if "ALL" not in caps["cap_drop"]:
-            problems.append("%s keeps its runtime's default capabilities: drop ALL, and add back what a run of its start"
-                            " shows it needs" % name)
-        for cap in sorted(caps["cap_add"] - HELD.get(name, set())):
-            problems.append("%s adds %s, which no run of its start has needed" % (name, cap))
-        for cap in sorted(HELD.get(name, set()) - caps["cap_add"]):
-            problems.append("%s does not add %s, which its start needs" % (name, cap))
+    if "ALL" not in caps["cap_drop"]:
+        problems.append("%s keeps its runtime's default capabilities: drop ALL, and add back what a run of its start"
+                        " shows it needs" % name)
+    for cap in sorted(caps["cap_add"] - HELD.get(name, set())):
+        problems.append("%s adds %s, which no run of its start has needed" % (name, cap))
+    for cap in sorted(HELD.get(name, set()) - caps["cap_add"]):
+        problems.append("%s does not add %s, which its start needs" % (name, cap))
     if "no-new-privileges:true" not in (svc.get("security_opt") or []):
         problems.append("%s lacks no-new-privileges:true" % name)
     if svc.get("privileged"):
@@ -2800,7 +2791,7 @@ print("\n".join(problems) if problems else "CLEAN")
 CAPSPY
 )"
   if [[ "${capabilities}" == CLEAN ]]; then
-    pass "every service but wg-easy drops ALL and adds back only what its start needs, wg-easy adds NET_ADMIN and NET_RAW alone, and each has no-new-privileges and a PID limit of at most 2048"
+    pass "every service drops ALL and adds back only what its start needs, wg-easy NET_ADMIN alone, and each has no-new-privileges and a PID limit of at most 2048"
   elif [[ "${capabilities}" == UNREADABLE ]]; then
     bad "could not read the services from the stacks' model: their capabilities are unverified"
   else

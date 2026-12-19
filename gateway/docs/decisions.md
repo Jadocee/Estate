@@ -498,28 +498,30 @@ fixed at 15.4.0). Here they are reachable only from `lan-only` sources, and from
 `gw_edge`'s containers for about five minutes after an admin creates one, so
 downloading the `.conf` is preferred.
 
-### wg-easy adds `NET_ADMIN` and `NET_RAW` alone (2026-11-27)
+### wg-easy drops every capability but `NET_ADMIN` (2026-12-19)
 
-wg-easy adds `NET_ADMIN` and `NET_RAW` alone to the engine's default set.
+wg-easy drops `ALL` and adds `NET_ADMIN` alone, for `wg0`'s link, addresses and
+routes in the host's namespace.
 
 **Why.** `SYS_MODULE` in the host network namespace is host root by another
 name, since it can load an arbitrary kernel module. `host-prep.sh` inserts the
 wireguard module and pins it in `/etc/modules-load.d`, so the capability bought
 nothing.
 
-wg-easy is the one service here that keeps `NET_RAW` (Every service but wg-easy
-drops every capability). Its image links legacy iptables,
-which opens a raw socket, and in the host's namespace `NET_ADMIN` already
-reaches further than `NET_RAW` would. Podman's default set lacks it, so the
-stack adds it, and `validate.sh` fails wg-easy without both. Its hooks no
-longer run iptables (wg-easy's hooks are empty, and the firewall masquerades
-peers), so `NET_RAW` may be needless now. Dropping it, and the rest of the set,
-waits for a run on the Pi, since nothing here can bring WireGuard up in a
-scratch namespace (docs/gaps.md, item 44).
+`NET_RAW` served the hooks wg-easy 15.5.0 seeds, whose legacy iptables opens a
+raw socket. Those hooks are empty here, and the firewall masquerades peers in
+their place (wg-easy's hooks are empty, and the firewall masquerades peers), so
+nothing in wg-easy opens one. The engine's other defaults served nothing either:
+wg-easy runs as root and writes only its own volume. With `ALL` dropped and
+`NET_ADMIN` alone, on wireguard-go in a namespace of its own, wg-easy brought
+`wg0` up, handshook with a peer that reached its UI through the tunnel and
+restarted (docs/records.md, under capabilities). `make smoke` fails hooks that
+are not empty, which this set relies on.
 
 **What a naive change would break.** Adding `SYS_MODULE` back to "fix" a
 module-loading error hands a container the kernel. Load the module on the host
-instead. Dropping `NET_RAW` breaks every peer's way out.
+instead. Putting the seeded hooks back stops `wg0` at their first `iptables`
+call: on the Pi for want of legacy tables, and anywhere for want of `NET_RAW`.
 
 ### wg-easy's hooks are empty, and the firewall masquerades peers (2026-12-11)
 
@@ -1108,10 +1110,10 @@ of `12-lan.network`, the bouncer's `ipv6` block, `geo_input`'s drop of WireGuard
 over IPv6 while `GEO_ALLOW` is set and AdGuard and Unbound on IPv6. This section
 would be rewritten with them.
 
-### Every service but wg-easy drops every capability and adds back what its start needs (2026-12-19)
+### Every service drops every capability and adds back what its start needs (2026-12-19)
 
-Every service but wg-easy drops `ALL` and adds back only what a run of its
-start, with every other capability gone, showed it needs:
+Every service drops `ALL` and adds back only what a run of its start, with
+every other capability gone, showed it needs:
 
 | Service | Adds back | For |
 |---|---|---|
@@ -1120,10 +1122,10 @@ start, with every other capability gone, showed it needs:
 | Unbound | `NET_BIND_SERVICE`, `SETGID`, `SETUID` | binding 53 as root, then becoming its own user |
 | Authentik's Postgres | `CHOWN`, `DAC_OVERRIDE`, `FOWNER`, `SETGID`, `SETUID` | its entrypoint, which gives the cluster to `postgres` and becomes it |
 | `config-render` | `DAC_OVERRIDE` | writing into `config/rendered`, which the operator's checkout owns |
+| wg-easy | `NET_ADMIN` | `wg0`'s link, addresses and routes, in the host's namespace |
 
-The rest add none. wg-easy keeps the engine's set with `NET_ADMIN` and
-`NET_RAW` added (docs/gaps.md, item 44). `docker-socket-proxy` runs read-only
-with `/tmp` and `/run` on tmpfs.
+The rest add none. `docker-socket-proxy` runs read-only with `/tmp` and `/run`
+on tmpfs.
 
 **Why.** A root process with the engine's set reads and writes any file in its
 mounts whatever its mode, takes any file's ownership and becomes any user.
@@ -1151,15 +1153,15 @@ opens any file on a filesystem that one of the container's mounts comes from,
 outside that mount. That was 2014's Shocker escape, from a Docker whose default
 set held it.
 
-Nothing on the gateway opens a raw socket but wg-easy's iptables: Squid's pinger
-is off (`pinger_enable off`), AdGuard serves no DHCP and no health check pings.
+Nothing on the gateway opens a raw socket: wg-easy's hooks run no iptables
+(wg-easy drops every capability but `NET_ADMIN`), Squid's pinger is off
+(`pinger_enable off`), AdGuard serves no DHCP and no health check pings.
 
 `validate.sh` holds each service to its row, in its table `HELD`. It fails a
-service but wg-easy that does not drop `ALL`, that adds a capability its row
-does not name or that lacks one its row names. It fails wg-easy if it adds
-more than `NET_ADMIN` and `NET_RAW`, and any service without
-`no-new-privileges` or that is privileged. The standby's holds its two services
-the same, at the gateway's sets.
+service that does not drop `ALL`, that adds a capability its row does not name
+or that lacks one its row names, and any service without `no-new-privileges` or
+that is privileged. The standby's holds its two services the same, at the
+gateway's sets.
 
 The Postgres servers that `pg-upgrade.sh` and the restore drill start beside
 the stack hold the same set. `pg_caps` in `scripts/pg-lib.sh` reads it from

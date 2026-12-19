@@ -1253,19 +1253,19 @@ until the next boot. The Proxmox host gets the same file through
 
 Every container runs with `no-new-privileges`, and none holds `NET_RAW`, the
 capability that crafts packets on every network a container shares. Podman's
-default set leaves it out besides. The exception is wg-easy, which adds it
-because its legacy iptables opens a raw socket in the host's namespace
-(docs/decisions.md, wg-easy adds `NET_ADMIN` and `NET_RAW` alone).
+default set leaves it out besides.
 
-Every service but wg-easy drops every capability and adds back what a run of
-its start showed it needs. Traefik and AdGuard Home keep `NET_BIND_SERVICE`
-alone. Unbound keeps it with `SETGID` and `SETUID`, to become its own user.
-Authentik's Postgres keeps the five its entrypoint uses to give the cluster to
-`postgres`, and `config-render` keeps `DAC_OVERRIDE`, to write into the
-operator's checkout. CrowdSec and Vector run as root with none, and Authentik
-and Squid run unprivileged. `make validate` holds each service to its set
-(docs/decisions.md, Every service but wg-easy drops every capability). The runs
-are in docs/records.md, under Capabilities at each root start.
+Every service drops every capability and adds back what a run of its start
+showed it needs. Traefik and AdGuard Home keep `NET_BIND_SERVICE` alone.
+Unbound keeps it with `SETGID` and `SETUID`, to become its own user. Authentik's
+Postgres keeps the five its entrypoint uses to give the cluster to `postgres`,
+and `config-render` keeps `DAC_OVERRIDE`, to write into the operator's checkout.
+wg-easy keeps `NET_ADMIN` alone, for `wg0` in the host's namespace, as its hooks
+run no iptables (docs/decisions.md, wg-easy drops every capability but
+`NET_ADMIN`). CrowdSec and Vector run as root with none, and Authentik and Squid
+run unprivileged. `make validate` holds each service to its set
+(docs/decisions.md, Every service drops every capability). The runs are in
+docs/records.md, under Capabilities at each root start.
 
 Every container also has a PID limit of 2048, its processes and threads
 together. A fork bomb or a thread leak in one stops there, rather than at the

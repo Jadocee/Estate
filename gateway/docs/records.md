@@ -1699,6 +1699,14 @@ now adds, beside a run with the engine's set:
   could not write `config/rendered/crowdsec`.
 - Authentik 2026.11.1 and Squid 7.2 ran as 1000 and 584792 with no permitted
   or effective capability under either set.
+- wg-easy 15.5.0 on wireguard-go, as this kernel has no WireGuard, in a
+  namespace of its own: with `ALL` dropped and `NET_ADMIN` alone, its hooks
+  emptied as `wg-easy-config.sh` leaves them, it brought `wg0` up, answered its
+  API, handshook with a peer made through that API, which reached the UI
+  through the tunnel, and restarted. With the engine's set, `NET_ADMIN`
+  and `NET_RAW`, and with `ALL` dropped for those two, its seeded hooks applied
+  their iptables rules too. With the seeded hooks and `NET_ADMIN` alone, legacy
+  iptables could not open the `nat` table and wg-easy exited.
 - On 2026-11-16, Traefik v3.7.19 with every capability dropped but
   `NET_BIND_SERVICE` answered its 25 probes as with Docker's default set, and
   the socket proxy v0.5.0 answered alike with none, on a read-only root once
@@ -1713,8 +1721,8 @@ now adds, beside a run with the engine's set:
   took the replay and `vacuumdb`. Its old cluster started on that data. Each
   stopped with status 0.
 - Not run: on the Pi or arm64, AdGuard's answers through Unbound, CrowdSec's
-  Central API or Authentik's or Squid's whole start. Nor wg-easy, since this
-  kernel has no WireGuard, or a whole `pg-upgrade.sh` from 18.
+  Central API or Authentik's or Squid's whole start. Nor wg-easy on the kernel's
+  WireGuard or in the host's namespace, or a whole `pg-upgrade.sh` from 18.
 
 ### The routes the apps keep to themselves (2026-12-02)
 
