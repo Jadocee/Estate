@@ -678,6 +678,19 @@ under the units of the stacks before the change and after it.
 
 ## The network and the firewall
 
+### The order check's caches (2026-12-19)
+
+`validate.sh`'s check of the firewall's rule order, before and after it kept
+each rule's parsed addresses, ports and coverage for every packet that asks,
+on the fixtures' rendered `gateway.nft`:
+
+- The check took 4.5 to 5.4 seconds before and 1.5 to 2.2 after, on this
+  host.
+- Both gave the same output, byte for byte, on the file as rendered and on 12
+  mutations of it: rules deleted, drops turned to accepts, an accept put first
+  and a chain's policy turned to accept. Eight of them failed it.
+- Not run: on the Pi.
+
 ### The rendered firewall, walked in namespaces (2026-12-03)
 
 `gateway.nft`, rendered from the fixtures, was loaded into network namespaces

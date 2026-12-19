@@ -3359,7 +3359,7 @@ if [[ -f "${RENDERED}/nftables/gateway.nft" ]]; then
                 ADMIN_SUBNET="${ADMIN_SUBNET:-}" NARROW="${NARROW}" WG_PORT="${WG_PORT:-}" \
                 IOT_SUBNET="${IOT_SUBNET:-}" GEO_ALLOW="${GEO_ALLOW:-}" \
                 env "${vm_env[@]}" VMS="${vms[*]}" python3 - "${NFT_LOADED}" 2>&1 <<'ORDERPY'
-import contextlib, ipaddress, os, re, sys
+import contextlib, functools, ipaddress, os, re, sys
 from fnmatch import fnmatchcase
 
 env = os.environ
@@ -3673,8 +3673,14 @@ def expand(values):
 
 
 def nets(values):
+    return _nets(tuple(values))
+
+
+@functools.lru_cache(maxsize=None)
+def _nets(values):
     # A range is valid nft. A concatenation or anything else raises, and
-    # judge() reads that as a rule that may match.
+    # judge() reads that as a rule that may match. Each rule's values are
+    # read once, however many packets ask about them.
     found = []
     for v in values:
         lo, dash, hi = v.partition("-")
@@ -3683,7 +3689,7 @@ def nets(values):
                                                            ipaddress.ip_address(hi.strip())))
         else:
             found.append(ipaddress.ip_network(v, strict=False))
-    return found
+    return tuple(found)
 
 
 def cover(have, of, overlaps, subtract):
@@ -3694,6 +3700,16 @@ def cover(have, of, overlaps, subtract):
     for o in of:
         rest = [piece for h in rest for piece in subtract(h, o)]
     return True if not rest else None
+
+
+@functools.lru_cache(maxsize=None)
+def addr_cover(have, of):
+    return cover(have, of, lambda h, o: h.overlaps(o), addr_cut)
+
+
+@functools.lru_cache(maxsize=None)
+def port_cover(have, of):
+    return cover(have, of, lambda h, o: h[0] <= o[1] and o[0] <= h[1], port_cut)
 
 
 def addr_cut(h, o):
@@ -3720,11 +3736,16 @@ def number(v):
 
 
 def spans(values):
+    return _spans(tuple(values))
+
+
+@functools.lru_cache(maxsize=None)
+def _spans(values):
     found = []
     for v in values:
         lo, _, hi = str(v).partition("-")
         found.append((number(lo), number(hi or lo)))
-    return found
+    return tuple(found)
 
 
 class Besides(tuple):
@@ -3737,6 +3758,7 @@ SELECTORS = {("ip", "saddr"), ("ip", "daddr"), ("ip", "protocol"), ("meta", "l4p
 # Selectors whose value is not modelled but whose shape is known: one operand,
 # so what follows is a match of its own. Each may match.
 UNMODELLED = {("icmp", "type"), ("icmp", "code")}
+KNOWN = SELECTORS | UNMODELLED
 # Where the flow was addressed before any DNAT.
 ORIGINAL = ("ct", "original", "ip", "daddr")
 
@@ -3761,12 +3783,11 @@ def field(sel, values, pkt):
             return None
         return any(fnmatchcase(name, v) for v in values)
     if sel in (("ip", "saddr"), ("ip", "daddr")):
-        return cover(pkt[sel[1]], nets(values), lambda h, o: h.overlaps(o), addr_cut)
+        return addr_cover(tuple(pkt[sel[1]]), nets(values))
     if sel == ORIGINAL:
         # None where the packet may or may not have been DNAT'd, and so may
         # have been addressed anywhere.
-        return None if pkt["orig"] is None else cover(pkt["orig"], nets(values), lambda h, o: h.overlaps(o),
-                                                      addr_cut)
+        return None if pkt["orig"] is None else addr_cover(tuple(pkt["orig"]), nets(values))
     if sel in (("ip", "protocol"), ("meta", "l4proto")):
         # A number as number() reads one, or a name this knows. Any other name
         # comes from the host's /etc/protocols, which this does not read.
@@ -3780,7 +3801,7 @@ def field(sel, values, pkt):
                 protos.add(PROTOS[v])
         return pkt["proto"] in protos
     if sel[1] in ("dport", "ttl"):
-        return cover(pkt[sel[1]], spans(values), lambda h, o: h[0] <= o[1] and o[0] <= h[1], port_cut)
+        return port_cover(tuple(pkt[sel[1]]), spans(values))
     if sel == ("ct", "state"):
         if not set(values) <= CT_STATES:
             return None
@@ -3835,7 +3856,7 @@ def judge(rule, pkt):
             sel = (t,)
         elif toks[i:i + len(ORIGINAL)] == list(ORIGINAL):
             sel = ORIGINAL
-        elif isinstance(nxt, str) and (t, nxt) in SELECTORS | UNMODELLED:
+        elif isinstance(nxt, str) and (t, nxt) in KNOWN:
             sel = (t, nxt)
         else:
             sel = None
