@@ -2331,6 +2331,46 @@ if "config-render" in services:
     if trees != folders:
         fail(f"config-render renders {', '.join(sorted(trees)) or 'nothing'}, and media_dirs makes rendered/"
              f"{', rendered/'.join(sorted(folders))}: it can make no folder in rendered, which is root's")
+# The data tree. host-prep.sh keeps DATA_ROOT, each folder in it that holds
+# one media_dirs names and each folder below those root's, so no container
+# can rename a folder it makes. Below one, where the apps write, a container
+# could.
+data_dirs = {os.path.normpath(d) for d in os.environ["MEDIA_DIRS"].splitlines() if within(d, data_root)}
+holding = {os.path.normpath(data_root)}
+for d in data_dirs:
+    while (d := os.path.dirname(d)) != os.path.normpath(data_root) and within(d, data_root):
+        holding.add(d)
+for name in sorted(services):
+    for source, target, _ in sorted(binds(name)):
+        source = os.path.normpath(source)
+        if not within(source, data_root) or source in data_dirs | holding:
+            continue
+        if os.path.dirname(source) in holding:
+            fail(f"{name} mounts {named(source)} at {target}, which media_dirs does not name, so host-prep.sh"
+                 " neither makes it nor keeps it root's: name it in media_dirs")
+        else:
+            fail(f"{name} mounts {named(source)} at {target}, in a folder the apps write, where a container could"
+                 " put a link in its place: mount a folder media_dirs names, or one that holds one")
+# Tdarr's start owns each entry under /temp by path, as root, with
+# find -exec chown (/etc/cont-init.d/01-setup-perms at 3.14.00), and a chown
+# by path follows a link. A service that wrote DATA_ROOT/transcode as Tdarr
+# started could swap an entry it found for a link, and have Tdarr hand PUID
+# whatever it mounts, DATA_ROOT/media among them. So no other service sees
+# it: one that mounts a folder holding it binds CONFIG_ROOT/.empty read-only
+# over it.
+transcode = os.path.join(os.path.normpath(data_root), "transcode")
+empty = os.path.join(config_root, ".empty")
+for name in sorted(services):
+    if name == "tdarr":
+        continue
+    mounts = {(os.path.normpath(s), os.path.normpath(t or ""), r) for s, t, r in binds(name)}
+    for source, target, read_only in sorted(mounts):
+        if within(transcode, source) and source != empty and not read_only:
+            over = os.path.normpath(os.path.join(target, os.path.relpath(transcode, source)))
+            if (empty, over, True) not in mounts:
+                fail(f"{name} mounts {named(source)} at {target}, and so writes transcode, which Tdarr's start owns"
+                     f" by path as root: bind CONFIG_ROOT/.empty read-only at {over}, or a link put there as"
+                     " Tdarr starts hands PUID whatever Tdarr mounts")
 # Unpackerr reads no UMASK, and Podman starts it under 0022, which takes the
 # group's write from file_mode and dir_mode (pkg/unpackerr/start.go at 1.1.1).
 # The model keeps the stack file's $$, which the container is handed as $.

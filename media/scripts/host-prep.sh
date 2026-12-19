@@ -44,23 +44,32 @@ if [[ -n "${SUDO_USER:-}" ]] && ! grep -qx "${group}" < <(id -nG "${SUDO_USER}" 
 fi
 
 # --- the trees --------------------------------------------------------------
-# setgid on the data tree so everything created under it keeps the stack's
-# group, whichever account creates it. With UMASK=002 that keeps it writable.
-# In the config tree each folder a container mounts is that account's, and
-# CONFIG_ROOT and each folder above one root's, group PGID, 0750, so neither
-# a container nor that account can put a link where one is bound. That
-# account can replace anything inside DATA_ROOT, and held CONFIG_ROOT on a
-# host installed before, so both trees are walked by file descriptor and
-# never through a link: a chown by path would follow one, and hand that
-# account whatever directory it names.
+# Podman follows a link at a bind mount's source, so whoever can rename an
+# entry in the folder that holds a mounted folder can send its service any
+# folder on the VM. So each tree's root and each folder in it that holds a
+# mounted one are root's, group PGID, and neither a container nor the
+# stack's account can put a link where a folder is bound. CONFIG_ROOT and
+# each folder above an app's are 0750, and each app's folder is the
+# account's. DATA_ROOT is 2755. Each folder below it that holds another is
+# 3775, sticky, so the apps still make and remove their own entries there
+# but cannot rename root's. Each folder below those that holds none is
+# root's at 2775, where the apps write. A folder in DATA_ROOT itself that
+# holds none stays PUID's at 2775: Tdarr's and Dispatcharr's starts give
+# theirs back to it, and DATA_ROOT alone keeps it in place. setgid keeps
+# everything made in the data tree in the stack's group, and UMASK=002
+# keeps it writable. Both trees were the account's on a host installed
+# before, so both are walked by file descriptor and never through a link:
+# a chown by path would follow one, and hand that account whatever
+# directory it names.
 
 # Gives a tree's root, each directory named below it and each between them
-# their owners, groups and modes, making what is missing. $1 is the root, $2
-# the uid:gid:mode of the root and of each directory between it and one
-# named, then each argument a directory relative to the root and its own, as
-# rel=uid:gid:mode. Each is opened beneath the one before with O_NOFOLLOW. A
-# link or a file in a directory's place is passed by, and the rest is still
-# given its owner, so one planted link leaves no other folder the account's.
+# their owners, groups and modes, making what is missing. $1 is the root,
+# $2 its uid:gid:mode and $3 that of each directory that holds a named one,
+# then each argument a directory relative to the root and its own, as
+# rel=uid:gid:mode. Each is opened beneath the one before with O_NOFOLLOW,
+# and owned once. A link or a file in a directory's place is passed by, and
+# the rest is still given its owner, so one planted link leaves no other
+# folder the account's.
 own_tree() {
   python3 -I - "$@" <<'TREE'
 import os, sys
@@ -73,16 +82,16 @@ def own(fd, how):
     os.fchown(fd, how[0], how[1])
     os.fchmod(fd, how[2])
 
-root, above = sys.argv[1], spec(sys.argv[2])
+root, level = sys.argv[1], spec(sys.argv[3])
+named = {rel: spec(how) for rel, _, how in (arg.rpartition("=") for arg in sys.argv[4:])}
+holding = {rel.rsplit("/", n)[0] for rel in named for n in range(1, rel.count("/") + 1)}
 top = os.open(root, os.O_RDONLY | os.O_DIRECTORY)
-own(top, above)
-refused = []
-for arg in sys.argv[3:]:
-    rel, _, how = arg.rpartition("=")
-    names = rel.split("/")
-    fd, here = os.dup(top), root
-    for depth, name in enumerate(names, 1):
-        here += "/" + name
+own(top, spec(sys.argv[2]))
+done, refused = set(), []
+for rel in sorted(named):
+    fd, here = os.dup(top), ""
+    for name in rel.split("/"):
+        here = f"{here}/{name}".lstrip("/")
         try:
             os.mkdir(name, 0o700, dir_fd=fd)
         except FileExistsError:
@@ -95,11 +104,13 @@ for arg in sys.argv[3:]:
             break
         os.close(fd)
         fd = below
-        own(fd, spec(how) if depth == len(names) else above)
+        if here not in done:
+            own(fd, level if here in holding else named[here])
+            done.add(here)
     os.close(fd)
 if refused:
     for here in refused:
-        print(f"{here} is a link or a file, not a directory. Nothing was changed through it.", file=sys.stderr)
+        print(f"{root}/{here} is a link or a file, not a directory. Nothing was changed through it.", file=sys.stderr)
     sys.exit("See what replaced each, then run this again.")
 TREE
 }
@@ -110,6 +121,7 @@ data_dirs=()
 config_dirs=(".empty=${PUID}:${PGID}:0555")
 while IFS= read -r dir; do
   case "${dir}" in
+    "${DATA_ROOT}"/*/*) data_dirs+=("${dir#"${DATA_ROOT}"/}=0:${PGID}:2775") ;;
     "${DATA_ROOT}"/*) data_dirs+=("${dir#"${DATA_ROOT}"/}=${PUID}:${PGID}:2775") ;;
     "${CONFIG_ROOT}"/rendered/*) config_dirs+=("${dir#"${CONFIG_ROOT}"/}=${PUID}:${PGID}:0700") ;;
     "${CONFIG_ROOT}"/*) config_dirs+=("${dir#"${CONFIG_ROOT}"/}=${PUID}:${PGID}:0750") ;;
@@ -117,8 +129,8 @@ while IFS= read -r dir; do
   esac
 done < <(media_dirs)
 mkdir -p -- "${DATA_ROOT}" "${CONFIG_ROOT}"
-own_tree "${DATA_ROOT}" "${PUID}:${PGID}:2775" "${data_dirs[@]}"
-own_tree "${CONFIG_ROOT}" "0:${PGID}:0750" "${config_dirs[@]}"
+own_tree "${DATA_ROOT}" "0:${PGID}:2755" "0:${PGID}:3775" "${data_dirs[@]}"
+own_tree "${CONFIG_ROOT}" "0:${PGID}:0750" "0:${PGID}:0750" "${config_dirs[@]}"
 
 # One filesystem, or every import is a copy: link() refuses to cross devices,
 # and the *arrs then fall back to copying without saying why.
@@ -158,7 +170,7 @@ if [[ -n "$(find "${CONFIG_ROOT}/.empty" -mindepth 1 -print -quit)" ]]; then
   echo "${CONFIG_ROOT}/.empty holds files, which Lidarr would load as plugins. Empty it, then run this again." >&2
   exit 1
 fi
-echo "Trees ready: ${DATA_ROOT} and each app's folder in ${CONFIG_ROOT} are ${account}:${group}, and ${CONFIG_ROOT} above them root's."
+echo "Trees ready: ${DATA_ROOT} and ${CONFIG_ROOT} are root's, group ${group}, above each folder a service mounts, and ${account} writes below them."
 
 # --- Podman -------------------------------------------------------------------
 # Root's settings, where every podman it runs reads them: the containers

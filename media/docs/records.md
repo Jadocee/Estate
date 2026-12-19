@@ -250,6 +250,71 @@ link under Podman 5.4.2, or a race against the walk, which opens each
 folder as the data tree's did when it was raced (docs/decisions.md, the
 section on that walk).
 
+### The data tree's owners (2026-12-19)
+
+`host-prep.sh`'s trees step, cut out and run as root on scratch trees under
+Podman 4.9.3, with the line of Tdarr's start that owns `/temp` run from its
+image at 3.14.00, then the whole script in the sandbox's media box on
+Podman 5.4.2, built from this tree.
+
+- Before the change, a container run as `PUID` with `DATA_ROOT` mounted, as
+  an \*arr has it, renamed `transcode` and put a link to a root-owned folder
+  in its place. Tdarr's line (`find /temp ... -exec chown`), run as root
+  with `CHOWN` over the bind, then gave the folder and its file to `PUID`.
+- After it, `DATA_ROOT` was root's, group `PGID`, at 2755. `media`,
+  `torrents`, `usenet`, `usenet/complete` and `soulseek` were root's at
+  3775, the folders below them root's at 2775, and `transcode` and
+  `recordings` `PUID`'s at 2775. A second run changed nothing. A tree laid
+  out as before came out the same as an empty one, and the config tree as
+  it was.
+- In it, as `PUID` with `DATA_ROOT` mounted, these were refused: renaming
+  `transcode`, a link or a folder made in `DATA_ROOT`, renaming
+  `torrents/aurral`, `usenet/complete`, `usenet/complete/aurral`,
+  `media/music` or `soulseek/downloads`, removing `torrents/manual`, and a
+  chmod of `torrents` or `media/tv`. Making and removing its own entries in
+  `torrents`, `media` (a `leaving-soon` with a link in it) and
+  `usenet/complete` worked, as did renaming one, and writing in `transcode`
+  and `recordings`. A hardlink and a move from `torrents/tv` to `media/tv`
+  worked, the files in the group `PGID` and the folders setgid.
+- Tdarr's line over the new tree left a root-owned folder root's, though a
+  link to it had been put in `transcode`.
+- With a link put at `torrents/aurral` as `PUID` in a tree laid out as
+  before, the run failed naming it, left the folder it named root's and gave
+  every other folder its new owner. Put back, the next run passed.
+- A race: a container run as `PUID` with a second group, as linuxserver's
+  account in Sonarr's image has (`users`), swapped `transcode/x` between a
+  file in that group and a link to `/data/media`, while Tdarr's line ran
+  again and again with `media` and `transcode` mounted as in the stacks. The
+  seventh run gave `media` to `PUID`. With `CONFIG_ROOT/.empty` bound
+  read-only over `transcode`, as the stacks now have it, each of the
+  racer's writes failed with "Read-only file system", and 300 runs left
+  `media` root's.
+- Tdarr renaming a file from `/temp` into `/data/media` failed with
+  `EXDEV`: two mounts of one filesystem, so a finished transcode is copied.
+- The smoke check passed on the new tree and on one brought from the old
+  layout. It failed on the old layout, naming each folder and the link, on
+  `media` given to `PUID` and on a missing folder.
+- `validate.sh` failed Aurral mounting a folder below `torrents/aurral`,
+  `media_dirs` without `usenet/complete/aurral`, Tdarr mounting a folder in
+  `DATA_ROOT` that `media_dirs` does not name, Aurral mounting one in
+  `soulseek`, Radarr without `.empty` over `transcode`, Sonarr's writable
+  and Janitorr's at another path.
+- In the box, every step of a run from nothing, and again after a purge,
+  passed but `packages` and `packages-check`, which could not reach Debian's
+  mirror. The tree was as above. With the old owners put back and links to
+  `/etc` and `/root` put at `transcode` and `torrents/aurral` as `media`,
+  the script failed naming both and left `/etc` and `/root` root's at 755
+  and 700. `media` could then rename nothing in `DATA_ROOT` or `media`. Put
+  back, the next run through `sudo` passed with the same tree. A container
+  run as 2000 with `.empty` over `transcode` saw it empty and could not
+  write it, and wrote `torrents/tv`. A container binding a folder that one
+  run as 2000 had replaced with a link read the root-only file the link
+  named: Podman 5.4.2 follows the link too.
+
+Not run: on this VM, the stack on the new tree, linuxserver's and
+Dispatcharr's starts over it (their scripts were read), or Tdarr's whole
+start rather than its line.
+
 ### The secrets setup writes (2026-10-08)
 
 `setup.sh --only env` as the operator, on an `.env` with every secret empty,

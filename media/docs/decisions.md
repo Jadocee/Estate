@@ -699,13 +699,15 @@ compromise write as the admin.
 
 ### `host-prep.sh` walks the data tree by file descriptor, never through a link (2026-10-08)
 
-**Why.** That account owns every directory under `DATA_ROOT`, so any
-container that mounts one can replace an entry in it with a link to a host
-directory. Root's `install -d`, `chown` and `chmod` by path would follow the
-link and hand its target to `PUID` at 2775 on the next `make reload`. Each
-component is opened beneath the one before with `O_NOFOLLOW`. A link or a
-file is passed by with nothing changed through it, and the script fails,
-naming it, once the rest of the tree has its owners (the section below).
+**Why.** The stack's account writes in the folders the apps use, and owned
+every directory under `DATA_ROOT` on a host installed before 2026-12-19, so
+a container that mounts one can put a link in place of an entry there.
+Root's `install -d`, `chown` and `chmod` by path would follow the link and
+give its target the walk's owner and mode, writable by the stack's group, on
+the next `make reload`. Each component is opened beneath the one before with
+`O_NOFOLLOW`. A link or a file is passed by with nothing changed through it,
+and the script fails, naming it, once the rest of the tree has its owners
+(the section below).
 
 A test with `-L` in front would lose the race to a container exchanging the
 entry between the test and the change: with `renameat2(RENAME_EXCHANGE)` in
@@ -764,6 +766,60 @@ next `make reload`. A new rendered tree without its folder in `media_dirs`
 stops `config-render` with "Permission denied", and `validate.sh` before it.
 A folder nested deeper in `media_dirs` takes root's folders above it from
 the walk alone.
+
+### `DATA_ROOT` is root's down to each folder a service mounts (2026-12-19)
+
+`DATA_ROOT` is root's, group `PGID`, at mode 2755. Each folder below it
+that holds another `media_dirs` names is root's at 3775, setgid and
+sticky: `media`, `torrents`, `usenet`, `usenet/complete` and `soulseek`.
+Each folder below those that holds none, such as `torrents/aurral` or
+`media/music`, is root's at 2775. `transcode` and `recordings` are
+`PUID`'s at 2775. `host-prep.sh` gives each its owner by file descriptor,
+as it does the config tree's (the section above), so a host installed
+before takes this at its next `make reload`. Sonarr, Radarr, Lidarr,
+Bookshelf and Janitorr mount `DATA_ROOT` whole, and each has
+`CONFIG_ROOT/.empty` bound read-only over `transcode`.
+
+**Why.** Podman follows a link at a bind mount's source (the section
+above). The stack's account owned all of `DATA_ROOT`, and those five write
+in it as that account. One could rename `transcode` and put a link in its
+place. Tdarr's start owns all of `/temp` as root
+(`/etc/cont-init.d/01-setup-perms` at 3.14.00), so at its next start it
+gave the link's target, and all in it, to the account: a root-owned folder
+went to `PUID` in a test (docs/records.md, under the data tree's owners).
+With `/etc` there, the account would own the VM. With `DATA_ROOT` closed
+to the group, nothing but root can rename an entry in it. The sticky bit
+lets the apps make and remove their own entries in a folder that holds
+others, such as an uncategorised torrent, a SABnzbd job or Janitorr's
+`leaving-soon`, but not rename root's folders there. Root's folders below
+those are writable by the group, so the apps' files still go in, and
+imports stay hardlinks and atomic moves. `transcode` and `recordings` stay
+the account's because Tdarr's and Dispatcharr's starts give them back to
+it, and `DATA_ROOT` alone holds them in place.
+
+Tdarr's start owns `/temp` by path, with `find -exec chown`, and a chown by
+path follows a link. A service writing `transcode` as Tdarr started could
+swap an entry `find` had listed for a link to a folder Tdarr mounts. In a
+test race, Tdarr's seventh start handed `media` to `PUID`, which could then
+rename root's folders in it. With `.empty` over `transcode`, no service but
+Tdarr writes there, and Tdarr's own processes are stopped while its start
+runs.
+
+`validate.sh` fails a service that mounts a folder in `DATA_ROOT` that
+`media_dirs` neither names nor holds, and a service but Tdarr that sees
+`transcode` without `.empty` read-only over it. `make smoke` fails while
+`DATA_ROOT` or a folder that holds another is not root's at its mode, a
+folder below those is not root's at 2775, or a folder `media_dirs` names
+is missing or a link.
+
+**What a naive change would break.** Giving a folder that holds another
+back to the account lets the account rename root's folders in it, and so
+send a service any folder on the VM. An image whose start gives its mounts
+to `PUID` does the same if it mounts one: `make smoke` names the folder,
+and `make reload` gives it back to root. A mount of a folder `media_dirs`
+does not name sits where an app could rename it. Dropping `.empty` over
+`transcode` lets that service race Tdarr's start. In a sticky folder, an
+operator in the group `PGID` removes an app's entry with sudo alone.
 
 ### Every service drops `ALL` and adds back what its start needs (2026-12-19)
 
@@ -1207,8 +1263,9 @@ back.
 
 ### One `/data` tree (2026-10-08)
 
-The \*arrs mount it whole. qBittorrent, Unpackerr and qui see `torrents/`,
-Jellyfin reads `media/` and Dispatcharr writes `recordings/`.
+The \*arrs and Janitorr mount it whole, with Tdarr's `transcode/` hidden
+(the section on `DATA_ROOT`'s owners). qBittorrent, Unpackerr and qui see
+`torrents/`, Jellyfin reads `media/` and Dispatcharr writes `recordings/`.
 
 **Why.** `link` refuses to cross mounts, so two mounts of one filesystem are
 two devices to it. One mount makes every import a hardlink or an atomic
@@ -1239,8 +1296,9 @@ Only that directory, because Dispatcharr streams IPTV in the tunnel and has
 no use for the library or the downloads: the narrowest mount is the one a
 taken-over Dispatcharr damages least. It stays out of the backup, as the
 library does: media, too large for a nightly copy and growing while a
-recording runs. `host-prep.sh` makes it, owned by `PUID` and setgid like the
-rest of `DATA_ROOT`.
+recording runs. `host-prep.sh` makes it `PUID`'s and setgid, directly in
+`DATA_ROOT`, where nothing but root can rename it (the section on
+`DATA_ROOT`'s owners).
 
 **What a naive change would break.** Dropping the mount sends recordings
 back to the OS disk, where one long enough stops every database on the VM.

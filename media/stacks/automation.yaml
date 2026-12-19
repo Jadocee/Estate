@@ -387,6 +387,8 @@ services:
       # Seeding checks and the Leaving Soon links need the tree at the paths
       # the *arrs use.
       - ${DATA_ROOT}:/data
+      # Tdarr's cache, hidden here as in Sonarr (stacks/vpn.yaml).
+      - ${CONFIG_ROOT}/.empty:/data/transcode:ro
     networks:
       apps:
         ipv4_address: 172.30.3.17
@@ -450,8 +452,10 @@ services:
       - ${CONFIG_ROOT}/tdarr/configs:/app/configs
       - ${CONFIG_ROOT}/tdarr/logs:/app/logs
       - ${DATA_ROOT}/media:/data/media
-      # On the library's filesystem, so a finished transcode replaces its
-      # source with a rename rather than a second full copy.
+      # On the library's disk, so a long transcode cannot fill the OS disk.
+      # A second mount, so the finished file is copied over its source: no
+      # rename crosses two mounts. No other service sees it (stacks/vpn.yaml,
+      # under Sonarr).
       - ${DATA_ROOT}/transcode:/temp
     ports:
       - ${VM_MEDIA_HOST}:8265:8265

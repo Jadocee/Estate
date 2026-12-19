@@ -367,6 +367,10 @@ services:
       # The whole tree in one mount, so an import is a hardlink or an atomic
       # move. Two mounts of the same filesystem are two devices to link().
       - ${DATA_ROOT}:/data
+      # Tdarr's cache, hidden. Tdarr's start owns what is in it by path, as
+      # root, so an entry swapped for a link there as it starts hands PUID
+      # whatever Tdarr mounts (docs/decisions.md, on DATA_ROOT's owners).
+      - ${CONFIG_ROOT}/.empty:/data/transcode:ro
     healthcheck:
       test: ["CMD", "curl", "-fsS", "-o", "/dev/null", "http://localhost:8989/ping"]
       interval: 120s
@@ -387,6 +391,8 @@ services:
     volumes:
       - ${CONFIG_ROOT}/radarr:/config
       - ${DATA_ROOT}:/data
+      # Tdarr's cache, hidden here as in Sonarr.
+      - ${CONFIG_ROOT}/.empty:/data/transcode:ro
     healthcheck:
       test: ["CMD", "curl", "-fsS", "-o", "/dev/null", "http://localhost:7878/ping"]
       interval: 120s
@@ -408,6 +414,8 @@ services:
     volumes:
       - ${CONFIG_ROOT}/lidarr:/config
       - ${DATA_ROOT}:/data
+      # Tdarr's cache, hidden here as in Sonarr.
+      - ${CONFIG_ROOT}/.empty:/data/transcode:ro
       # From 3.1.6 Lidarr loads any plugin under /config/plugins at every
       # start, code run as Lidarr with the whole of /data, and installs one
       # from any GitHub repository for whoever holds its key: Homarr,
@@ -440,6 +448,8 @@ services:
     volumes:
       - ${CONFIG_ROOT}/bookshelf:/config
       - ${DATA_ROOT}:/data
+      # Tdarr's cache, hidden here as in Sonarr.
+      - ${CONFIG_ROOT}/.empty:/data/transcode:ro
     healthcheck:
       test: ["CMD", "curl", "-fsS", "-o", "/dev/null", "http://localhost:8787/ping"]
       interval: 120s
